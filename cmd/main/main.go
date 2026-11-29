@@ -23,8 +23,8 @@ func main() {
 		panic(err)
 	}
 
-	// run pending migrations
-	if err := db.RunMigrations(conn); err != nil {
+	// Schema changes are an explicit deployment step, before workers start.
+	if err := db.CheckSchema(conn); err != nil {
 		panic(err)
 	}
 

@@ -59,7 +59,7 @@ func AudioPlayerHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn := models.ModelsRepo.DB.Conn
-	rows, err := conn.Query(`SELECT id, position_seconds, label, created_at FROM audio_bookmarks WHERE user_id = ? AND course_id = ? AND audio_key = ? ORDER BY position_seconds, id`, ctx.userID, ctx.courseID, ctx.key)
+	rows, err := conn.Query(`SELECT id, position_seconds, label, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') FROM audio_bookmarks WHERE user_id = ? AND course_id = ? AND audio_key = ? ORDER BY position_seconds, id`, ctx.userID, ctx.courseID, ctx.key)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not load bookmarks")
 		return
@@ -162,7 +162,7 @@ func AudioProgressHandler(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	_, err := models.ModelsRepo.DB.Conn.Exec(`INSERT INTO audio_progress (user_id, course_id, audio_key, position_seconds) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, course_id, audio_key) DO UPDATE SET position_seconds = excluded.position_seconds, updated_at = CURRENT_TIMESTAMP`, ctx.userID, ctx.courseID, ctx.key, input.Position)
+	_, err := models.ModelsRepo.DB.Conn.Exec(`INSERT INTO audio_progress (user_id, course_id, audio_key, position_seconds) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE position_seconds = VALUES(position_seconds), updated_at = CURRENT_TIMESTAMP`, ctx.userID, ctx.courseID, ctx.key, input.Position)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not save listening progress")
 		return

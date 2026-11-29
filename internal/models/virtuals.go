@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"fmt"
+	"zapohteh/internal/db"
 )
 
 func IsVirtualSource(source string) bool {
@@ -18,14 +19,15 @@ func CourseSourceByID(id int) (string, error) {
 
 // The older AI endpoint can regenerate AI courses, but cannot take over a Virtual's title.
 func ReserveAICourseTitle(userID uint, title string) error {
-	result, err := ModelsRepo.DB.Conn.Exec(`INSERT INTO courses (user_id, title, source) VALUES (?, ?, 'ai')
-		ON CONFLICT(user_id, title) DO UPDATE SET source = 'ai' WHERE courses.source = 'ai'`, userID, title)
-	if err != nil {
+	_, err := ModelsRepo.DB.Conn.Exec(`INSERT INTO courses (user_id, title, source) VALUES (?, ?, 'ai')`, userID, title)
+	if err != nil && !db.IsDuplicateKey(err) {
 		return err
 	}
-	if count, err := result.RowsAffected(); err != nil {
+	var source string
+	if err := ModelsRepo.DB.Conn.QueryRow(`SELECT source FROM courses WHERE user_id = ? AND title = ?`, userID, title).Scan(&source); err != nil {
 		return err
-	} else if count == 0 {
+	}
+	if source != CourseSourceAI {
 		return fmt.Errorf("a Virtual with this title already exists; please choose another title")
 	}
 	return nil
@@ -69,7 +71,7 @@ func GetVirtualCheckpoint(userID uint, courseID int) (*VirtualCheckpoint, error)
 func SaveVirtualCheckpoint(userID uint, courseID int, checkpoint VirtualCheckpoint) error {
 	_, err := ModelsRepo.DB.Conn.Exec(`INSERT INTO virtual_checkpoints (user_id, course_id, revision, word_index, word_count)
 		VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(user_id, course_id) DO UPDATE SET revision = excluded.revision, word_index = excluded.word_index,
-		word_count = excluded.word_count, updated_at = CURRENT_TIMESTAMP`, userID, courseID, checkpoint.Revision, checkpoint.WordIndex, checkpoint.WordCount)
+		ON DUPLICATE KEY UPDATE revision = VALUES(revision), word_index = VALUES(word_index),
+		word_count = VALUES(word_count), updated_at = CURRENT_TIMESTAMP`, userID, courseID, checkpoint.Revision, checkpoint.WordIndex, checkpoint.WordCount)
 	return err
 }

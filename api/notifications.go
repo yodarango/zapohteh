@@ -51,7 +51,7 @@ func ListNotifications(w http.ResponseWriter, r *http.Request) {
 	}
 	query := `SELECT n.id,n.type,n.job_id,n.invitation_id,COALESCE(c.title,n.course_title),COALESCE(c.source,j.source,''),
 		CASE WHEN c.id IS NOT NULL AND (n.type <> 'course_succeeded' OR c.user_id=n.user_id) THEN 1 ELSE 0 END,
-		n.actor_username,n.invitation_status,n.read_at IS NOT NULL,n.archived_at IS NOT NULL,n.created_at
+		n.actor_username,n.invitation_status,n.read_at IS NOT NULL,n.archived_at IS NOT NULL,DATE_FORMAT(n.created_at, '%Y-%m-%d %H:%i:%s')
 		FROM notifications n LEFT JOIN courses c ON c.id=n.course_id LEFT JOIN course_jobs j ON j.id=n.job_id WHERE n.user_id=?`
 	args := []interface{}{user.Id}
 	if view == "archived" {

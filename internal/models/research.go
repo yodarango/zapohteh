@@ -227,7 +227,7 @@ func ListCourses(userId uint) ([]Course, error) {
 	lastReadAts := make(map[string]*time.Time)
 	if ModelsRepo != nil && ModelsRepo.DB != nil && ModelsRepo.DB.Conn != nil {
 		rows, err := ModelsRepo.DB.Conn.Query(
-			"SELECT course_title, chapter_index FROM reading_progress WHERE user_id = ? AND read = 1",
+			"SELECT course_title, chapter_index FROM reading_progress WHERE user_id = ? AND is_read = 1",
 			userId,
 		)
 		if err == nil {
@@ -243,19 +243,18 @@ func ListCourses(userId uint) ([]Course, error) {
 		}
 
 		rows2, err2 := ModelsRepo.DB.Conn.Query(
-			"SELECT course_title, MAX(updated_at) FROM reading_progress WHERE user_id = ? AND read = 1 GROUP BY course_title",
+			"SELECT course_title, MAX(updated_at) FROM reading_progress WHERE user_id = ? AND is_read = 1 GROUP BY course_title",
 			userId,
 		)
 		if err2 == nil {
 			defer rows2.Close()
 			for rows2.Next() {
 				var title string
-				var lastRead sql.NullString
+				var lastRead sql.NullTime
 				if err := rows2.Scan(&title, &lastRead); err == nil && lastRead.Valid {
-					if t, err := time.Parse("2006-01-02 15:04:05", lastRead.String); err == nil {
-						sanitized := utils.SanitizeFilename(title)
-						lastReadAts[sanitized] = &t
-					}
+					t := lastRead.Time.UTC()
+					sanitized := utils.SanitizeFilename(title)
+					lastReadAts[sanitized] = &t
 				}
 			}
 		}
@@ -1002,7 +1001,7 @@ func ListFilteredCourseHighlights(userId uint, limit, offset int, filters Course
 	readIndices := make(map[string][]int)
 	if filters.Status == "complete" || filters.Status == "incomplete" {
 		progressRows, err := ModelsRepo.DB.Conn.Query(
-			"SELECT course_title, chapter_index FROM reading_progress WHERE user_id = ? AND read = 1", userId,
+			"SELECT course_title, chapter_index FROM reading_progress WHERE user_id = ? AND is_read = 1", userId,
 		)
 		if err != nil {
 			return nil, 0, nil, nil, fmt.Errorf("failed to read course progress: %w", err)
@@ -1166,7 +1165,7 @@ func ReadHighlights(userId uint, title string) ([]Highlight, error) {
 	}
 
 	rows, err := ModelsRepo.DB.Conn.Query(
-		"SELECT id, user_id, course_id, highlight_id, chapter, text, note, created_at, updated_at FROM course_highlights WHERE user_id = ? AND course_id = ? ORDER BY created_at",
+		"SELECT id, user_id, course_id, highlight_id, chapter, text, COALESCE(note, ''), created_at, updated_at FROM course_highlights WHERE user_id = ? AND course_id = ? ORDER BY created_at",
 		userId, courseId,
 	)
 	if err != nil {
@@ -1257,7 +1256,7 @@ func ListUserHighlights(userId uint) ([]UserHighlight, error) {
 		return nil, fmt.Errorf("database is not available")
 	}
 	rows, err := ModelsRepo.DB.Conn.Query(
-		"SELECT id, user_id, label, color, description, created_at, updated_at FROM highlights WHERE user_id = ? ORDER BY created_at",
+		"SELECT id, user_id, label, color, COALESCE(description, ''), created_at, updated_at FROM highlights WHERE user_id = ? ORDER BY created_at",
 		userId,
 	)
 	if err != nil {
@@ -1530,8 +1529,8 @@ func (r *Research) SaveCoverImageDescription(title, description string) error {
 	query := `
 		INSERT INTO courses (user_id, title, cover_image_description)
 		VALUES (?, ?, ?)
-		ON CONFLICT(user_id, title) DO UPDATE SET
-			cover_image_description = excluded.cover_image_description,
+		ON DUPLICATE KEY UPDATE
+			cover_image_description = VALUES(cover_image_description),
 			updated_at = CURRENT_TIMESTAMP
 	`
 	_, err := ModelsRepo.DB.Conn.Exec(query, r.UserID, title, description)
@@ -1546,8 +1545,8 @@ func (r *Research) SaveCoverImagePath(title, path string) error {
 	query := `
 		INSERT INTO courses (user_id, title, cover_image_path)
 		VALUES (?, ?, ?)
-		ON CONFLICT(user_id, title) DO UPDATE SET
-			cover_image_path = excluded.cover_image_path,
+		ON DUPLICATE KEY UPDATE
+			cover_image_path = VALUES(cover_image_path),
 			updated_at = CURRENT_TIMESTAMP
 	`
 	_, err := ModelsRepo.DB.Conn.Exec(query, r.UserID, title, path)
@@ -1563,7 +1562,7 @@ func GetReadChapters(userId uint, courseTitle string) ([]int, error) {
 		return []int{}, nil
 	}
 	rows, err := ModelsRepo.DB.Conn.Query(
-		"SELECT chapter_index FROM reading_progress WHERE user_id = ? AND course_title = ? AND read = 1 ORDER BY chapter_index",
+		"SELECT chapter_index FROM reading_progress WHERE user_id = ? AND course_title = ? AND is_read = 1 ORDER BY chapter_index",
 		userId, courseTitle,
 	)
 	if err != nil {
@@ -1607,10 +1606,10 @@ func SaveReadingProgress(userId uint, courseTitle string, chapterIndex int, read
 		return fmt.Errorf("chapter not found")
 	}
 	query := `
-		INSERT INTO reading_progress (user_id, course_title, chapter_index, read)
+		INSERT INTO reading_progress (user_id, course_title, chapter_index, is_read)
 		VALUES (?, ?, ?, ?)
-		ON CONFLICT(user_id, course_title, chapter_index) DO UPDATE SET
-			read = excluded.read,
+		ON DUPLICATE KEY UPDATE
+			is_read = VALUES(is_read),
 			updated_at = CURRENT_TIMESTAMP
 	`
 	readFlag := 0
@@ -1628,7 +1627,7 @@ func SaveReadingProgress(userId uint, courseTitle string, chapterIndex int, read
 
 	var readCount int
 	err = ModelsRepo.DB.Conn.QueryRow(
-		"SELECT COUNT(*) FROM reading_progress WHERE user_id = ? AND course_title = ? AND read = 1 AND chapter_index >= 0 AND chapter_index < ?",
+		"SELECT COUNT(*) FROM reading_progress WHERE user_id = ? AND course_title = ? AND is_read = 1 AND chapter_index >= 0 AND chapter_index < ?",
 		userId, courseTitle, total,
 	).Scan(&readCount)
 	if err != nil {

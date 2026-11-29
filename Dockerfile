@@ -13,7 +13,7 @@ RUN npm run build
 # Build stage for Go backend
 FROM golang:1.26-alpine AS backend-build
 
-# Install build dependencies for CGO and SQLite
+# SQLite/CGO is retained only for the one-time import-sqlite binary.
 RUN apk add --no-cache gcc musl-dev sqlite-dev
 
 WORKDIR /app
@@ -32,21 +32,25 @@ COPY repo/ ./repo/
 COPY templates/ ./templates/
 COPY .env .
 
-# Build with CGO enabled (required for go-sqlite3)
+# Build the server, explicit schema migrator, and SQLite backup importer.
 # Use build cache and compile optimizations
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=1 GOOS=linux go build -v -p 4 -ldflags="-s -w" -o server ./cmd/main
+    CGO_ENABLED=1 GOOS=linux go build -v -p 4 -ldflags="-s -w" -o server ./cmd/main && \
+    CGO_ENABLED=1 GOOS=linux go build -ldflags="-s -w" -o migrate ./cmd/migrate && \
+    CGO_ENABLED=1 GOOS=linux go build -ldflags="-s -w" -o import-sqlite ./cmd/import-sqlite
 
 # Final stage
 FROM alpine:latest
 
-# Install runtime dependencies for SQLite
+# Runtime certificates and SQLite importer compatibility.
 RUN apk --no-cache add ca-certificates sqlite-libs
 
 WORKDIR /root/
 
 COPY --from=backend-build /app/server .
+COPY --from=backend-build /app/migrate .
+COPY --from=backend-build /app/import-sqlite .
 COPY --from=backend-build /app/.env .
 COPY --from=backend-build /app/templates ./templates
 COPY --from=frontend-build /app/web/dist ./web/dist

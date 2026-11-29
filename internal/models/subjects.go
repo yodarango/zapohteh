@@ -62,7 +62,7 @@ func ListSubjects(userId uint) ([]Subject, error) {
 		return []Subject{}, nil
 	}
 	rows, err := ModelsRepo.DB.Conn.Query(
-		"SELECT id, name, description, color FROM subjects WHERE user_id = ? ORDER BY name",
+		"SELECT id, name, COALESCE(description, ''), color FROM subjects WHERE user_id = ? ORDER BY name",
 		userId,
 	)
 	if err != nil {
@@ -142,4 +142,3 @@ func (s *Subject) Delete(userId uint) error {
 	}
 	return nil
 }
-

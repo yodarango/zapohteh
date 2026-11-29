@@ -113,9 +113,9 @@ func InviteCollaborator(ownerId uint, courseTitle, username string) error {
 	_, err = ModelsRepo.DB.Conn.Exec(`
 		INSERT INTO course_collaborators (course_id, user_id, invited_by, status)
 		VALUES (?, ?, ?, 'pending')
-		ON CONFLICT(course_id, user_id) DO UPDATE SET
+		ON DUPLICATE KEY UPDATE
 			status = 'pending',
-			invited_by = excluded.invited_by,
+			invited_by = VALUES(invited_by),
 			updated_at = CURRENT_TIMESTAMP
 	`, courseId, inviteeId, ownerId)
 	if err != nil {
@@ -446,7 +446,7 @@ func ListSharedCourses(userId uint) ([]Course, error) {
 	readIndices := make(map[string][]int)
 	lastReadAts := make(map[string]*time.Time)
 	progRows, err := ModelsRepo.DB.Conn.Query(
-		"SELECT course_title, chapter_index, CAST(updated_at AS TEXT) FROM reading_progress WHERE user_id = ? AND read = 1",
+		"SELECT course_title, chapter_index, updated_at FROM reading_progress WHERE user_id = ? AND is_read = 1",
 		userId,
 	)
 	if err == nil {
@@ -454,12 +454,12 @@ func ListSharedCourses(userId uint) ([]Course, error) {
 		for progRows.Next() {
 			var title string
 			var index int
-			var lastRead sql.NullString
+			var lastRead sql.NullTime
 			if err := progRows.Scan(&title, &index, &lastRead); err == nil {
 				title = utils.SanitizeFilename(title)
 				readIndices[title] = append(readIndices[title], index)
 				if lastRead.Valid {
-					if t, err := time.Parse("2006-01-02 15:04:05", lastRead.String); err == nil {
+					if t := lastRead.Time.UTC(); !t.IsZero() {
 						if lastReadAts[title] == nil || t.After(*lastReadAts[title]) {
 							lastReadAts[title] = &t
 						}

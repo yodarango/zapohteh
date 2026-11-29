@@ -55,7 +55,7 @@ type courseJob struct {
 	CreatedAt          string   `json:"createdAt"`
 }
 
-const jobColumns = `j.id, j.source, j.title, j.status, j.phase, j.detail, j.chapters_json, j.completed_json, j.warning, j.error, j.course_title, j.notify_email, COALESCE(n.status, ''), j.created_at`
+const jobColumns = `j.id, j.source, j.title, j.status, j.phase, j.detail, j.chapters_json, j.completed_json, j.warning, j.error, j.course_title, j.notify_email, COALESCE(n.status, ''), DATE_FORMAT(j.created_at, '%Y-%m-%d %H:%i:%s')`
 
 func scanCourseJob(row interface{ Scan(...interface{}) error }) (courseJob, error) {
 	var j courseJob
@@ -227,7 +227,7 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 400, nil, "Invalid job request")
 		return
 	}
-	res, err := db.Exec(`INSERT INTO course_jobs (user_id,request_key,source,title,input_json,upload_path,notify_email) VALUES (?,?,?,?,?,?,?) ON CONFLICT(user_id,request_key) DO NOTHING`, user.Id, input.RequestKey, input.Source, input.Title, string(payload), uploadPath, input.NotifyEmail)
+	res, err := db.Exec(`INSERT INTO course_jobs (user_id,request_key,source,title,input_json,upload_path,notify_email) VALUES (?,?,?,?,?,?,?)`, user.Id, input.RequestKey, input.Source, input.Title, string(payload), uploadPath, input.NotifyEmail)
 	if err != nil {
 		var existingID int64
 		if lookupErr := db.QueryRow(`SELECT id FROM course_jobs WHERE user_id=? AND request_key=?`, user.Id, input.RequestKey).Scan(&existingID); lookupErr == nil {
@@ -235,7 +235,7 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var collision int
-		if input.Title != "" && db.QueryRow(`SELECT COUNT(*) FROM course_jobs WHERE user_id=? AND title=? COLLATE NOCASE AND status IN ('queued','running')`, user.Id, input.Title).Scan(&collision) == nil && collision > 0 {
+		if input.Title != "" && db.QueryRow(`SELECT COUNT(*) FROM course_jobs WHERE user_id=? AND active_title=LOWER(?) AND status IN ('queued','running')`, user.Id, input.Title).Scan(&collision) == nil && collision > 0 {
 			sendJobResponse(w, 409, nil, "A creation job with this title is already active")
 		} else {
 			log.Printf("could not queue course job: %v", err)
@@ -243,18 +243,8 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		sendJobResponse(w, 500, nil, "Could not confirm job")
-		return
-	}
-	var id int64
-	if n == 0 {
-		err = db.QueryRow(`SELECT id FROM course_jobs WHERE user_id=? AND request_key=?`, user.Id, input.RequestKey).Scan(&id)
-	} else {
-		id, err = res.LastInsertId()
-		uploadPath = ""
-	}
+	id, err := res.LastInsertId()
+	uploadPath = ""
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not confirm job")
 		return
@@ -395,11 +385,22 @@ func processCourseJob() error {
 	var id int64
 	var userID uint
 	var payload, uploadPath string
-	err := db.QueryRow(`UPDATE course_jobs SET status='running', phase='starting', updated_at=CURRENT_TIMESTAMP WHERE id=(SELECT id FROM course_jobs WHERE status='queued' ORDER BY id LIMIT 1) AND status='queued' RETURNING id,user_id,input_json,upload_path`).Scan(&id, &userID, &payload, &uploadPath)
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	err = tx.QueryRow(`SELECT id,user_id,input_json,upload_path FROM course_jobs WHERE status='queued' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &userID, &payload, &uploadPath)
 	if err == sql.ErrNoRows {
 		return nil
 	}
 	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE course_jobs SET status='running',phase='starting',updated_at=CURRENT_TIMESTAMP WHERE id=?`, id); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	var input courseJobInput
@@ -519,7 +520,12 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 func processCourseNotification() error {
 	db := RouterConfig.DB.Conn
 	var id int64
-	err := db.QueryRow(`UPDATE course_job_notifications SET status='sending',attempts=attempts+1 WHERE job_id=(SELECT job_id FROM course_job_notifications WHERE status='pending' AND next_attempt_at<=CURRENT_TIMESTAMP ORDER BY job_id LIMIT 1) AND status='pending' RETURNING job_id`).Scan(&id)
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	err = tx.QueryRow(`SELECT job_id FROM course_job_notifications WHERE status='pending' AND next_attempt_at<=CURRENT_TIMESTAMP ORDER BY job_id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id)
 	if err == sql.ErrNoRows {
 		return nil
 	}
@@ -527,9 +533,15 @@ func processCourseNotification() error {
 		return err
 	}
 	var email, firstName, title, source string
+	if _, err := tx.Exec(`UPDATE course_job_notifications SET status='sending',attempts=attempts+1 WHERE job_id=?`, id); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
 	var attempts int
 	if err = db.QueryRow(`SELECT u.email,u.first_name,j.course_title,j.source,n.attempts FROM course_jobs j JOIN users u ON u.id=j.user_id JOIN course_job_notifications n ON n.job_id=j.id WHERE j.id=?`, id).Scan(&email, &firstName, &title, &source, &attempts); err != nil {
-		_, _ = db.Exec(`UPDATE course_job_notifications SET status='pending',next_attempt_at=datetime('now','+5 minutes') WHERE job_id=?`, id)
+		_, _ = db.Exec(`UPDATE course_job_notifications SET status='pending',next_attempt_at=DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 5 MINUTE) WHERE job_id=?`, id)
 		return err
 	}
 	err = lib.NewEmailService().SendCourseReadyEmail(email, firstName, title, models.IsVirtualSource(source))
@@ -538,7 +550,7 @@ func processCourseNotification() error {
 		if attempts >= 3 {
 			status = "failed"
 		}
-		_, updateErr := db.Exec(`UPDATE course_job_notifications SET status=?,last_error=?,next_attempt_at=datetime('now','+5 minutes') WHERE job_id=?`, status, err.Error(), id)
+		_, updateErr := db.Exec(`UPDATE course_job_notifications SET status=?,last_error=?,next_attempt_at=DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 5 MINUTE) WHERE job_id=?`, status, err.Error(), id)
 		if updateErr != nil {
 			return updateErr
 		}

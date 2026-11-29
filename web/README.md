@@ -2,7 +2,7 @@
 
 ## Background course creation
 
-Course creation is queued in SQLite and processed by the application server. Once
+Course creation is queued in MySQL and processed by the application server. Once
 the Create page confirms that a job is queued, the browser can be closed; returning
 to Create shows the saved status. A single application instance must run the
 worker: starting a second instance against the same database would incorrectly
@@ -29,7 +29,7 @@ AI-powered learning companion. Research any topic with AI and turn it into struc
 ## What's included
 
 - Go backend with authentication, JWT, and AI-powered course generation
-- SQLite database setup with migrations
+- MySQL database setup with explicit migrations (see `../MYSQL_MIGRATION.md`)
 - React frontend with Vite, React Router, and a custom design system
 - Docker and Docker Compose configuration
 - Email templates for verification, welcome, and password reset

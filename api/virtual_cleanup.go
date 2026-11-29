@@ -46,7 +46,7 @@ func VirtualCleanupHandler(w http.ResponseWriter, r *http.Request) {
 	virtualCleanupMu.Lock()
 	defer virtualCleanupMu.Unlock()
 	conn := models.ModelsRepo.DB.Conn
-	if _, err := conn.Exec(`UPDATE virtual_cleanups SET status = 'failed', error = 'Cleanup timed out. Please try again.' WHERE course_id = ? AND status = 'running' AND created_at < datetime('now', '-2 hours')`, courseID); err != nil {
+	if _, err := conn.Exec(`UPDATE virtual_cleanups SET status = 'failed', error = 'Cleanup timed out. Please try again.' WHERE course_id = ? AND status = 'running' AND created_at < DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 2 HOUR)`, courseID); err != nil {
 		sendJobResponse(w, 500, nil, "Could not check cleanup status")
 		return
 	}

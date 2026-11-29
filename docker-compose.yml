@@ -7,21 +7,49 @@ services:
     ports:
       - "127.0.0.1:8014:8014"
     environment:
-      - DB_PATH=${DB_PATH:-/app/private/app.db}
+      - DB_HOST=zapohteh_mysql
+      - DB_PORT=3306
+      - DB_USER=${DB_USER:?Set DB_USER}
+      - DB_PASSWORD=${DB_PASSWORD:?Set DB_PASSWORD}
+      - DB_NAME=${DB_NAME:?Set DB_NAME to MYSQL_DATABASE}
       - STATIC_PATH=web/dist
       - CONTENT_DIR=/app/data
       - JOB_UPLOAD_DIR=/app/job-uploads
       - VIRTUAL_CLEANUP_BACKUP_DIR=/app/cleanup-backups
       - TANJREEN_API_KEY=${TANJREEN_API_KEY:-}
       - TANJREEN_API_URL=${TANJREEN_API_URL:-https://tanjreen.shrood.app}
+    depends_on:
+      zapohteh_mysql:
+        condition: service_healthy
     networks:
       - app-network
     volumes:
       - .:/app
       - ${HOST_DATA_PATH:-./data}:/app/data
-      - ${HOST_PRIVATE_DATA_PATH:-./private-data}:/app/private
       - ${HOST_JOB_UPLOAD_PATH:-./job-uploads}:/app/job-uploads
       - ${HOST_CLEANUP_BACKUP_PATH:-./.virtual-cleanup-backups}:/app/cleanup-backups
+
+  zapohteh_mysql:
+    image: mysql:8.0
+    # Allow the database-scoped migration user to create notification triggers.
+    command: ["--log-bin-trust-function-creators=1"]
+    container_name: zapohteh_mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?Set MYSQL_DATABASE}
+      MYSQL_USER: ${DB_USER:?Set DB_USER to a non-root application user}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    ports:
+      - "127.0.0.1:${MYSQL_HOST_PORT:-3314}:3306"
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p\"$$MYSQL_ROOT_PASSWORD\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - ../mysql:/var/lib/mysql
 
 networks:
   app-network:

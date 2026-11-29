@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"zapohteh/internal/db"
 	"zapohteh/internal/utils"
 )
 
@@ -22,16 +23,16 @@ const (
 
 // CourseDB represents a single course row in the database.
 type CourseDB struct {
-	ID                      int        `json:"id"`
-	UserID                  uint       `json:"userId"`
-	Title                   string     `json:"title"`
-	Description             *string    `json:"description"`
-	CoverImageDescription   *string    `json:"coverImageDescription"`
-	CoverImagePath          *string    `json:"coverImagePath"`
-	Source                  string     `json:"source"`
-	CreatedAt               time.Time  `json:"createdAt"`
-	UpdatedAt               time.Time  `json:"updatedAt"`
-	CompletedAt             *time.Time `json:"completedAt"`
+	ID                    int        `json:"id"`
+	UserID                uint       `json:"userId"`
+	Title                 string     `json:"title"`
+	Description           *string    `json:"description"`
+	CoverImageDescription *string    `json:"coverImageDescription"`
+	CoverImagePath        *string    `json:"coverImagePath"`
+	Source                string     `json:"source"`
+	CreatedAt             time.Time  `json:"createdAt"`
+	UpdatedAt             time.Time  `json:"updatedAt"`
+	CompletedAt           *time.Time `json:"completedAt"`
 }
 
 // CreateImportedCourse reserves a new database row and folder without reusing an
@@ -55,20 +56,15 @@ func CreateImportedCourse(userId uint, title, language, source string) error {
 	}
 	defer tx.Rollback()
 
-	result, err := tx.Exec(`
+	_, err = tx.Exec(`
 		INSERT INTO courses (user_id, title, language, source)
 		VALUES (?, ?, ?, ?)
-		ON CONFLICT(user_id, title) DO NOTHING
 	`, userId, title, language, source)
+	if db.IsDuplicateKey(err) {
+		return collision
+	}
 	if err != nil {
 		return fmt.Errorf("could not create imported lesson: %w", err)
-	}
-	inserted, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("could not confirm imported lesson reservation: %w", err)
-	}
-	if inserted == 0 {
-		return collision
 	}
 
 	// Older rows can have titles that map to the same sanitized folder name.
@@ -120,14 +116,15 @@ func EnsureCourse(userId uint, title string) (int, error) {
 		return 0, fmt.Errorf("database is not available")
 	}
 	res, err := ModelsRepo.DB.Conn.Exec(
-		"INSERT OR IGNORE INTO courses (user_id, title) VALUES (?, ?)",
+		"INSERT INTO courses (user_id, title) VALUES (?, ?)",
 		userId, title,
 	)
-	if err != nil {
+	if err != nil && !db.IsDuplicateKey(err) {
 		return 0, fmt.Errorf("could not ensure course: %w", err)
 	}
-	if id, err := res.LastInsertId(); err == nil && id > 0 {
-		return int(id), nil
+	if err == nil {
+		id, err := res.LastInsertId()
+		return int(id), err
 	}
 	var id int
 	err = ModelsRepo.DB.Conn.QueryRow(
@@ -168,8 +165,8 @@ func SaveCourseLanguage(userId uint, title, language string) error {
 	query := `
 		INSERT INTO courses (user_id, title, language)
 		VALUES (?, ?, ?)
-		ON CONFLICT(user_id, title) DO UPDATE SET
-			language = excluded.language,
+		ON DUPLICATE KEY UPDATE
+			language = VALUES(language),
 			updated_at = CURRENT_TIMESTAMP
 	`
 	_, err := ModelsRepo.DB.Conn.Exec(query, userId, title, language)
@@ -190,8 +187,8 @@ func SetCourseSource(userId uint, title, source string) error {
 	query := `
 		INSERT INTO courses (user_id, title, source)
 		VALUES (?, ?, ?)
-		ON CONFLICT(user_id, title) DO UPDATE SET
-			source = excluded.source,
+		ON DUPLICATE KEY UPDATE
+			source = VALUES(source),
 			updated_at = CURRENT_TIMESTAMP
 	`
 	_, err := ModelsRepo.DB.Conn.Exec(query, userId, title, source)
@@ -481,8 +478,8 @@ func SetCoverImagePath(userId uint, title, coverPath string) error {
 	query := `
 		INSERT INTO courses (user_id, title, cover_image_path)
 		VALUES (?, ?, ?)
-		ON CONFLICT(user_id, title) DO UPDATE SET
-			cover_image_path = excluded.cover_image_path,
+		ON DUPLICATE KEY UPDATE
+			cover_image_path = VALUES(cover_image_path),
 			updated_at = CURRENT_TIMESTAMP
 	`
 	_, err := ModelsRepo.DB.Conn.Exec(query, userId, title, coverPath)

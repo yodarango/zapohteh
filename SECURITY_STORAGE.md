@@ -6,22 +6,23 @@ Database files, SQLite sidecars, Markdown, HTML, SVG, directory listings, hidden
 paths, and symlinks are not served. Existing image/audio URLs remain public for
 compatibility with public share pages; knowing a media URL still grants access.
 
-Docker Compose binds the Go port to `127.0.0.1:8014`, behind host Nginx, and defaults
-the database to `/app/private/app.db`. The private directory is persisted through
-`HOST_PRIVATE_DATA_PATH` (default `./private-data`) separately from `CONTENT_DIR`.
+Docker Compose binds the Go port to `127.0.0.1:8014`, behind host Nginx. MySQL
+persists separately through `../mysql:/var/lib/mysql`, outside `CONTENT_DIR`.
+The published MySQL port is loopback-only (3314 by default).
 Never place future attachments in the public content directory. Use private storage
 and authorized download/preview endpoints instead.
 
 ## Existing installations
 
-Do not simply change `DB_PATH` and restart: SQLite would create an empty database.
-First stop the application, use SQLite's `.backup` command to copy the current
-database into the private directory, check `PRAGMA integrity_check`, set `DB_PATH`
-to `/app/private/app.db`, and start the app with the private volume mounted.
+For the SQLite-to-MySQL cutover, follow `MYSQL_MIGRATION.md` before starting the
+updated app. `DB_PATH` no longer selects the application database. Existing SQLite
+files and private-data directories must be retained for backup/rollback until the
+migration is verified; they are not deleted or imported automatically.
 Keep any recovery copies outside `CONTENT_DIR`; do not copy a live SQLite main
 file alone while WAL transactions may be pending.
 
-The production installation was migrated on November 29, 2026. Its Nginx site also
+The production installation's SQLite storage was made private on November 29, 2026
+(not a MySQL cutover). Its Nginx site also
 has a restrictive `/data/` media allowlist and a default 404 for other `/data/` paths.
 Nginx configuration is host-managed, not shipped inside the app container.
 

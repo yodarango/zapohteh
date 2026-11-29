@@ -77,8 +77,8 @@ func EnableCourseShare(userId uint, title string) (string, error) {
 	_, err = ModelsRepo.DB.Conn.Exec(`
 		INSERT INTO courses (user_id, title, share_token)
 		VALUES (?, ?, ?)
-		ON CONFLICT(user_id, title) DO UPDATE SET
-			share_token = excluded.share_token,
+		ON DUPLICATE KEY UPDATE
+			share_token = VALUES(share_token),
 			updated_at = CURRENT_TIMESTAMP
 	`, userId, title, token)
 	if err != nil {
