@@ -9,6 +9,7 @@ import {
   MeView,
   ShareView,
   NotificationsView,
+  AudioPlayerView,
 } from "@views";
 import { MainLayout, ProtectedRoute, AuthRoute } from "@components";
 import {
@@ -37,6 +38,7 @@ const router = createBrowserRouter(
   createRoutesFromElements(
     <Route element={<Outlet />}>
       <Route element={<ProtectedRoute />}>
+        <Route path={`${ROUTE_VIRTUAL_READER}/:topic/audioplayer`} element={<AudioPlayerView />} />
         <Route element={<MainLayout />} errorElement={<></>}>
           <Route path={ROUTE_HOME} element={<CoursesView key='courses' />} />
           <Route path={ROUTE_VIRTUALS} element={<CoursesView key='virtuals' virtuals />} />

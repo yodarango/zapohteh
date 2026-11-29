@@ -10,7 +10,7 @@ import { authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 import zapohtehLogo from "../../../../public/logo.webp";
 
-export const Topbar = ({ onMenuToggle, isMenuOpen = false }) => {
+export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { openLearnMenu, unreadNotifications } = useAppContext();
@@ -74,7 +74,7 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false }) => {
   };
 
   return (
-    <header className='flex h-[72px] items-center justify-between gap-4 border-b border-dr-border bg-dr-surface px-4 lg:px-6'>
+    <header className='relative flex h-[72px] items-center justify-between gap-4 border-b border-dr-border bg-dr-surface px-4 lg:px-6'>
       {/* Mobile hamburger */}
       <div className='flex items-center gap-2 lg:hidden'>
         <button
@@ -160,6 +160,20 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false }) => {
           <span className='hidden text-sm font-medium lg:inline'>Notifications</span>
         </button>
       </div>
+      {readingProgress && (
+        <div
+          role='progressbar'
+          aria-label={readingProgress.label}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={readingProgress.value}
+          aria-valuetext={readingProgress.description}
+          title={readingProgress.description}
+          className='absolute inset-x-0 bottom-0 h-1 bg-dr-border'
+        >
+          <div className='h-full bg-dr-accent transition-[width] motion-reduce:transition-none' style={{ width: `${readingProgress.value}%` }} />
+        </div>
+      )}
     </header>
   );
 };

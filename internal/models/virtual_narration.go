@@ -54,3 +54,12 @@ func (r *Research) NarrationURL() string {
 	}
 	return "/data/" + encodePathSegments(fmt.Sprintf("user_%d/%s/sounds/narration.mp3", r.UserID, filepath.Base(r.folderPath())))
 }
+
+// NarrationIdentity identifies the installed file, not the most recent (possibly failed) job.
+func (r *Research) NarrationIdentity() string {
+	info, err := os.Stat(filepath.Join(r.folderPath(), "sounds", "narration.mp3"))
+	if err != nil || info.Size() == 0 {
+		return ""
+	}
+	return fmt.Sprintf("narration-%d-%d", info.Size(), info.ModTime().UnixNano())
+}

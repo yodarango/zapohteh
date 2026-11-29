@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Outlet, useMatch } from "react-router-dom";
+import { Outlet, useLocation, useMatch } from "react-router-dom";
 import { ROUTE_LEARN, ROUTE_VIRTUAL_READER } from "@constants";
 import { Sidebar } from "./Sidebar/Sidebar";
 import { Topbar } from "./Topbar/Topbar";
@@ -68,6 +68,8 @@ export const MainLayout = () => {
   const [mobileNotesWidth, setMobileNotesWidth] = useState(DEFAULT_NOTES_WIDTH);
   const [desktopNavWidth, setDesktopNavWidth] = useState(MIN_SIDEBAR_WIDTH);
   const [mobileNavWidth, setMobileNavWidth] = useState(MIN_SIDEBAR_WIDTH);
+  const [readingProgress, setReadingProgress] = useState(null);
+  const { pathname } = useLocation();
   const studyMatch = useMatch(`${ROUTE_LEARN}/:topic`);
   const virtualMatch = useMatch(`${ROUTE_VIRTUAL_READER}/:topic`);
   const isStudyPage = !!(studyMatch || virtualMatch);
@@ -141,10 +143,11 @@ export const MainLayout = () => {
             <Topbar
               onMenuToggle={() => setMobileMenuOpen((v) => !v)}
               isMenuOpen={mobileMenuOpen}
+              readingProgress={isStudyPage && readingProgress?.pathname === pathname ? readingProgress : null}
             />
           </div>
           <main className={isStudyPage ? 'w-full min-w-0 flex-1' : 'mx-auto w-full max-w-[100rem] min-w-0 flex-1 px-4 py-6 lg:px-8'}>
-            <Outlet />
+            <Outlet context={{ setReadingProgress }} />
           </main>
         </div>
       </div>

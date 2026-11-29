@@ -1,6 +1,6 @@
 /* eslint-disable react/prop-types */
 import { memo, useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { useParams, useNavigate, useLocation } from "react-router-dom";
+import { useParams, useNavigate, useLocation, useOutletContext } from "react-router-dom";
 import { marked } from "marked";
 import {
   Button,
@@ -42,6 +42,7 @@ import {
   ROUTE_VIRTUALS,
   isVirtualSource,
   lessonPath,
+  audioPlayerPath,
   // Narrate feature disabled for now — unused
   // TANJREEN_API_URL,
   // TANJREEN_API_KEY,
@@ -225,6 +226,8 @@ export const LearnView = () => {
   const { topic: routeTopic, token } = useParams();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const outletContext = useOutletContext();
+  const setReadingProgress = outletContext?.setReadingProgress;
   const { showToast, state, closeLearnMenu } = useAppContext();
 
   const isShared = Boolean(token);
@@ -255,7 +258,6 @@ export const LearnView = () => {
   const [showNarrationSettings, setShowNarrationSettings] = useState(false);
   const narrationSubmitting = useRef(false);
   const observedNarration = useRef(null);
-  const audioRef = useRef(null);
   const readingRef = useRef(null);
   const checkpointRequest = useRef(null);
   const [loading, setLoading] = useState(true);
@@ -1145,6 +1147,24 @@ export const LearnView = () => {
     };
   }, [showHighlightPopup]);
 
+  const visibleReadCount = chapters.filter((_, index) => readChapters.has(index)).length;
+  const progress = chapters.length
+    ? Math.round((visibleReadCount / chapters.length) * 100)
+    : 0;
+
+  useEffect(() => {
+    if (!setReadingProgress || isShared || loading || (!isVirtual && chapters.length === 0)) return;
+    const description = isVirtual
+      ? checkpoint && !currentCheckpoint
+        ? "This document changed. Select a word to set a new checkpoint."
+        : currentCheckpoint
+          ? `Reading checkpoint: ${checkpointPercent}%`
+          : "Select a word in the document to set a reading checkpoint."
+      : `${visibleReadCount} of ${chapters.length} chapters read (${progress}%)`;
+    setReadingProgress({ pathname, value: isVirtual ? checkpointPercent : progress, label: isVirtual ? "Virtual reading progress" : "Reading progress", description });
+    return () => setReadingProgress(null);
+  }, [setReadingProgress, isShared, loading, isVirtual, chapters.length, checkpoint, currentCheckpoint, checkpointPercent, visibleReadCount, progress, pathname]);
+
   if (loading) {
     return (
       <div className='flex justify-center py-20'>
@@ -1272,11 +1292,6 @@ export const LearnView = () => {
       });
     }
   };
-
-  const visibleReadCount = chapters.filter((_, index) => readChapters.has(index)).length;
-  const progress = chapters.length
-    ? Math.round((visibleReadCount / chapters.length) * 100)
-    : 0;
 
   const backendOrigin = API_BASE.startsWith("http")
     ? new URL(API_BASE).origin
@@ -2000,51 +2015,6 @@ export const LearnView = () => {
           )}
         </div>
 
-        {isVirtual && (
-          <div className='mb-6 rounded-2xl border border-dr-border bg-dr-surface p-4'>
-            <div className='flex flex-wrap items-center justify-between gap-2 text-sm'>
-              <span className='font-semibold'>Reading checkpoint · {checkpointPercent}%</span>
-              {currentCheckpoint && <Button type='button' secondary onClick={resumeCheckpoint}>Resume reading</Button>}
-            </div>
-            {checkpoint && !currentCheckpoint ? (
-              <p className='mt-2 text-sm text-dr-text-muted'>This document changed. Select a word to set a new checkpoint.</p>
-            ) : !currentCheckpoint && (
-              <p className='mt-2 text-sm text-dr-text-muted'>Select a word in the document to mark where you left off.</p>
-            )}
-            <progress className='mt-3 h-2 w-full accent-dr-accent' aria-label='Virtual reading progress' value={checkpointPercent} max={100} />
-          </div>
-        )}
-
-        {isVirtual && narrationAudioUrl && (
-          <div ref={audioRef} className='mb-6 rounded-2xl border border-dr-border bg-dr-surface p-4'>
-            <div className='mb-3 flex items-center gap-2 text-sm font-semibold'>
-              <ion-icon name='volume-high-outline' />
-              <span>Full narration</span>
-              <a href={narrationAudioUrl} download='narration.mp3' className='ml-auto text-dr-accent'>Download MP3</a>
-            </div>
-            <audio key={narrationAudioUrl} controls preload='none' src={narrationAudioUrl} className='w-full' aria-label='Full Virtual narration' />
-          </div>
-        )}
-
-        {!isVirtual && chapters.length > 0 && (
-          <div className='mb-6 rounded-2xl border border-dr-border bg-dr-surface p-4'>
-            <div className='mb-2 flex items-center justify-between text-sm'>
-              <span className='font-semibold text-dr-text'>
-                Reading progress
-              </span>
-              <span className='text-dr-text-muted'>
-                {visibleReadCount} of {chapters.length} chapters ({progress}%)
-              </span>
-            </div>
-            <div className='h-2 w-full overflow-hidden rounded-full bg-dr-border'>
-              <div
-                className='h-full rounded-full bg-dr-accent transition-all'
-                style={{ width: `${progress}%` }}
-              />
-            </div>
-          </div>
-        )}
-
         {intro && (
           <ReadingMarkdown html={renderedIntro} />
         )}
@@ -2256,8 +2226,7 @@ export const LearnView = () => {
               { id: "narration", label: narrationRunning ? "Narrating…" : narrationAudioUrl ? "Narrate again" : "Narrate", icon: "volume-high-outline", onClick: () => { if (!narrationSubmitting.current && observedNarration.current?.status !== "running") setShowNarrationSettings(true); }, disabled: !narrationStatusLoaded || narrationRunning || cleanupRunning, progress: narrationRunning ? narrationProgress : undefined, description: narrationRunning ? narrationDescription : undefined }] : []),
             ...(isVirtual && narrationAudioUrl ? [{ label: "Play narration", icon: "play-outline", onClick: () => {
               closeLearnMenu();
-              audioRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-              audioRef.current?.querySelector("audio")?.play().catch(() => showToast({ type: "info", message: "Press play on the narration player to listen." }));
+              navigate(audioPlayerPath(topic));
             } }] : []),
             ...(currentCheckpoint ? [{ label: "Resume reading", icon: "bookmark-outline", onClick: () => { closeLearnMenu(); resumeCheckpoint(); } }] : []),
             ...(role === "owner" ? [{ label: isVirtual ? "Delete Virtual" : "Delete course", icon: "trash-outline", onClick: () => setShowDeleteModal(true), danger: true }] : []),
