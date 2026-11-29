@@ -1,11 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 export const Confetti = () => {
+  const containerRef = useRef(null);
   function createConfetti() {
     var frameRate = 30;
     var dt = 1.0 / frameRate;
     var DEG_TO_RAD = Math.PI / 180;
-    var RAD_TO_DEG = 180 / Math.PI;
     var colors = [
       ["#B293FE", "#7350EC"],
       ["#FF8655", "#FF3269"],
@@ -69,7 +69,7 @@ export const Confetti = () => {
     Vector2.SqrDistance = function (_vec0, _vec1) {
       var x = _vec0.x - _vec1.x;
       var y = _vec0.y - _vec1.y;
-      return x * x + y * y + z * z;
+      return x * x + y * y;
     };
     Vector2.Scale = function (_vec0, _vec1) {
       return new Vector2(_vec0.x * _vec1.x, _vec0.y * _vec1.y);
@@ -117,7 +117,7 @@ export const Confetti = () => {
         this.velocity.Add(acc);
         this.force = new Vector2(0, 0);
       };
-      this.CurrentForce = function (_pos, _vel) {
+      this.CurrentForce = function () {
         var totalForce = new Vector2(this.force.x, this.force.y);
         var speed = this.velocity.Length();
         var dragVel = new Vector2(this.velocity.x, this.velocity.y);
@@ -382,16 +382,13 @@ export const Confetti = () => {
       };
     }
     ConfettiRibbon.bounds = new Vector2(0, 0);
-    confetti = {};
-    confetti.Context = function (parent) {
+    function ConfettiContext(canvasParent) {
       var i = 0;
-      var canvasParent = document.getElementById(parent);
       var canvas = document.createElement("canvas");
       canvas.width = canvasParent.offsetWidth;
       canvas.height = canvasParent.offsetHeight;
       canvasParent.appendChild(canvas);
       var context = canvas.getContext("2d");
-      var interval = null;
       var confettiRibbonCount = 7;
       var rpCount = 30;
       var rpDist = 8.0;
@@ -429,11 +426,15 @@ export const Confetti = () => {
         this.stop();
         var context = this;
         this.interval = setInterval(function () {
-          confetti.update();
+          context.update();
         }, 1000.0 / frameRate);
       };
       this.stop = function () {
         clearInterval(this.interval);
+      };
+      this.destroy = function () {
+        this.stop();
+        canvas.remove();
       };
       this.update = function () {
         var i = 0;
@@ -447,21 +448,27 @@ export const Confetti = () => {
           confettiRibbons[i].Draw(context);
         }
       };
-    };
-    var confetti = new confetti.Context("confetti");
+    }
+    var confetti = new ConfettiContext(containerRef.current);
     confetti.start();
 
-    addEventListener("resize", function () {
+    const resize = function () {
       confetti.resize();
-    });
+    };
+    window.addEventListener("resize", resize);
+    return () => {
+      window.removeEventListener("resize", resize);
+      confetti.destroy();
+    };
   }
 
   useEffect(createConfetti, []);
 
   return (
     <div
-      id='confetti'
-      className='fixed -top-16 left-0 h-screen w-screen pointer-events-none'
+      ref={containerRef}
+      aria-hidden='true'
+      className='pointer-events-none fixed inset-0 z-50 h-screen w-screen'
     ></div>
   );
 };

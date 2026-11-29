@@ -1,51 +1,82 @@
 #!/bin/zsh
 
+set -e
 source ~/.zshrc
 
-# Check if a commit message was provided
 if [ "$#" -ne 1 ]; then
-    echo "Please provide a commit message"
+    echo "Please provide a commit message" >&2
     exit 1
 fi
 
-# The commit message is the first argument to the script
-COMMIT_MESSAGE="$1"
-
-# Add changes to the staging area
-# You can adjust this to add specific files or use other git add options
 git add .
-
-# Commit the changes with the provided commit message
-git commit -m "$COMMIT_MESSAGE"
-
-# Push changes to the Git repository
+git commit -m "$1"
 git push
 
-# Check if the push was successful
-if [ $? -eq 0 ]; then
-    echo "🐈 Done pushing changes to git. Now pulling changes to VPS."
-else
-    echo "Git push failed"
+echo "Changes pushed. Starting deployment on the VPS."
+
+ssh_main 'sh -s' <<'REMOTE'
+set -eu
+
+cd /var/www/repos/zapohteh/app
+command -v curl >/dev/null 2>&1 || {
+    echo "Deployment requires curl on the VPS for the startup check." >&2
     exit 1
+}
+
+# Leave the running container in place while building the replacement.
+git fetch origin main
+git merge --ff-only origin/main
+export DOCKER_BUILDKIT=1
+export COMPOSE_DOCKER_CLI_BUILD=1
+
+previous_container=$(docker compose ps -q zapohteh_app)
+previous_image=""
+if [ -n "$previous_container" ]; then
+    previous_image=$(docker inspect --format '{{.Image}}' "$previous_container")
 fi
 
-# Copy the files to the VPS
-ssh_main "\
-cd /var/www/repos/zapohteh/app; \
-git reset --hard origin/main; \
-git pull; \
-echo '👍 pulled changes from git and reset to origin'; \
-echo 'Current directory: '; pwd; \
-echo '🏗️ Building docker now...';\
-docker compose down; \
-export DOCKER_BUILDKIT=1; \
-export COMPOSE_DOCKER_CLI_BUILD=1; \
-docker compose build --parallel; \
-docker compose up -d; \
-echo '🧹 Cleaning old docker build cache and dangling images...'; \
-docker image prune -f; \
-docker builder prune -f --filter until=24h; \
-echo '🚀🚀🚀 Deployment successful'"
+echo "Building the replacement image while the current app stays online..."
+docker compose build zapohteh_app
 
+wait_for_app() {
+    attempt=0
+    while [ "$attempt" -lt 30 ]; do
+        container=$(docker compose ps -q zapohteh_app)
+        if [ -n "$container" ] &&
+            [ "$(docker inspect --format '{{.State.Running}}' "$container" 2>/dev/null || true)" = "true" ] &&
+            curl --fail --silent --show-error --max-time 2 http://127.0.0.1:8014/ >/dev/null 2>&1; then
+            return 0
+        fi
+        attempt=$((attempt + 1))
+        sleep 2
+    done
+    return 1
+}
 
-echo "⭐️🚀✅ Deployment successful"
+echo "Starting the replacement app..."
+if docker compose up -d --no-build zapohteh_app && wait_for_app; then
+    echo "Deployment successful: the app is responding on port 8014."
+    exit 0
+fi
+
+echo "The replacement app did not start successfully. Recent logs:" >&2
+docker compose logs --tail=100 zapohteh_app >&2 || true
+
+if [ -n "$previous_image" ]; then
+    echo "Attempting to restore the previous image..." >&2
+    rollback_file=$(mktemp "${TMPDIR:-/tmp}/zapohteh-rollback.XXXXXX")
+    trap 'rm -f "$rollback_file"' EXIT HUP INT TERM
+    export ZAPOHTEH_ROLLBACK_IMAGE="$previous_image"
+    printf '%s\n' 'services:' '  zapohteh_app:' '    image: ${ZAPOHTEH_ROLLBACK_IMAGE}' > "$rollback_file"
+    if docker compose -f docker-compose.yml -f "$rollback_file" up -d --no-build --force-recreate zapohteh_app && wait_for_app; then
+        echo "Previous image restored. Deployment failed; investigate the logs above." >&2
+    else
+        echo "Rollback failed. Inspect docker compose logs and the VPS configuration." >&2
+    fi
+else
+    echo "No previous running image was available to restore." >&2
+fi
+exit 1
+REMOTE
+
+echo "Deployment complete."

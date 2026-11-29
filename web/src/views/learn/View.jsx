@@ -4,6 +4,7 @@ import { useParams, useNavigate, useLocation, useOutletContext } from "react-rou
 import { marked } from "marked";
 import {
   Button,
+  Confetti,
   Loading,
   Thumbnail,
   ConfirmationModal,
@@ -260,6 +261,7 @@ export const LearnView = () => {
   const observedNarration = useRef(null);
   const readingRef = useRef(null);
   const checkpointRequest = useRef(null);
+  const [showCompletionConfetti, setShowCompletionConfetti] = useState(false);
   const [loading, setLoading] = useState(true);
   // titles of chapters whose images are currently being generated
   const [generating, setGenerating] = useState(new Set());
@@ -310,6 +312,16 @@ export const LearnView = () => {
   const canOpenInApp = access === "owner" || access === "collaborator";
   const isAuthenticated = state.isAuthenticated;
   const isVirtual = isVirtualSource(source) || (!source && isImportedLesson);
+
+  useEffect(() => {
+    setShowCompletionConfetti(false);
+  }, [routeTopic, token]);
+
+  useEffect(() => {
+    if (!showCompletionConfetti) return;
+    const timer = setTimeout(() => setShowCompletionConfetti(false), 5000);
+    return () => clearTimeout(timer);
+  }, [showCompletionConfetti]);
 
   useEffect(() => {
     if (!loading && !isShared && routeTopic && isVirtualSource(source) && !pathname.startsWith(`${ROUTE_VIRTUAL_READER}/`)) {
@@ -710,6 +722,7 @@ export const LearnView = () => {
       if (controller.signal.aborted) return;
       if (!response.ok || !result.success) throw new Error(result.error || "Could not save reading checkpoint");
       setCheckpoint(result.data);
+      if (result.data?.firstCompletion && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) setShowCompletionConfetti(true);
       cancelPendingHighlight();
       showToast({ type: "success", message: "Reading checkpoint saved" });
     } catch (error) {
@@ -1149,7 +1162,7 @@ export const LearnView = () => {
 
   const visibleReadCount = chapters.filter((_, index) => readChapters.has(index)).length;
   const progress = chapters.length
-    ? Math.round((visibleReadCount / chapters.length) * 100)
+    ? Math.floor((visibleReadCount / chapters.length) * 100)
     : 0;
 
   useEffect(() => {
@@ -1212,6 +1225,7 @@ export const LearnView = () => {
       if (!response.ok || !result.success) {
         throw new Error(result.errors || "Failed to save reading progress");
       }
+      if (!isShared && result.data?.firstCompletion && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) setShowCompletionConfetti(true);
       showToast({
         type: "success",
         message: nextRead ? "Marked as read" : "Marked as unread",
@@ -1921,6 +1935,7 @@ export const LearnView = () => {
 
   return (
     <div className='flex h-full min-w-0 overflow-x-hidden'>
+      {showCompletionConfetti && <Confetti />}
       <div
         ref={readingRef}
         onMouseUp={handleTextSelection}

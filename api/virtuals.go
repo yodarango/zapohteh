@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"strings"
 
@@ -69,5 +70,9 @@ func VirtualCheckpointHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, http.StatusInternalServerError, nil, "Could not save reading checkpoint")
 		return
 	}
-	sendJobResponse(w, http.StatusOK, checkpoint, "")
+	firstCompletion, err := models.RecordLessonCompletion(user.Id, ownerID, courseID, topic)
+	if err != nil {
+		log.Printf("Could not record lesson completion: %v", err)
+	}
+	sendJobResponse(w, http.StatusOK, map[string]interface{}{"revision": checkpoint.Revision, "wordIndex": checkpoint.WordIndex, "wordCount": checkpoint.WordCount, "firstCompletion": firstCompletion}, "")
 }

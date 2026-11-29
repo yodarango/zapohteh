@@ -171,7 +171,7 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) =>
           title={readingProgress.description}
           className='absolute inset-x-0 bottom-0 h-1 bg-dr-border'
         >
-          <div className='h-full bg-dr-accent transition-[width] motion-reduce:transition-none' style={{ width: `${readingProgress.value}%` }} />
+          <div className={`h-full ${readingProgress.value >= 100 ? "bg-dr-success" : "bg-dr-accent"} transition-[width] motion-reduce:transition-none`} style={{ width: `${readingProgress.value}%` }} />
         </div>
       )}
     </header>

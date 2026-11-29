@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -1017,6 +1018,10 @@ func GetTopic(w http.ResponseWriter, r *http.Request) {
 	}
 
 	research := models.Research{Title: name, UserID: ownerId}
+	// Existing completed lessons are baselined without replaying a celebration.
+	if _, err := models.RecordLessonCompletion(authUser.Id, ownerId, courseID, name); err != nil {
+		log.Printf("Could not record existing lesson completion: %v", err)
+	}
 	content, err := research.ReadContent()
 	if err != nil {
 		httpResponse.Error = fmt.Sprintf("%v", err)
@@ -1278,7 +1283,18 @@ func PostReadingProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpResponse.Data = map[string]bool{"read": requestBody.Read}
+	firstCompletion := false
+	if requestBody.Read {
+		ownerID, courseID, _, accessErr := models.ResolveCourseAccess(authUser.Id, requestBody.Course)
+		if accessErr == nil {
+			var completionErr error
+			firstCompletion, completionErr = models.RecordLessonCompletion(authUser.Id, ownerID, courseID, requestBody.Course)
+			if completionErr != nil {
+				log.Printf("Could not record lesson completion: %v", completionErr)
+			}
+		}
+	}
+	httpResponse.Data = map[string]bool{"read": requestBody.Read, "firstCompletion": firstCompletion}
 	httpResponse.Success = true
 	httpResponse.Error = nil
 	httpResponse.Send(w)
