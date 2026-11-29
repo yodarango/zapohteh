@@ -82,11 +82,8 @@ func Router() http.Handler {
 	mux.HandleFunc(constants.ROUTE_POST_TRANSFORM, models.AuthenticateAPIKey(Transform))
 	mux.HandleFunc(constants.ROUTE_GET_DOWNLOAD, models.AuthenticateAPIKey(DownloadAudiobook))
 
-	// serve generated research data (e.g. chapter images) from the configured content directory
-	mux.Handle(
-		constants.ROUTE_DATA_FILES,
-		http.StripPrefix(constants.ROUTE_DATA_FILES, http.FileServer(http.Dir(utils.ContentDir()))),
-	)
+	// Never expose the content directory as a general-purpose file server.
+	mux.HandleFunc(constants.ROUTE_DATA_FILES, serveLessonAsset)
 
 	// auth routes (no authentication required)
 	mux.HandleFunc(constants.ROUTE_POST_CHANGE_PASSWORD, models.Authenticate(ChangePassword))

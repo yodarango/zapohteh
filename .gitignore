@@ -1,3 +1,4 @@
+private-data/
 node_modules
 .virtual-cleanup-backups/
 .DS_Store

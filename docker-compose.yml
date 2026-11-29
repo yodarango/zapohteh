@@ -5,9 +5,9 @@ services:
       dockerfile: Dockerfile
     container_name: ${COMPOSE_PROJECT_NAME}
     ports:
-      - "8014:8014"
+      - "127.0.0.1:8014:8014"
     environment:
-      - DB_PATH=${DB_PATH:-/app/data/app.db}
+      - DB_PATH=${DB_PATH:-/app/private/app.db}
       - STATIC_PATH=web/dist
       - CONTENT_DIR=/app/data
       - JOB_UPLOAD_DIR=/app/job-uploads
@@ -19,6 +19,7 @@ services:
     volumes:
       - .:/app
       - ${HOST_DATA_PATH:-./data}:/app/data
+      - ${HOST_PRIVATE_DATA_PATH:-./private-data}:/app/private
       - ${HOST_JOB_UPLOAD_PATH:-./job-uploads}:/app/job-uploads
       - ${HOST_CLEANUP_BACKUP_PATH:-./.virtual-cleanup-backups}:/app/cleanup-backups
 
