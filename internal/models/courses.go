@@ -314,6 +314,18 @@ func DeleteCourse(userId uint, title string) error {
 	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
 		return fmt.Errorf("database is not available")
 	}
+	var attachmentCourseID int
+	if err := ModelsRepo.DB.Conn.QueryRow("SELECT id FROM courses WHERE user_id = ? AND title = ?", userId, title).Scan(&attachmentCourseID); err != nil && err != sql.ErrNoRows {
+		return fmt.Errorf("failed to load course before deletion: %w", err)
+	}
+	var attachmentFolder string
+	if attachmentCourseID > 0 {
+		var storageErr error
+		attachmentFolder, storageErr = utils.LessonAttachmentDir(userId, attachmentCourseID)
+		if storageErr != nil {
+			return storageErr
+		}
+	}
 
 	// Remove the course content folder first so the lesson disappears even if the
 	// database row is missing or partially created.
@@ -337,6 +349,11 @@ func DeleteCourse(userId uint, title string) error {
 		"DELETE FROM reading_progress WHERE user_id = ? AND course_title = ?",
 		userId, title,
 	)
+	if attachmentFolder != "" {
+		if err := os.RemoveAll(attachmentFolder); err != nil {
+			return fmt.Errorf("lesson deleted but its private files could not be removed: %w", err)
+		}
+	}
 
 	return nil
 }

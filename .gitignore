@@ -1,4 +1,6 @@
 private-data/
+.lesson-files/
+sandbox/
 node_modules
 .virtual-cleanup-backups/
 .DS_Store

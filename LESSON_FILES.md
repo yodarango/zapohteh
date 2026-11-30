@@ -1,0 +1,70 @@
+# Lesson attachments
+
+Open **Actions → Lesson files** in an authenticated course or Virtual reader.
+Lesson owners can upload and delete files; accepted collaborators can list,
+download and preview them. Public share tokens do not grant attachment access.
+Owner-only means the owner of each lesson, not an application-wide administrator.
+
+Supported extensions: PDF, TXT, MD, PNG, WebP, JPG/JPEG, SVG, MP3, MP4, MOV,
+HTML/HTM (case insensitive). The server checks basic format signatures and requires
+UTF-8 for text formats. These checks are not antivirus scanning or full format
+validation. Limits: 50 MB per file, 100 files / 500 MB per lesson, 5 MB per HTML
+preview. Nginx's request-body limit must exceed 51 MB. Uploads are one at a time,
+with progress feedback, and original filenames are metadata, never disk paths.
+
+## Storage and deployment
+
+MySQL migration `0003_lesson_files.sql` adds attachment metadata, not file blobs.
+Run the explicit migrator before starting the new server:
+
+```sh
+docker compose build zapohteh_app
+docker compose up -d zapohteh_mysql
+docker compose run --rm --no-deps zapohteh_app ./migrate
+docker compose up -d --no-build zapohteh_app
+```
+
+The deployment script includes this migration step. Back up MySQL before schema
+changes; the image rollback path does not reverse database migrations.
+
+`ATTACHMENT_DIR` must be outside `CONTENT_DIR`. In Docker it is `/app/sandbox`.
+The host directory defaults to `sandbox` beside `HOST_DATA_PATH` (or `./sandbox`
+when the content directory uses its default `./data`). `HOST_ATTACHMENT_PATH` can
+override that host location. Local development also defaults to `sandbox` next to
+the content directory. For example, host content at `/var/www/repos/zapohteh/data`
+uses `/var/www/repos/zapohteh/sandbox` for attachments. Files are stored under
+`user_<owner ID>/lesson_<database ID>/<random file ID>` so lesson renames do not
+break attachments. Lesson deletion removes the private attachment directory.
+Back up this directory along with MySQL; do not expose it through Nginx or `/data/`.
+The folder name does not enforce browser isolation; authenticated endpoints and
+the iframe sandbox below still provide those protections. If files were already
+uploaded using the old `.lesson-files` location, move that directory to `sandbox`
+while the app is stopped, or keep `HOST_ATTACHMENT_PATH` pointing at the old
+directory. Changing the mount does not automatically migrate existing files.
+
+## HTML preview isolation and limitations
+
+An authenticated request retrieves a prepared document, which the UI renders only
+in an iframe with `sandbox="allow-scripts"` and no `allow-same-origin`, top-navigation,
+forms, popups or downloads permission. A CSP meta element is placed first in the
+document head; the preview endpoint also sends a CSP sandbox response header.
+The meta policy restricts resources, not sandbox flags; the iframe enforces those.
+Inline scripts/styles and embedded data/blob images/media are permitted. External
+scripts, fetch/XHR, workers, frames, forms and remote resources are blocked by policy.
+Static external links, base elements and uploaded HTTP-equivalent meta tags are
+removed in the preview only. Original downloads remain unchanged.
+
+This is isolation, not sanitization of arbitrary JavaScript. The frame cannot read
+the parent app's DOM, cookies or localStorage under the same-origin policy, but code
+can still consume CPU/memory, display deceptive content, send postMessage, and
+attempt to navigate its own frame. CSP is not a guaranteed network firewall;
+do not promise zero outbound communication or execution-time limits. Never add a
+permissive message handler in the parent or combine scripts with same-origin access.
+For arbitrary hostile third-party HTML, use an independently isolated serving
+origin and additional controls rather than treating this preview as a full sandbox VM.
+
+HTML with external assets or companion relative files may not work. This feature
+supports self-contained documents like the historical peoples tree. SVG is download
+only. All original downloads use attachment disposition, octet-stream MIME type,
+no-store caching, nosniff and a restrictive CSP. Opening a downloaded HTML/SVG file
+outside the application is outside this sandbox: only open files you trust.

@@ -1,0 +1,1 @@
+- [] set a max-width of 1200px centered to the content in the lesson page. Right now it stretches from nav to nav

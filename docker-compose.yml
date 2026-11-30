@@ -1,9 +1,11 @@
+name: zapohteh
+
 services:
   zapohteh_app:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: ${COMPOSE_PROJECT_NAME}
+    container_name: zapohteh_app
     ports:
       - "127.0.0.1:8014:8014"
     environment:
@@ -14,6 +16,7 @@ services:
       - DB_NAME=${DB_NAME:?Set DB_NAME to MYSQL_DATABASE}
       - STATIC_PATH=web/dist
       - CONTENT_DIR=/app/data
+      - ATTACHMENT_DIR=/app/sandbox
       - JOB_UPLOAD_DIR=/app/job-uploads
       - VIRTUAL_CLEANUP_BACKUP_DIR=/app/cleanup-backups
       - TANJREEN_API_KEY=${TANJREEN_API_KEY:-}
@@ -26,6 +29,7 @@ services:
     volumes:
       - .:/app
       - ${HOST_DATA_PATH:-./data}:/app/data
+      - ${HOST_ATTACHMENT_PATH:-${HOST_DATA_PATH:-./data}/../sandbox}:/app/sandbox
       - ${HOST_JOB_UPLOAD_PATH:-./job-uploads}:/app/job-uploads
       - ${HOST_CLEANUP_BACKUP_PATH:-./.virtual-cleanup-backups}:/app/cleanup-backups
 

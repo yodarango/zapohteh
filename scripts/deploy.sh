@@ -38,6 +38,10 @@ fi
 echo "Building the replacement image while the current app stays online..."
 docker compose build zapohteh_app
 
+# Schema changes must succeed before replacing the running server.
+docker compose up -d zapohteh_mysql
+docker compose run --rm --no-deps zapohteh_app ./migrate
+
 wait_for_app() {
     attempt=0
     while [ "$attempt" -lt 30 ]; do

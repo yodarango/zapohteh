@@ -54,6 +54,7 @@ import { findHighlightMatches } from "./highlightMatches";
 import { ChatWidget } from "./ChatWidget";
 import { CollaborateModal } from "./CollaborateModal";
 import { NarrationSettingsModal } from "./NarrationSettingsModal";
+import { LessonFilesModal } from "./LessonFilesModal";
 import { authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 import { LoginForm } from "../auth/components/LoginForm/LoginForm";
@@ -263,6 +264,7 @@ export const LearnView = () => {
   const checkpointRequest = useRef(null);
   const [showCompletionConfetti, setShowCompletionConfetti] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [lessonError, setLessonError] = useState("");
   // titles of chapters whose images are currently being generated
   const [generating, setGenerating] = useState(new Set());
   // zero-based indices of chapters that have been marked as read
@@ -277,6 +279,7 @@ export const LearnView = () => {
   // management controls are rendered)
   const [role, setRole] = useState("owner");
   const [showCollaborateModal, setShowCollaborateModal] = useState(false);
+  const [showLessonFiles, setShowLessonFiles] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [isChaptersOpen, setIsChaptersOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -815,6 +818,9 @@ export const LearnView = () => {
     const controller = new AbortController();
     (async () => {
       setLoading(true);
+      setLessonError("");
+      setContent("");
+      setBibliography("");
       setRevision("");
       setSource("");
       setIsImportedLesson(false);
@@ -845,11 +851,8 @@ export const LearnView = () => {
         const subjectsResult = await subjectsRes.json();
         const courseSubjectsResult = await courseSubjectsRes.json();
 
-        if (topicResult.error) {
-          showToast({
-            type: "danger",
-            message: String(topicResult.error),
-          });
+        if (!topicRes.ok || !topicResult.success || !topicResult.data) {
+          throw new Error(String(topicResult.errors || topicResult.error || "Could not load this lesson"));
         } else {
           setContent(topicResult.data?.content || "");
           setBibliography(topicResult.data?.bibliography || "");
@@ -904,11 +907,13 @@ export const LearnView = () => {
           // ignore highlights loading errors
         }
       } catch (err) {
-        if (err.name !== "AbortError")
+        if (err.name !== "AbortError") {
+          setLessonError(err.message || "Could not load this lesson");
           showToast({
             type: "danger",
             message: err.message || "Something went wrong",
           });
+        }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -1182,6 +1187,16 @@ export const LearnView = () => {
     return (
       <div className='flex justify-center py-20'>
         <Loading size={40} />
+      </div>
+    );
+  }
+
+  if (!isShared && lessonError) {
+    return (
+      <div role='alert' className='m-6 rounded-2xl border border-dr-border bg-dr-surface p-6'>
+        <h1 className='text-xl font-bold'>Unable to load lesson</h1>
+        <p className='mt-3 text-sm text-dr-text-muted'>{lessonError}</p>
+        <Button type='button' secondary className='mt-4' onClick={() => window.location.reload()}>Try again</Button>
       </div>
     );
   }
@@ -1935,6 +1950,7 @@ export const LearnView = () => {
 
   return (
     <div className='flex h-full min-w-0 overflow-x-hidden'>
+      {showLessonFiles && <LessonFilesModal key={topic} topic={topic} canManage={role === "owner"} onClose={() => setShowLessonFiles(false)} />}
       {showCompletionConfetti && <Confetti />}
       <div
         ref={readingRef}
@@ -2237,6 +2253,7 @@ export const LearnView = () => {
           onToggle={() => setIsChaptersOpen((open) => !open)}
           actions={[
             { label: "Download PDF", icon: "download-outline", onClick: downloadPDF },
+            { label: "Lesson files", icon: "attach-outline", onClick: () => { closeLearnMenu(); setShowLessonFiles(true); } },
             ...(isVirtual && role === "owner" ? [{ id: "cleanup", label: cleanupRunning ? "Cleaning up…" : "Clean up", icon: "brush-outline", onClick: cleanUpVirtual, disabled: cleanupRunning || narrationRunning, progress: cleanupRunning ? cleanupProgress : undefined, description: cleanupRunning ? cleanupDescription : undefined },
               { id: "narration", label: narrationRunning ? "Narrating…" : narrationAudioUrl ? "Narrate again" : "Narrate", icon: "volume-high-outline", onClick: () => { if (!narrationSubmitting.current && observedNarration.current?.status !== "running") setShowNarrationSettings(true); }, disabled: !narrationStatusLoaded || narrationRunning || cleanupRunning, progress: narrationRunning ? narrationProgress : undefined, description: narrationRunning ? narrationDescription : undefined }] : []),
             ...(isVirtual && narrationAudioUrl ? [{ label: "Play narration", icon: "play-outline", onClick: () => {
