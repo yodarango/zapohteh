@@ -9,8 +9,10 @@ if [ "$#" -ne 1 ]; then
 fi
 
 git add .
-git commit -m "$1"
-git push
+if ! git diff-index --quiet HEAD --; then
+    git commit -m "$1"
+    git push
+fi
 
 echo "Changes pushed. Starting deployment on the VPS."
 
