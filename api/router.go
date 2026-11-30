@@ -22,6 +22,9 @@ func Router() http.Handler {
 	mux.HandleFunc("GET /api/reviews/{kind}/{id}", models.Authenticate(ContentReviewHandler))
 	mux.HandleFunc("PUT /api/reviews/{kind}/{id}", models.Authenticate(ContentReviewHandler))
 	mux.HandleFunc("DELETE /api/reviews/{kind}/{id}", models.Authenticate(ContentReviewHandler))
+	mux.HandleFunc("GET /api/completion/{kind}/{id}", models.Authenticate(AssetCompletionHandler))
+	mux.HandleFunc("PUT /api/completion/{kind}/{id}", models.Authenticate(AssetCompletionHandler))
+	mux.HandleFunc("DELETE /api/completion/{kind}/{id}", models.Authenticate(AssetCompletionHandler))
 	mux.HandleFunc("GET /api/library", models.Authenticate(LibraryHandler))
 	mux.HandleFunc("POST /api/library/books", models.Authenticate(LibraryBookHandler))
 	mux.HandleFunc("PUT /api/library/books/{id}", models.Authenticate(LibraryBookHandler))
@@ -336,7 +339,7 @@ func GetCourses(w http.ResponseWriter, r *http.Request) {
 	if status := strings.ToLower(q.Get("status")); status != "" {
 		filtered := make([]models.Course, 0, len(courses))
 		for _, c := range courses {
-			complete := c.TotalChapters > 0 && c.ReadChapters == c.TotalChapters
+			complete := c.IsRead
 			if status == "complete" && complete {
 				filtered = append(filtered, c)
 			} else if status == "incomplete" && !complete {

@@ -2,15 +2,18 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
-export function LibraryDialog({ title, children, onClose, busy = false }) {
+export function LibraryDialog({ title, children, onClose, busy = false, inline = false }) {
   const dialog = useRef(null);
   useEffect(() => {
+    if (inline) return;
     const element = dialog.current;
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     element.showModal();
     return () => { element.close(); document.body.style.overflow = overflow; };
-  }, []);
+  }, [inline]);
+
+  if (inline) return <div>{children}</div>;
 
   return createPortal(
     <dialog ref={dialog} aria-labelledby='library-dialog-title' onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}

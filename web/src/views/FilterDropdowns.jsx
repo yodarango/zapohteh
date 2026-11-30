@@ -1,4 +1,5 @@
 import { Select } from "@ds";
+import { categoryPath } from "./library/libraryApi";
 
 const MONTHS = [
   { value: 1, label: "Jan" },
@@ -39,7 +40,7 @@ export const FilterDropdowns = ({
       onChange={(values) => setSelectedSubjects(new Set(values))}
       options={subjects.map((subject) => ({
         value: subject.id,
-        label: subject.name,
+        label: categoryPath(subject, subjects),
         color: subject.color,
       }))}
       className='w-[calc(50%-0.25rem)] sm:w-40'

@@ -1,6 +1,7 @@
 package models
 
 import (
+	"database/sql"
 	"fmt"
 	"regexp"
 	"strings"
@@ -14,6 +15,7 @@ type Subject struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Color       string `json:"color"`
+	ParentID    *int   `json:"parentId"`
 }
 
 var colorPattern = regexp.MustCompile(`^(#([0-9A-Fa-f]{3}){1,2}|rgb\([^)]+\)|rgba\([^)]+\)|cmyk\([^)]+\)|hsl\([^)]+\)|hsla\([^)]+\))$`)
@@ -44,14 +46,61 @@ func (s *Subject) Create(userId uint) error {
 	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
 		return fmt.Errorf("database is not available")
 	}
-	_, err := ModelsRepo.DB.Conn.Exec(
-		"INSERT INTO subjects (user_id, name, description, color) VALUES (?, ?, ?, ?)",
+	tx, err := subjectTransaction(userId)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = s.validateParent(tx, userId); err != nil {
+		return err
+	}
+	_, err = tx.Exec(
+		"INSERT INTO subjects (user_id, name, description, color, parent_id) VALUES (?, ?, ?, ?, ?)",
 		userId,
 		strings.TrimSpace(s.Name),
 		strings.TrimSpace(s.Description),
 		strings.TrimSpace(s.Color),
+		s.ParentID,
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func subjectTransaction(userID uint) (*sql.Tx, error) {
+	tx, err := ModelsRepo.DB.Conn.Begin()
+	if err != nil {
+		return nil, err
+	}
+	var id uint
+	if err = tx.QueryRow("SELECT id FROM users WHERE id=? FOR UPDATE", userID).Scan(&id); err != nil {
+		tx.Rollback()
+		return nil, err
+	}
+	return tx, nil
+}
+
+func (s *Subject) validateParent(tx *sql.Tx, userID uint) error {
+	if s.ParentID == nil {
+		return nil
+	}
+	parent := *s.ParentID
+	seen := map[int]bool{}
+	for {
+		if parent <= 0 || parent == s.ID || seen[parent] {
+			return fmt.Errorf("a subject cannot be nested inside itself or its descendants")
+		}
+		seen[parent] = true
+		var next sql.NullInt64
+		if err := tx.QueryRow("SELECT parent_id FROM subjects WHERE id=? AND user_id=?", parent, userID).Scan(&next); err != nil {
+			return fmt.Errorf("parent subject is unavailable")
+		}
+		if !next.Valid {
+			return nil
+		}
+		parent = int(next.Int64)
+	}
 }
 
 /**************************************************************************************
@@ -62,7 +111,7 @@ func ListSubjects(userId uint) ([]Subject, error) {
 		return []Subject{}, nil
 	}
 	rows, err := ModelsRepo.DB.Conn.Query(
-		"SELECT id, name, COALESCE(description, ''), color FROM subjects WHERE user_id = ? ORDER BY name",
+		"SELECT id, name, COALESCE(description, ''), color, parent_id FROM subjects WHERE user_id = ? ORDER BY name",
 		userId,
 	)
 	if err != nil {
@@ -73,12 +122,12 @@ func ListSubjects(userId uint) ([]Subject, error) {
 	subjects := []Subject{}
 	for rows.Next() {
 		var s Subject
-		if err := rows.Scan(&s.ID, &s.Name, &s.Description, &s.Color); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.Description, &s.Color, &s.ParentID); err != nil {
 			return nil, err
 		}
 		subjects = append(subjects, s)
 	}
-	return subjects, nil
+	return subjects, rows.Err()
 }
 
 /**************************************************************************************
@@ -94,25 +143,31 @@ func (s *Subject) Update(userId uint) error {
 	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
 		return fmt.Errorf("database is not available")
 	}
-	result, err := ModelsRepo.DB.Conn.Exec(
-		"UPDATE subjects SET name = ?, description = ?, color = ? WHERE id = ? AND user_id = ?",
+	tx, err := subjectTransaction(userId)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var found int
+	if err = tx.QueryRow("SELECT id FROM subjects WHERE id=? AND user_id=?", s.ID, userId).Scan(&found); err != nil {
+		return fmt.Errorf("subject not found or not authorized")
+	}
+	if err = s.validateParent(tx, userId); err != nil {
+		return err
+	}
+	_, err = tx.Exec(
+		"UPDATE subjects SET name = ?, description = ?, color = ?, parent_id = ? WHERE id = ? AND user_id = ?",
 		strings.TrimSpace(s.Name),
 		strings.TrimSpace(s.Description),
 		strings.TrimSpace(s.Color),
+		s.ParentID,
 		s.ID,
 		userId,
 	)
 	if err != nil {
 		return err
 	}
-	rows, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rows == 0 {
-		return fmt.Errorf("subject not found or not authorized")
-	}
-	return nil
+	return tx.Commit()
 }
 
 /**************************************************************************************
@@ -125,7 +180,19 @@ func (s *Subject) Delete(userId uint) error {
 	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
 		return fmt.Errorf("database is not available")
 	}
-	result, err := ModelsRepo.DB.Conn.Exec(
+	tx, err := subjectTransaction(userId)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var children int
+	if err = tx.QueryRow("SELECT COUNT(*) FROM subjects WHERE parent_id=? AND user_id=?", s.ID, userId).Scan(&children); err != nil {
+		return err
+	}
+	if children > 0 {
+		return fmt.Errorf("move or delete subsubjects first")
+	}
+	result, err := tx.Exec(
 		"DELETE FROM subjects WHERE id = ? AND user_id = ?",
 		s.ID,
 		userId,
@@ -140,5 +207,5 @@ func (s *Subject) Delete(userId uint) error {
 	if rows == 0 {
 		return fmt.Errorf("subject not found or not authorized")
 	}
-	return nil
+	return tx.Commit()
 }

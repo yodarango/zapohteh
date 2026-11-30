@@ -213,6 +213,11 @@ func SetCourseSubjects(userId uint, courseTitle string, subjectIDs []int) error 
 		return err
 	}
 	for _, id := range subjectIDs {
+		var owned int
+		if err := tx.QueryRow("SELECT id FROM subjects WHERE id=? AND user_id=?", id, userId).Scan(&owned); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("selected subject is unavailable")
+		}
 		if _, err := tx.Exec(
 			"INSERT INTO course_subjects (course_id, subject_id) VALUES (?, ?)",
 			courseId, id,
@@ -236,7 +241,7 @@ func GetCourseSubjects(userId uint, courseTitle string) ([]Subject, error) {
 		return []Subject{}, nil
 	}
 	rows, err := ModelsRepo.DB.Conn.Query(`
-		SELECT s.id, s.name, s.description, s.color
+		SELECT s.id, s.name, COALESCE(s.description, ''), s.color, s.parent_id
 		FROM subjects s
 		JOIN course_subjects cs ON cs.subject_id = s.id
 		WHERE cs.course_id = ?
@@ -250,7 +255,7 @@ func GetCourseSubjects(userId uint, courseTitle string) ([]Subject, error) {
 	subjects := []Subject{}
 	for rows.Next() {
 		var s Subject
-		if err := rows.Scan(&s.ID, &s.Name, &s.Description, &s.Color); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.Description, &s.Color, &s.ParentID); err != nil {
 			return nil, err
 		}
 		subjects = append(subjects, s)
@@ -266,7 +271,7 @@ func SubjectColorMap(userId uint) (map[string][]Subject, error) {
 		return m, nil
 	}
 	rows, err := ModelsRepo.DB.Conn.Query(`
-		SELECT c.title, s.id, s.name, s.description, s.color
+		SELECT c.title, s.id, s.name, COALESCE(s.description, ''), s.color, s.parent_id
 		FROM course_subjects cs
 		JOIN courses c ON c.id = cs.course_id
 		JOIN subjects s ON s.id = cs.subject_id
@@ -281,7 +286,7 @@ func SubjectColorMap(userId uint) (map[string][]Subject, error) {
 	for rows.Next() {
 		var courseTitle string
 		var s Subject
-		if err := rows.Scan(&courseTitle, &s.ID, &s.Name, &s.Description, &s.Color); err != nil {
+		if err := rows.Scan(&courseTitle, &s.ID, &s.Name, &s.Description, &s.Color, &s.ParentID); err != nil {
 			return nil, err
 		}
 		key := utils.SanitizeFilename(courseTitle)
@@ -402,6 +407,11 @@ func UpdateCourse(userId uint, oldTitle, newTitle, language string, subjectIDs [
 		return "", fmt.Errorf("failed to update subjects: %w", err)
 	}
 	for _, id := range subjectIDs {
+		var owned int
+		if err = tx.QueryRow("SELECT id FROM subjects WHERE id=? AND user_id=?", id, userId).Scan(&owned); err != nil {
+			tx.Rollback()
+			return "", fmt.Errorf("selected subject is unavailable")
+		}
 		_, err = tx.Exec(
 			"INSERT INTO course_subjects (course_id, subject_id) VALUES (?, ?)",
 			courseId, id,

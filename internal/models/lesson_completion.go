@@ -29,7 +29,12 @@ func RecordLessonCompletion(userID uint, ownerID uint, courseID int, title strin
 			return false, err
 		}
 	}
-	result, err := ModelsRepo.DB.Conn.Exec(`INSERT INTO lesson_completions (user_id, course_id) VALUES (?, ?)`, userID, courseID)
+	tx, err := ModelsRepo.DB.Conn.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	result, err := tx.Exec(`INSERT INTO lesson_completions (user_id, course_id) VALUES (?, ?)`, userID, courseID)
 	if db.IsDuplicateKey(err) {
 		return false, nil
 	}
@@ -37,5 +42,14 @@ func RecordLessonCompletion(userID uint, ownerID uint, courseID int, title strin
 		return false, err
 	}
 	count, err := result.RowsAffected()
-	return count == 1, err
+	if err == nil && count == 1 {
+		_, err = tx.Exec(`INSERT IGNORE INTO asset_read_status (user_id, course_id) VALUES (?, ?)`, userID, courseID)
+	}
+	if err != nil {
+		return false, err
+	}
+	if err = tx.Commit(); err != nil {
+		return false, err
+	}
+	return count == 1, nil
 }

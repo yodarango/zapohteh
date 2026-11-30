@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { ContentRating } from "@components/shared";
+import { ContentRating, CompletionButton } from "@components/shared";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Loading,
@@ -25,6 +25,7 @@ import { useGet, formatLocalTime } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 import { FilterDropdowns } from "../FilterDropdowns";
 import { useStoredFilters } from "../useStoredFilters";
+import { descendantIds } from "../library/libraryApi";
 
 // Soft background tints rotated across the course cards to echo the reference
 // design's colorful thumbnails.
@@ -81,6 +82,7 @@ const ReadingProgress = ({ course }) => {
  */
 const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarration }) => (
   <div className='group relative flex flex-col gap-3 rounded-2xl border border-dr-border bg-dr-surface p-4 transition-colors hover:border-dr-accent'>
+    <CompletionButton kind={isVirtualSource(course.source) ? "virtual" : "course"} id={course.databaseId || course.id} byTitle={!course.databaseId} className='absolute right-6 top-6 z-10' />
     <Link
       to={lessonPath(course.id, course.source)}
       className='flex flex-col gap-3'
@@ -241,13 +243,13 @@ export const CoursesView = ({ virtuals = false }) => {
   } = useStoredFilters(`zapohteh-${library}-filters`);
 
   const { data: subjectsData } = useGet({ url: API_GET_SUBJECTS });
-  const subjects = subjectsData || [];
+  const subjects = useMemo(() => subjectsData || [], [subjectsData]);
 
   const params = useMemo(() => {
     const p = new URLSearchParams({ library });
     if (debouncedQuery) p.set("search", debouncedQuery);
     if (selectedSubjects.size > 0)
-      p.set("subjects", Array.from(selectedSubjects).join(","));
+      p.set("subjects", [...new Set([...selectedSubjects].flatMap((id) => [...descendantIds(id, subjects)]))].join(","));
     if (!virtuals && selectedStatus) p.set("status", selectedStatus);
     if (selectedYears.size > 0)
       p.set("year", Array.from(selectedYears).join(","));
@@ -257,6 +259,7 @@ export const CoursesView = ({ virtuals = false }) => {
   }, [
     debouncedQuery,
     selectedSubjects,
+    subjects,
     selectedStatus,
     selectedYears,
     selectedMonths,
@@ -300,6 +303,18 @@ export const CoursesView = ({ virtuals = false }) => {
     refetch: refetchShared,
   } = useGet({ url: `${API_GET_SHARED_COURSES}?library=${library}`, avoidFirstFetch: true });
   const sharedCourses = useMemo(() => sharedData || [], [sharedData]);
+
+  useEffect(() => {
+    let timer;
+    const refresh = (event) => {
+      if (event.detail.kind !== "course") return;
+      if (!selectedStatus || activeTab !== "all") return;
+      clearTimeout(timer);
+      timer = setTimeout(refetchCourses, 3500);
+    };
+    window.addEventListener("asset-completion-saved", refresh);
+    return () => { clearTimeout(timer); window.removeEventListener("asset-completion-saved", refresh); };
+  }, [activeTab, selectedStatus, refetchCourses]);
 
   // fetch the shared list the first time the Shared tab is opened
   useEffect(() => {

@@ -18,7 +18,7 @@ const ROUTE_POST_LEARN_ABOUT = ROUTE_API_BASE + "/learn-about"
 const ROUTE_POST_LEARN_FROM_SOURCE = ROUTE_API_BASE + "/learn-from-source"
 const ROUTE_GET_TOPIC = ROUTE_API_BASE + "/topic"
 const ROUTE_GET_COURSES = ROUTE_API_BASE + "/courses"
-const ROUTE_DELETE_COURSE = "DELETE " + ROUTE_API_BASE + "/courses/{id}" 
+const ROUTE_DELETE_COURSE = "DELETE " + ROUTE_API_BASE + "/courses/{id}"
 const ROUTE_PUT_COURSE = "PUT " + ROUTE_API_BASE + "/courses/{id}"
 const ROUTE_POST_COURSE_SHARE = "POST " + ROUTE_API_BASE + "/courses/{id}/share"
 const ROUTE_DELETE_COURSE_SHARE = "DELETE " + ROUTE_API_BASE + "/courses/{id}/share"
@@ -52,8 +52,8 @@ const ROUTE_PUT_SUBJECTS = ROUTE_API_BASE + "/subjects/"
 const ROUTE_DELETE_SUBJECTS = ROUTE_API_BASE + "/subjects/"
 const ROUTE_GET_COURSE_SUBJECTS = ROUTE_API_BASE + "/course-subjects"
 const ROUTE_POST_COURSE_SUBJECTS = ROUTE_API_BASE + "/course-subjects"
-const ROUTE_PUT_SUBJECTS_ID =  "PUT" + ROUTE_API_BASE + "/api/subjects/{id}"
-const ROUTE_DELETE_SUBJECTS_ID  = "DELETE"+ ROUTE_API_BASE+"/api/subjects/{id}"
+const ROUTE_PUT_SUBJECTS_ID = "PUT " + ROUTE_API_BASE + "/subjects/{id}"
+const ROUTE_DELETE_SUBJECTS_ID = "DELETE " + ROUTE_API_BASE + "/subjects/{id}"
 
 // chat
 const ROUTE_GET_CHAT = ROUTE_API_BASE + "/chat"
@@ -74,5 +74,6 @@ const ROUTE_GET_DOWNLOAD = "GET " + ROUTE_API_BASE + "/download/{requestId}/{fil
 
 // context must have a predefined custom context key type
 type contextKey string
+
 const USER_CONTEXT_AUTH_KEY contextKey = "currentUser"
 const API_KEY_CONTEXT_KEY contextKey = "apiKey"

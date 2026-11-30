@@ -16,12 +16,18 @@ export function StarRating({ value = null, onChange, readOnly = false, disabled 
       aria-valuemin={editable ? 1 : undefined} aria-valuemax={editable ? 5 : undefined}
       aria-valuenow={editable ? displayed || 1 : undefined} aria-valuetext={editable ? summary : undefined}
       aria-disabled={editable ? disabled : undefined}
-      title={editable ? "Click to choose a rating; arrow keys adjust by 0.1" : summary}
+      title={editable ? "Click or drag to choose a rating; arrow keys adjust by 0.1" : summary}
       onPointerDown={editable ? (event) => {
         if (disabled || event.button !== 0) return;
         const bounds = event.currentTarget.getBoundingClientRect();
-        change((event.clientX - bounds.left) / bounds.width * 5);
+        change((event.clientX - bounds.left - (bounds.width - 120) / 2) / 120 * 5);
         event.currentTarget.focus();
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } : undefined}
+      onPointerMove={editable ? (event) => {
+        if (disabled || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        change((event.clientX - bounds.left - (bounds.width - 120) / 2) / 120 * 5);
       } : undefined}
       onKeyDown={editable ? (event) => {
         if (disabled) return;
@@ -29,7 +35,7 @@ export function StarRating({ value = null, onChange, readOnly = false, disabled 
         const next = { ArrowRight: current + 0.1, ArrowUp: current + 0.1, ArrowLeft: current - 0.1, ArrowDown: current - 0.1, Home: 1, End: 5 }[event.key];
         if (next !== undefined) { event.preventDefault(); change(next); }
       } : undefined}
-      className={`inline-flex shrink-0 rounded-md text-2xl leading-none outline-none focus-visible:ring-2 focus-visible:ring-dr-accent ${editable && !disabled ? "cursor-pointer" : ""} ${disabled ? "opacity-50" : ""}`}>
+      className={`inline-flex shrink-0 items-center justify-center rounded-md text-2xl leading-none outline-none focus-visible:ring-2 focus-visible:ring-dr-accent ${editable ? "h-12 w-[180px] touch-none" : ""} ${editable && !disabled ? "cursor-pointer" : ""} ${disabled ? "opacity-50" : ""}`}>
       {[0, 1, 2, 3, 4].map((index) => {
         const filled = Math.round(Math.max(0, Math.min(1, displayed - index)) * 100);
         return <span key={index} aria-hidden='true' className='relative block h-6 w-6'>
@@ -38,10 +44,6 @@ export function StarRating({ value = null, onChange, readOnly = false, disabled 
         </span>;
       })}
     </div>
-    {editable ? <input id={`${id}-number`} aria-label={`${label} (1.0 to 5.0)`} type='number' min='1' max='5' step='0.1'
-      value={value ?? ""} disabled={disabled} placeholder='—'
-      onChange={(event) => onChange(event.target.value === "" ? null : event.target.valueAsNumber)}
-      className='w-16 rounded-lg border border-dr-border bg-dr-surface px-2 py-1 text-sm tabular-nums text-dr-text outline-none focus:border-dr-accent disabled:opacity-50' /> :
-      <span className='text-xs tabular-nums text-dr-text-muted'>{value == null ? "Not rated" : `${displayed.toFixed(1)}/5`}</span>}
+    <span className='text-xs tabular-nums text-dr-text-muted'>{value == null ? "Not rated" : `${displayed.toFixed(1)}/5`}</span>
   </div>;
 }

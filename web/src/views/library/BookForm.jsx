@@ -8,7 +8,7 @@ import { categoryPath, libraryRequest } from "./libraryApi";
 const blank = { title: "", author: "", description: "", isbn: "", publicationDate: "", location: "", coverImageId: "", originalImageId: "", categoryIds: [], listIds: [] };
 const kindLabels = { photo: "Original photograph / uploaded thumbnail", reconstructed: "AI reconstruction — verify edition details", artistic: "Original AI artwork — not a historical cover" };
 
-export function BookForm({ book, categories, lists, onClose, onSaved }) {
+export function BookForm({ book, categories, lists, onClose, onSaved, inline = false }) {
   const [form, setForm] = useState(() => ({ ...blank, ...book }));
   const [tab, setTab] = useState(book ? "manual" : "ai");
   const [busy, setBusy] = useState("");
@@ -84,7 +84,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved }) {
   const sortedCategories = [...categories].sort((a, b) => categoryPath(a, categories).localeCompare(categoryPath(b, categories)));
 
   return (
-    <LibraryDialog title={book ? "Edit book" : "Add to My Library"} onClose={onClose} busy={!!busy}>
+    <LibraryDialog title={book ? "Edit book" : "Add to My Library"} onClose={onClose} busy={!!busy} inline={inline}>
       {!book && <div role='tablist' aria-label='Book entry method' className='mb-5 flex gap-2 border-b border-dr-border pb-3'>
         {[{ id: "manual", label: "Manual entry", icon: "create-outline" }, { id: "ai", label: "AI from cover", icon: "camera-outline" }].map((item) => (
           <button key={item.id} id={`book-tab-${item.id}`} role='tab' aria-selected={tab === item.id} aria-controls='book-entry-panel' type='button' disabled={!!busy} onClick={() => setTab(item.id)} className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${tab === item.id ? "bg-dr-accent-light text-dr-accent" : "text-dr-text-muted"}`}>
@@ -127,9 +127,9 @@ export function BookForm({ book, categories, lists, onClose, onSaved }) {
             </div>
           </fieldset>
           <fieldset disabled={!!busy} className='grid gap-4 sm:grid-cols-2'>
-            <div><h3 className='mb-2 text-sm font-semibold'>Categories</h3><div className='max-h-48 space-y-2 overflow-y-auto rounded-xl border border-dr-border p-3'>
+            <div><h3 className='mb-2 text-sm font-semibold'>Subjects</h3><div className='max-h-48 space-y-2 overflow-y-auto rounded-xl border border-dr-border p-3'>
               {sortedCategories.map((category) => <label key={category.id} title={category.description} className='flex items-start gap-2 text-sm'><input type='checkbox' checked={form.categoryIds.includes(category.id)} onChange={() => toggle("categoryIds", category.id)} className='mt-1 accent-dr-accent' /><span className='mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full' style={{ backgroundColor: category.color }} /><span>{categoryPath(category, categories)}</span></label>)}
-              {!categories.length && <p className='text-xs text-dr-text-muted'>Create categories from My Library to organize books.</p>}
+              {!categories.length && <p className='text-xs text-dr-text-muted'>Create subjects in Organization to organize books.</p>}
             </div></div>
             <div><h3 className='mb-2 text-sm font-semibold'>Lists</h3><div className='max-h-48 space-y-2 overflow-y-auto rounded-xl border border-dr-border p-3'>
               {lists.map((list) => <label key={list.id} title={list.description} className='flex items-center gap-2 text-sm'><input type='checkbox' checked={form.listIds.includes(list.id)} onChange={() => toggle("listIds", list.id)} className='accent-dr-accent' /><ion-icon name={list.icon} aria-hidden='true' /><span>{list.name}</span></label>)}

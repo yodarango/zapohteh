@@ -38,6 +38,7 @@ func ContentReviewHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var rating float64
+	firstCompletion := false
 	if r.Method == http.MethodPut {
 		var input struct {
 			Rating *float64 `json:"rating"`
@@ -92,6 +93,18 @@ func ContentReviewHandler(w http.ResponseWriter, r *http.Request) {
 		_, err = tx.ExecContext(r.Context(), "DELETE FROM content_reviews WHERE user_id=? AND "+column+"=?", user, id)
 	} else {
 		_, err = tx.ExecContext(r.Context(), "INSERT INTO content_reviews (user_id,"+column+",rating) VALUES (?,?,?) ON DUPLICATE KEY UPDATE rating=VALUES(rating), updated_at=CURRENT_TIMESTAMP(6)", user, id, rating)
+		if err == nil && kind == "course" {
+			var result sql.Result
+			result, err = tx.ExecContext(r.Context(), "INSERT IGNORE INTO asset_read_status (user_id,course_id) VALUES (?,?)", user, id)
+			if err == nil {
+				var count int64
+				count, err = result.RowsAffected()
+				firstCompletion = count == 1
+			}
+			if err == nil {
+				_, err = tx.ExecContext(r.Context(), "INSERT IGNORE INTO lesson_completions (user_id,course_id) VALUES (?,?)", user, id)
+			}
+		}
 	}
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not save rating")
@@ -105,5 +118,5 @@ func ContentReviewHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 200, map[string]any{"rating": nil}, "")
 		return
 	}
-	sendJobResponse(w, 200, map[string]any{"rating": rating}, "")
+	sendJobResponse(w, 200, map[string]any{"rating": rating, "completed": r.Method == http.MethodPut && kind == "course", "firstCompletion": firstCompletion, "id": id}, "")
 }

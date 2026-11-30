@@ -4,12 +4,16 @@ import { Button, Input, Loading, Switch, TextArea } from "@ds";
 import {
   API_COURSE_JOBS,
   API_GET_SUBJECTS,
+  ROUTE_LIBRARY,
   lessonPath,
   isVirtualSource,
 } from "@constants";
 import { useGet } from "@utils";
 import { readStoredJSON, removeStoredItem, writeStoredJSON } from "@utils/localStorage";
 import { useAppContext } from "@views/context/appContextProvider";
+import { BookForm } from "@views/library/BookForm";
+import { libraryRequest } from "@views/library/libraryApi";
+import { categoryPath } from "@views/library/libraryApi";
 
 const FORM_STATE_KEY = "zapohteh-lesson-form";
 
@@ -132,6 +136,18 @@ export const IntroSection = () => {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const virtuals = params.get("type") === "virtuals";
+  const books = params.get("type") === "books";
+  const [libraryData, setLibraryData] = useState(null);
+  const [libraryError, setLibraryError] = useState("");
+  useEffect(() => {
+    if (!books) return;
+    const controller = new AbortController();
+    setLibraryError("");
+    libraryRequest("", { signal: controller.signal }).then(setLibraryData).catch((error) => {
+      if (error.name !== "AbortError") setLibraryError(error.message);
+    });
+    return () => controller.abort();
+  }, [books]);
   const { showToast } = useAppContext();
   const [saved] = useState(() => readStoredJSON(FORM_STATE_KEY) || {});
   const [importMode, setImportMode] = useState(() => saved.mode === "url" ? "url" : "pdf");
@@ -320,23 +336,24 @@ export const IntroSection = () => {
   return (
     <section>
       <h1 className='mb-1 text-2xl font-bold text-dr-text'>
-        {virtuals ? "Import a Virtual" : "Create a course"}
+        {books ? "Add a book" : virtuals ? "Import a Virtual" : "Create a course"}
       </h1>
       <p className='mb-6 text-sm text-dr-text-muted'>
-        {virtuals ? "Upload a PDF or import a web article." : "Describe the topic you want to learn about."}
+        {books ? "Add a physical book to your library." : virtuals ? "Upload a PDF or import a web article." : "Describe the topic you want to learn about."}
       </p>
 
       <div role='group' aria-label='Content type' className='mb-4 flex flex-wrap items-center gap-2'>
         <span className='text-sm font-medium text-dr-text'>Content type:</span>
-        {["courses", "virtuals"].map((type) => (
-          <button key={type} type='button' aria-pressed={(type === "virtuals") === virtuals} disabled={loading}
+        {["courses", "virtuals", "books"].map((type) => (
+          <button key={type} type='button' aria-pressed={type === (books ? "books" : virtuals ? "virtuals" : "courses")} disabled={loading}
             onClick={() => setParams({ type })}
-            className={`rounded-xl border px-4 py-2 text-sm font-medium ${(type === "virtuals") === virtuals ? "border-dr-accent bg-dr-accent-light text-dr-accent" : "border-dr-border text-dr-text-muted"}`}>
-            {type === "virtuals" ? "Virtuals" : "Courses"}
+            className={`rounded-xl border px-4 py-2 text-sm font-medium ${type === (books ? "books" : virtuals ? "virtuals" : "courses") ? "border-dr-accent bg-dr-accent-light text-dr-accent" : "border-dr-border text-dr-text-muted"}`}>
+            {type === "books" ? "Books" : type === "virtuals" ? "Virtuals" : "Courses"}
           </button>
         ))}
       </div>
       <div className='lg:rounded-2xl lg:border lg:border-dr-border lg:bg-dr-surface-light lg:p-6'>
+        {books ? (libraryError ? <p role='alert' className='text-dr-danger'>{libraryError}</p> : libraryData ? <BookForm inline categories={libraryData.categories} lists={libraryData.lists} onClose={() => navigate(ROUTE_LIBRARY)} onSaved={() => navigate(ROUTE_LIBRARY)} /> : <Loading size={24} />) : <>
         <form onSubmit={handleSubmit} className='flex flex-col gap-4'>
           <fieldset disabled={loading} className='flex min-w-0 flex-col gap-3'>
             {/* Lesson source selector */}
@@ -607,7 +624,7 @@ export const IntroSection = () => {
                               }
                             : {}
                         }
-                        title={subject.name}
+                        title={categoryPath(subject, subjects || [])}
                       >
                         <span
                           className={`inline-block h-4 w-4 rounded-full border-2 transition-colors ${
@@ -617,7 +634,7 @@ export const IntroSection = () => {
                           }`}
                           style={selected ? {} : { borderColor: subject.color }}
                         />
-                        {subject.name}
+                        {categoryPath(subject, subjects || [])}
                       </button>
                     );
                   })}
@@ -643,6 +660,7 @@ export const IntroSection = () => {
         </form>
 
         <CourseJobs jobs={jobs} error={jobsError} navigate={navigate} />
+        </>}
       </div>
     </section>
   );

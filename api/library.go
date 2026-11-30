@@ -98,7 +98,7 @@ func LibraryHandler(w http.ResponseWriter, r *http.Request) {
 	for i, book := range books {
 		indices[book.ID] = i
 	}
-	for _, kind := range []string{"category", "list"} {
+	for _, kind := range []string{"subject", "list"} {
 		rows, err = RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT book_id, `+kind+`_id FROM book_`+kind+`_memberships WHERE user_id=?`, user)
 		if err != nil {
 			sendJobResponse(w, 500, nil, "Could not load book memberships")
@@ -110,7 +110,7 @@ func LibraryHandler(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			if i, ok := indices[bookID]; ok {
-				if kind == "category" {
+				if kind == "subject" {
 					books[i].CategoryIDs = append(books[i].CategoryIDs, groupID)
 				} else {
 					books[i].ListIDs = append(books[i].ListIDs, groupID)
@@ -138,11 +138,15 @@ func LibraryHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func libraryGroups(r *http.Request, kind string) ([]libraryGroup, error) {
-	columns := "id, name, description, color, parent_id"
+	columns := "id, name, COALESCE(description, ''), color, parent_id"
 	if kind == "lists" {
 		columns = "id, name, description, icon"
 	}
-	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT `+columns+` FROM book_`+kind+` WHERE user_id=? ORDER BY name, id`, libraryUser(r))
+	table := "subjects"
+	if kind == "lists" {
+		table = "book_lists"
+	}
+	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT `+columns+` FROM `+table+` WHERE user_id=? ORDER BY name, id`, libraryUser(r))
 	if err != nil {
 		return nil, err
 	}
@@ -291,13 +295,13 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 			_, err = tx.ExecContext(r.Context(), `UPDATE books SET title=?,author=?,description=?,isbn=?,publication_date=?,location=?,cover_image_id=?,original_image_id=? WHERE id=? AND user_id=?`, append(args, id, user)...)
 		}
 		if err == nil {
-			for _, kind := range []string{"category", "list"} {
+			for _, kind := range []string{"subject", "list"} {
 				_, err = tx.ExecContext(r.Context(), `DELETE FROM book_`+kind+`_memberships WHERE book_id=? AND user_id=?`, id, user)
 				if err != nil {
 					break
 				}
 				ids := book.CategoryIDs
-				table := "book_categories"
+				table := "subjects"
 				if kind == "list" {
 					ids = book.ListIDs
 					table = "book_lists"
@@ -344,7 +348,7 @@ func nullableLibraryImage(value string) any {
 
 func LibraryGroupHandler(w http.ResponseWriter, r *http.Request) {
 	kind := r.PathValue("kind")
-	if kind != "categories" && kind != "lists" {
+	if kind != "lists" {
 		sendJobResponse(w, 404, nil, "Collection not found")
 		return
 	}

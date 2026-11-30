@@ -2,7 +2,7 @@
 import { memo, useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useParams, useNavigate, useLocation, useOutletContext } from "react-router-dom";
 import { marked } from "marked";
-import { ContentRating } from "@components/shared";
+import { ContentRating, CompletionButton } from "@components/shared";
 import {
   Button,
   Confetti,
@@ -14,8 +14,6 @@ import {
   Select,
   TextArea,
   Tooltip,
-  PopupMenu,
-  PopupMenuItem,
   IfElse,
 } from "@ds";
 import {
@@ -55,7 +53,8 @@ import { findHighlightMatches } from "./highlightMatches";
 import { ChatWidget } from "./ChatWidget";
 import { CollaborateModal } from "./CollaborateModal";
 import { NarrationSettingsModal } from "./NarrationSettingsModal";
-import { LessonFilesModal } from "./LessonFilesModal";
+import { LessonAssets } from "./LessonAssets";
+import { categoryPath } from "../library/libraryApi";
 import { authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 import { LoginForm } from "../auth/components/LoginForm/LoginForm";
@@ -122,7 +121,7 @@ const ReadingHeading = memo(function ReadingHeading({ title }) {
   return <h4 data-reading-heading className='mb-2 text-xl font-bold text-blue-500/80'>{title}</h4>;
 });
 
-const CourseNavigation = ({ chapters, readChapters, onChapterClick, actions, isOpen, onToggle, virtual = false }) => {
+const CourseNavigation = ({ chapters, readChapters, onChapterClick, actions, isOpen, onToggle, virtual = false, assets }) => {
   const [activeTab, setActiveTab] = useState("chapters");
 
   return (
@@ -141,11 +140,12 @@ const CourseNavigation = ({ chapters, readChapters, onChapterClick, actions, isO
         {[
           { id: "chapters", label: virtual ? "Sections" : "Chapters", icon: "list-outline" },
           { id: "actions", label: "Actions", icon: "ellipsis-horizontal-outline" },
+          ...(assets ? [{ id: "assets", label: "Assets", icon: "attach-outline" }] : []),
         ].map((tab) => (
           <button
             key={tab.id}
             type='button'
-            onClick={() => setActiveTab(tab.id)}
+            onClick={() => { setActiveTab(tab.id); if (!isOpen) onToggle(); }}
             aria-label={tab.label}
             aria-pressed={activeTab === tab.id}
             title={tab.label}
@@ -178,7 +178,7 @@ const CourseNavigation = ({ chapters, readChapters, onChapterClick, actions, isO
             );
           })}
         </ul>
-      ) : (
+      ) : activeTab === "assets" ? assets : (
         <div className='flex flex-col gap-2'>
           {actions.map((action) => (
             <button
@@ -280,7 +280,6 @@ export const LearnView = () => {
   // management controls are rendered)
   const [role, setRole] = useState("owner");
   const [showCollaborateModal, setShowCollaborateModal] = useState(false);
-  const [showLessonFiles, setShowLessonFiles] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [isChaptersOpen, setIsChaptersOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -726,6 +725,7 @@ export const LearnView = () => {
       if (controller.signal.aborted) return;
       if (!response.ok || !result.success) throw new Error(result.error || "Could not save reading checkpoint");
       setCheckpoint(result.data);
+      if (result.data?.firstCompletion) window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { kind: "virtual", topic: routeTopic, completed: true } }));
       if (result.data?.firstCompletion && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) setShowCompletionConfetti(true);
       cancelPendingHighlight();
       showToast({ type: "success", message: "Reading checkpoint saved" });
@@ -1241,6 +1241,7 @@ export const LearnView = () => {
       if (!response.ok || !result.success) {
         throw new Error(result.errors || "Failed to save reading progress");
       }
+      if (!isShared && result.data?.firstCompletion) window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { kind: "course", topic: routeTopic, completed: true } }));
       if (!isShared && result.data?.firstCompletion && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) setShowCompletionConfetti(true);
       showToast({
         type: "success",
@@ -1951,7 +1952,6 @@ export const LearnView = () => {
 
   return (
     <div className='flex h-full min-w-0 overflow-x-hidden'>
-      {showLessonFiles && <LessonFilesModal key={topic} topic={topic} canManage={role === "owner"} onClose={() => setShowLessonFiles(false)} />}
       {showCompletionConfetti && <Confetti />}
       <div
         ref={readingRef}
@@ -1962,6 +1962,11 @@ export const LearnView = () => {
         onClick={handleContentClick}
         className='min-w-0 flex-1 h-[calc(100vh-72px)] overflow-auto px-4 py-6 lg:px-8 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden'
       >
+        <div className='mx-auto w-full max-w-[1200px]'>
+        <div className='mb-3 flex items-center justify-end gap-2'>
+          <CompletionButton kind={isVirtual ? "virtual" : "course"} id={routeTopic} byTitle />
+          {role === "owner" && <button type='button' onClick={shareCourse} aria-label='Share lesson' title='Copy the public share link' className='flex h-10 w-10 items-center justify-center rounded-xl border border-dr-border bg-dr-surface text-dr-text hover:bg-dr-surface-light'><ion-icon name={shareToken ? "link-outline" : "share-social-outline"} /></button>}
+        </div>
         <div className='relative mb-6'>
           {coverImagePath ? (
             <Thumbnail
@@ -1975,74 +1980,6 @@ export const LearnView = () => {
                 name='image-outline'
                 className='text-4xl text-dr-accent/60'
               />
-            </div>
-          )}
-          {role === "owner" && !isShared && (
-            <div className='absolute right-3 top-3 z-10 flex items-center gap-2'>
-              <button
-                type='button'
-                onClick={shareCourse}
-                className='flex items-center gap-2 rounded-xl border border-dr-border bg-dr-surface px-3 py-2 text-sm font-semibold text-dr-text shadow-sm transition-colors hover:bg-dr-surface-light'
-                aria-label='Share lesson'
-                title='Copy the public share link'
-              >
-                <ion-icon
-                  name={shareToken ? "link-outline" : "share-social-outline"}
-                />
-              </button>
-              <PopupMenu
-                trigger={
-                  <button
-                    type='button'
-                    className='flex items-center gap-2 rounded-xl border border-dr-border bg-dr-surface px-3 py-2 text-sm font-semibold text-dr-text shadow-sm transition-colors hover:bg-dr-surface-light'
-                    aria-label='Share options'
-                    title='Share options'
-                  >
-                    <ion-icon name='ellipsis-vertical-outline' />
-                  </button>
-                }
-              >
-                <PopupMenuItem
-                  icon={<ion-icon name='eye-off-outline' />}
-                  disabled={!shareToken}
-                  onClick={unshareCourse}
-                >
-                  Unshare
-                </PopupMenuItem>
-                <PopupMenuItem
-                  icon={<ion-icon name='people-outline' />}
-                  onClick={() => setShowCollaborateModal(true)}
-                >
-                  Collaborate
-                </PopupMenuItem>
-              </PopupMenu>
-              <button
-                type='button'
-                onClick={openEditModal}
-                className='flex items-center gap-2 rounded-xl border border-dr-border bg-dr-surface px-3 py-2 text-sm font-semibold text-dr-text shadow-sm transition-colors hover:bg-dr-surface-light'
-                aria-label='Edit course'
-                title='Edit course'
-              >
-                <ion-icon name='create-outline' />
-              </button>
-              <button
-                type='button'
-                onClick={createCoverImage}
-                disabled={coverImageLoading}
-                className='flex items-center gap-2 rounded-xl border border-dr-border bg-dr-surface px-3 py-2 text-sm font-semibold text-dr-text shadow-sm transition-colors hover:bg-dr-surface-light disabled:opacity-60'
-                aria-label={
-                  coverImagePath ? "Recreate cover image" : "Create cover image"
-                }
-                title={
-                  coverImagePath ? "Recreate cover image" : "Create cover image"
-                }
-              >
-                {coverImageLoading ? (
-                  <Loading size={18} />
-                ) : (
-                  <ion-icon name='image-outline' />
-                )}
-              </button>
             </div>
           )}
         </div>
@@ -2115,6 +2052,7 @@ export const LearnView = () => {
             <ReadingMarkdown html={marked.parse(bibliography)} />
           </section>
         )}
+        </div>
       </div>
 
       {showHighlightPopup && (
@@ -2254,9 +2192,16 @@ export const LearnView = () => {
           onChapterClick={scrollToChapter}
           isOpen={isChaptersOpen}
           onToggle={() => setIsChaptersOpen((open) => !open)}
+          assets={<LessonAssets topic={topic} canManage={role === "owner"} />}
           actions={[
             { label: "Download PDF", icon: "download-outline", onClick: downloadPDF },
-            { label: "Lesson files", icon: "attach-outline", onClick: () => { closeLearnMenu(); setShowLessonFiles(true); } },
+            ...(role === "owner" ? [
+              { label: "Share lesson", icon: "share-social-outline", onClick: shareCourse },
+              { label: "Unshare", icon: "eye-off-outline", onClick: unshareCourse, disabled: !shareToken },
+              { label: "Collaborate", icon: "people-outline", onClick: () => setShowCollaborateModal(true) },
+              { label: "Edit course", icon: "create-outline", onClick: openEditModal },
+              { label: coverImagePath ? "Recreate cover image" : "Create cover image", icon: "image-outline", onClick: createCoverImage, disabled: coverImageLoading },
+            ] : []),
             ...(isVirtual && role === "owner" ? [{ id: "cleanup", label: cleanupRunning ? "Cleaning up…" : "Clean up", icon: "brush-outline", onClick: cleanUpVirtual, disabled: cleanupRunning || narrationRunning, progress: cleanupRunning ? cleanupProgress : undefined, description: cleanupRunning ? cleanupDescription : undefined },
               { id: "narration", label: narrationRunning ? "Narrating…" : narrationAudioUrl ? "Narrate again" : "Narrate", icon: "volume-high-outline", onClick: () => { if (!narrationSubmitting.current && observedNarration.current?.status !== "running") setShowNarrationSettings(true); }, disabled: !narrationStatusLoaded || narrationRunning || cleanupRunning, progress: narrationRunning ? narrationProgress : undefined, description: narrationRunning ? narrationDescription : undefined }] : []),
             ...(isVirtual && narrationAudioUrl ? [{ label: "Play narration", icon: "play-outline", onClick: () => {
@@ -2387,7 +2332,7 @@ export const LearnView = () => {
                             }
                           : {}
                       }
-                      title={subject.name}
+                      title={categoryPath(subject, subjects)}
                     >
                       <span
                         className={`inline-block h-4 w-4 rounded-full border-2 transition-colors ${
@@ -2397,7 +2342,7 @@ export const LearnView = () => {
                         }`}
                         style={selected ? {} : { borderColor: subject.color }}
                       />
-                      <span className='line-clamp-1'>{subject.name}</span>
+                      <span className='line-clamp-1'>{categoryPath(subject, subjects)}</span>
                     </button>
                   );
                 })}

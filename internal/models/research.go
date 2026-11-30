@@ -132,6 +132,7 @@ type Course struct {
 	TotalChapters     int        `json:"totalChapters"`
 	ReadChapters      int        `json:"readChapters"`
 	CheckpointPercent int        `json:"checkpointPercent"`
+	IsRead            bool       `json:"isRead"`
 	Subjects          []Subject  `json:"subjects"`
 	CreatedAt         time.Time  `json:"createdAt"`
 	LastReadAt        *time.Time `json:"lastReadAt"`
@@ -184,6 +185,27 @@ func ListCourses(userId uint) ([]Course, error) {
 	sources := make(map[string]string)
 	databaseIDs := make(map[string]int64)
 	checkpoints := make(map[string]VirtualCheckpoint)
+	readAssets := make(map[int64]bool)
+	if ModelsRepo != nil && ModelsRepo.DB != nil && ModelsRepo.DB.Conn != nil {
+		rows, err := ModelsRepo.DB.Conn.Query("SELECT course_id FROM asset_read_status WHERE user_id=? AND course_id IS NOT NULL", userId)
+		if err == nil {
+			for rows.Next() {
+				var id int64
+				if err := rows.Scan(&id); err != nil {
+					rows.Close()
+					return nil, err
+				}
+				readAssets[id] = true
+			}
+			if err := rows.Err(); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			rows.Close()
+		} else {
+			return nil, err
+		}
+	}
 	if ModelsRepo != nil && ModelsRepo.DB != nil && ModelsRepo.DB.Conn != nil {
 		rows, err := ModelsRepo.DB.Conn.Query(
 			`SELECT c.id, c.title, c.cover_image_path, c.created_at, c.completed_at, c.language, c.source,
@@ -306,6 +328,7 @@ func ListCourses(userId uint) ([]Course, error) {
 			TotalChapters:     total,
 			ReadChapters:      readCount,
 			CheckpointPercent: checkpointPercent,
+			IsRead:            readAssets[databaseIDs[name]],
 			Subjects:          subjectMap[name],
 			CreatedAt:         createdAts[name],
 			LastReadAt:        lastReadAts[name],

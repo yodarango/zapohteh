@@ -1,6 +1,6 @@
 # Lesson attachments
 
-Open **Actions → Lesson files** in an authenticated course or Virtual reader.
+Open the **Assets** tab in an authenticated course or Virtual reader.
 Lesson owners can upload and delete files; accepted collaborators can list,
 download and preview them. Public share tokens do not grant attachment access.
 Owner-only means the owner of each lesson, not an application-wide administrator.
@@ -10,7 +10,7 @@ HTML/HTM (case insensitive). The server checks basic format signatures and requi
 UTF-8 for text formats. These checks are not antivirus scanning or full format
 validation. Limits: 50 MB per file, 100 files / 500 MB per lesson, 5 MB per HTML
 preview. Nginx's request-body limit must exceed 51 MB. Uploads are one at a time,
-with progress feedback, and original filenames are metadata, never disk paths.
+with a busy indicator, and original filenames are metadata, never disk paths.
 
 ## Storage and deployment
 
@@ -64,7 +64,7 @@ For arbitrary hostile third-party HTML, use an independently isolated serving
 origin and additional controls rather than treating this preview as a full sandbox VM.
 
 HTML with external assets or companion relative files may not work. This feature
-supports self-contained documents like the historical peoples tree. SVG is download
-only. All original downloads use attachment disposition, octet-stream MIME type,
+supports self-contained documents like the historical peoples tree. SVG is displayed
+as an image rather than an interactive document. All original downloads use attachment disposition, octet-stream MIME type,
 no-store caching, nosniff and a restrictive CSP. Opening a downloaded HTML/SVG file
 outside the application is outside this sandbox: only open files you trust.

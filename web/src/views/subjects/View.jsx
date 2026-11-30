@@ -12,6 +12,7 @@ import {
 } from "@constants";
 import { useGet, authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
+import { categoryPath, descendantIds } from "../library/libraryApi";
 
 const isValidColor = (color) => {
   const trimmed = color.trim();
@@ -42,6 +43,7 @@ export const SubjectsView = () => {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [color, setColor] = useState("");
+  const [parentId, setParentId] = useState("");
   const [editingSubjectId, setEditingSubjectId] = useState(null);
   const [savingSubject, setSavingSubject] = useState(false);
   const [deletingSubjectId, setDeletingSubjectId] = useState(null);
@@ -65,6 +67,7 @@ export const SubjectsView = () => {
     setName("");
     setDescription("");
     setColor("");
+    setParentId("");
     setEditingSubjectId(null);
   };
 
@@ -72,6 +75,7 @@ export const SubjectsView = () => {
     setName(subject.name);
     setDescription(subject.description || "");
     setColor(subject.color);
+    setParentId(subject.parentId ? String(subject.parentId) : "");
     setEditingSubjectId(subject.id);
   };
 
@@ -95,13 +99,14 @@ export const SubjectsView = () => {
           name: name.trim(),
           description: description.trim(),
           color: color.trim(),
+          parentId: parentId ? Number(parentId) : null,
         }),
       });
       const result = await res.json();
-      if (result.error || !result.success) {
+      if (result.errors || result.error || !result.success) {
         showToast({
           type: "danger",
-          message: String(result.error || "Failed to save subject"),
+          message: String(result.errors || result.error || "Failed to save subject"),
         });
       } else {
         showToast({
@@ -130,10 +135,10 @@ export const SubjectsView = () => {
         headers: authHeaders(),
       });
       const result = await res.json();
-      if (result.error || !result.success) {
+      if (result.errors || result.error || !result.success) {
         showToast({
           type: "danger",
-          message: String(result.error || "Failed to delete subject"),
+          message: String(result.errors || result.error || "Failed to delete subject"),
         });
       } else {
         showToast({ type: "success", message: "Subject deleted" });
@@ -337,6 +342,13 @@ export const SubjectsView = () => {
               </div>
             </div>
             <div className='mt-4'>
+              <label className='mb-1 block text-sm font-medium text-dr-text' htmlFor='subject-parent'>Parent subject</label>
+              <select id='subject-parent' value={parentId} onChange={(event) => setParentId(event.target.value)} className='w-full rounded-xl border border-dr-border bg-dr-surface px-3 py-2 text-sm text-dr-text'>
+                <option value=''>None — top-level subject</option>
+                {subjects.filter((subject) => editingSubjectId == null || !descendantIds(editingSubjectId, subjects).has(subject.id)).map((subject) => <option key={subject.id} value={subject.id}>{categoryPath(subject, subjects)}</option>)}
+              </select>
+            </div>
+            <div className='mt-4'>
               <TextArea
                 label='Description'
                 placeholder='Brief description of the subject'
@@ -403,7 +415,7 @@ export const SubjectsView = () => {
                         style={{ backgroundColor: subject.color }}
                       />
                       <span className='truncate font-semibold text-dr-text'>
-                        {subject.name}
+                        {categoryPath(subject, subjects)}
                       </span>
                     </div>
                     <div className='flex shrink-0 items-center gap-1'>
