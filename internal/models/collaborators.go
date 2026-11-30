@@ -428,7 +428,7 @@ func ListSharedCourses(userId uint) ([]Course, error) {
 
 	// (b) courses owned by others where I am an accepted collaborator.
 	collabRows, err := ModelsRepo.DB.Conn.Query(`
-		SELECT c.user_id, c.title, c.cover_image_path, c.language, c.source, c.created_at, u.username,
+		SELECT c.id, c.user_id, c.title, c.cover_image_path, c.language, c.source, c.created_at, u.username,
 		       COALESCE(v.revision, ''), COALESCE(v.word_index, 0), COALESCE(v.word_count, 0)
 		FROM course_collaborators cc
 		JOIN courses c ON c.id = cc.course_id
@@ -470,6 +470,7 @@ func ListSharedCourses(userId uint) ([]Course, error) {
 	}
 
 	for collabRows.Next() {
+		var databaseID int64
 		var (
 			ownerId    uint
 			title      string
@@ -480,7 +481,7 @@ func ListSharedCourses(userId uint) ([]Course, error) {
 			ownerName  string
 			checkpoint VirtualCheckpoint
 		)
-		if err := collabRows.Scan(&ownerId, &title, &cover, &language, &source, &createdAt, &ownerName, &checkpoint.Revision, &checkpoint.WordIndex, &checkpoint.WordCount); err != nil {
+		if err := collabRows.Scan(&databaseID, &ownerId, &title, &cover, &language, &source, &createdAt, &ownerName, &checkpoint.Revision, &checkpoint.WordIndex, &checkpoint.WordCount); err != nil {
 			return nil, fmt.Errorf("failed to scan collaborated course: %w", err)
 		}
 
@@ -505,6 +506,7 @@ func ListSharedCourses(userId uint) ([]Course, error) {
 		}
 
 		shared = append(shared, Course{
+			DatabaseID:        databaseID,
 			ID:                folderName,
 			Name:              utils.ToTitleCase(folderName),
 			CoverImagePath:    cover.String,

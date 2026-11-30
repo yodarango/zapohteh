@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { ContentRating } from "@components/shared";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Loading,
@@ -171,6 +172,9 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarr
         </div>
       )}
     </Link>
+
+    {/* eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape. */}
+    {course.databaseId > 0 && <ContentRating contentType={isVirtualSource(course.source) ? "virtual" : "course"} contentId={course.databaseId} label={`Your rating for ${course.name}`} />}
 
     {isVirtualSource(course.source) && course.narrationUrl && (
       <Button

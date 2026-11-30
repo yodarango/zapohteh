@@ -4,6 +4,7 @@ import {
   ROUTE_HOME,
   ROUTE_LEARN,
   ROUTE_VIRTUALS,
+  ROUTE_LIBRARY,
   ROUTE_VIRTUAL_READER,
   ROUTE_SUBJECTS,
   ROUTE_HIGHLIGHTS,
@@ -18,6 +19,7 @@ import zapohtehLogo from "../../../../public/logo.webp";
 const GENERAL = [
   { label: "Courses", icon: "book-outline", to: ROUTE_HOME },
   { label: "Virtuals", icon: "library-outline", to: ROUTE_VIRTUALS },
+  { label: "My Library", icon: "albums-outline", to: ROUTE_LIBRARY },
   { label: "Create", icon: "add-circle-outline", to: ROUTE_CREATE },
   { label: "Organization", icon: "albums-outline", to: ROUTE_SUBJECTS },
   { label: "Highlights", icon: "color-palette-outline", to: ROUTE_HIGHLIGHTS },

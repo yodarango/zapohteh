@@ -2,6 +2,7 @@
 import { memo, useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useParams, useNavigate, useLocation, useOutletContext } from "react-router-dom";
 import { marked } from "marked";
+import { ContentRating } from "@components/shared";
 import {
   Button,
   Confetti,
@@ -2045,6 +2046,8 @@ export const LearnView = () => {
             </div>
           )}
         </div>
+
+        {!isShared && <div className='mb-6'><ContentRating contentType={isVirtual ? "virtual" : "course"} contentId={routeTopic} byTitle label={`Your rating for ${topic}`} /></div>}
 
         {intro && (
           <ReadingMarkdown html={renderedIntro} />

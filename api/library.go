@@ -1,0 +1,637 @@
+package api
+
+import (
+	"bytes"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"image"
+	_ "image/jpeg"
+	"image/png"
+	"io"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"zapohteh/constants"
+	"zapohteh/internal/lib"
+	"zapohteh/internal/models"
+)
+
+type libraryBook struct {
+	ID              int64   `json:"id"`
+	Title           string  `json:"title"`
+	Author          string  `json:"author"`
+	Description     string  `json:"description"`
+	ISBN            string  `json:"isbn"`
+	PublicationDate string  `json:"publicationDate"`
+	Location        string  `json:"location"`
+	CoverImageID    string  `json:"coverImageId"`
+	OriginalImageID string  `json:"originalImageId"`
+	CoverKind       string  `json:"coverKind"`
+	CategoryIDs     []int64 `json:"categoryIds"`
+	ListIDs         []int64 `json:"listIds"`
+}
+
+type libraryGroup struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Color       string `json:"color"`
+	Icon        string `json:"icon"`
+	ParentID    *int64 `json:"parentId"`
+}
+
+var libraryColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+var libraryIcons = strings.Fields("heart-outline star-outline bookmark-outline cart-outline book-outline library-outline list-outline time-outline checkmark-circle-outline school-outline bulb-outline leaf-outline globe-outline people-outline gift-outline briefcase-outline home-outline flame-outline ribbon-outline telescope-outline")
+var libraryAIRunning sync.Map
+
+func libraryUser(r *http.Request) uint {
+	return r.Context().Value(constants.USER_CONTEXT_AUTH_KEY).(*models.AuthUser).Id
+}
+
+func libraryJSON(w http.ResponseWriter, r *http.Request, target any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		sendJobResponse(w, 400, nil, "Invalid library request")
+		return false
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		sendJobResponse(w, 400, nil, "Send one JSON object")
+		return false
+	}
+	return true
+}
+
+func LibraryHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	user := libraryUser(r)
+	books := []libraryBook{}
+	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT b.id, b.title, b.author, b.description, b.isbn, b.publication_date, b.location, COALESCE(b.cover_image_id,''), COALESCE(b.original_image_id,''), COALESCE(i.kind,'') FROM books b LEFT JOIN library_images i ON i.id=b.cover_image_id AND i.user_id=b.user_id WHERE b.user_id=? ORDER BY b.created_at DESC, b.id DESC`, user)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not load library")
+		return
+	}
+	for rows.Next() {
+		var book libraryBook
+		if err = rows.Scan(&book.ID, &book.Title, &book.Author, &book.Description, &book.ISBN, &book.PublicationDate, &book.Location, &book.CoverImageID, &book.OriginalImageID, &book.CoverKind); err != nil {
+			break
+		}
+		book.CategoryIDs, book.ListIDs = []int64{}, []int64{}
+		books = append(books, book)
+	}
+	rowErr := rows.Err()
+	rows.Close()
+	if err != nil || rowErr != nil {
+		sendJobResponse(w, 500, nil, "Could not read library")
+		return
+	}
+	indices := map[int64]int{}
+	for i, book := range books {
+		indices[book.ID] = i
+	}
+	for _, kind := range []string{"category", "list"} {
+		rows, err = RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT book_id, `+kind+`_id FROM book_`+kind+`_memberships WHERE user_id=?`, user)
+		if err != nil {
+			sendJobResponse(w, 500, nil, "Could not load book memberships")
+			return
+		}
+		for rows.Next() {
+			var bookID, groupID int64
+			if err = rows.Scan(&bookID, &groupID); err != nil {
+				break
+			}
+			if i, ok := indices[bookID]; ok {
+				if kind == "category" {
+					books[i].CategoryIDs = append(books[i].CategoryIDs, groupID)
+				} else {
+					books[i].ListIDs = append(books[i].ListIDs, groupID)
+				}
+			}
+		}
+		rowErr = rows.Err()
+		rows.Close()
+		if err != nil || rowErr != nil {
+			sendJobResponse(w, 500, nil, "Could not read memberships")
+			return
+		}
+	}
+	categories, err := libraryGroups(r, "categories")
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not load categories")
+		return
+	}
+	lists, err := libraryGroups(r, "lists")
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not load lists")
+		return
+	}
+	sendJobResponse(w, 200, map[string]any{"books": books, "categories": categories, "lists": lists, "icons": libraryIcons}, "")
+}
+
+func libraryGroups(r *http.Request, kind string) ([]libraryGroup, error) {
+	columns := "id, name, description, color, parent_id"
+	if kind == "lists" {
+		columns = "id, name, description, icon"
+	}
+	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT `+columns+` FROM book_`+kind+` WHERE user_id=? ORDER BY name, id`, libraryUser(r))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	groups := []libraryGroup{}
+	for rows.Next() {
+		var g libraryGroup
+		if kind == "lists" {
+			err = rows.Scan(&g.ID, &g.Name, &g.Description, &g.Icon)
+		} else {
+			err = rows.Scan(&g.ID, &g.Name, &g.Description, &g.Color, &g.ParentID)
+		}
+		if err != nil {
+			return nil, err
+		}
+		groups = append(groups, g)
+	}
+	return groups, rows.Err()
+}
+
+// Lock the owner before editing relationships, serializing hierarchy changes and
+// preventing concurrent category moves from introducing cycles.
+func libraryTransaction(r *http.Request) (*sql.Tx, error) {
+	tx, err := RouterConfig.DB.Conn.BeginTx(r.Context(), nil)
+	if err != nil {
+		return nil, err
+	}
+	var id uint
+	if err := tx.QueryRowContext(r.Context(), "SELECT id FROM users WHERE id=? FOR UPDATE", libraryUser(r)).Scan(&id); err != nil {
+		tx.Rollback()
+		return nil, err
+	}
+	return tx, nil
+}
+
+func validLibraryDate(value string) bool {
+	if value == "" {
+		return true
+	}
+	for _, layout := range []string{"2006", "2006-01", "2006-01-02"} {
+		if parsed, err := time.Parse(layout, value); err == nil && parsed.Year() > 0 && parsed.Format(layout) == value {
+			return true
+		}
+	}
+	return false
+}
+
+func validLibraryISBN(value string) bool {
+	if value == "" {
+		return true
+	}
+	if len(value) == 10 {
+		sum := 0
+		for i, ch := range value {
+			n := int(ch - '0')
+			if i == 9 && ch == 'X' {
+				n = 10
+			}
+			if n < 0 || n > 9 && !(i == 9 && n == 10) {
+				return false
+			}
+			sum += (10 - i) * n
+		}
+		return sum%11 == 0
+	}
+	if len(value) == 13 && (strings.HasPrefix(value, "978") || strings.HasPrefix(value, "979")) {
+		sum := 0
+		for i, ch := range value {
+			if ch < '0' || ch > '9' {
+				return false
+			}
+			weight := 1
+			if i%2 == 1 {
+				weight = 3
+			}
+			sum += int(ch-'0') * weight
+		}
+		return sum%10 == 0
+	}
+	return false
+}
+
+func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
+	user := libraryUser(r)
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if r.Method != http.MethodPost && id <= 0 {
+		sendJobResponse(w, 404, nil, "Book not found")
+		return
+	}
+	var book libraryBook
+	if r.Method != http.MethodDelete {
+		if !libraryJSON(w, r, &book) {
+			return
+		}
+		book.Title, book.Author = strings.TrimSpace(book.Title), strings.TrimSpace(book.Author)
+		book.Description, book.Location = strings.TrimSpace(book.Description), strings.TrimSpace(book.Location)
+		book.PublicationDate = strings.TrimSpace(book.PublicationDate)
+		book.ISBN = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(book.ISBN)))
+		if book.Title == "" || book.Author == "" || utf8.RuneCountInString(book.Title) > 500 || utf8.RuneCountInString(book.Author) > 500 || len(book.Description) > 60000 || utf8.RuneCountInString(book.Location) > 500 || len(book.CategoryIDs) > 500 || len(book.ListIDs) > 500 {
+			sendJobResponse(w, 400, nil, "Title and author are required (up to 500 characters); description up to 60 KB and location up to 500 characters")
+			return
+		}
+		if !validLibraryDate(book.PublicationDate) {
+			sendJobResponse(w, 400, nil, "Publication date must be YYYY, YYYY-MM, or YYYY-MM-DD")
+			return
+		}
+		if !validLibraryISBN(book.ISBN) {
+			sendJobResponse(w, 400, nil, "Enter a valid ISBN-10 or ISBN-13, or leave it blank")
+			return
+		}
+	}
+	tx, err := libraryTransaction(r)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not save book")
+		return
+	}
+	defer tx.Rollback()
+	if id > 0 {
+		var found int64
+		if tx.QueryRowContext(r.Context(), "SELECT id FROM books WHERE id=? AND user_id=?", id, user).Scan(&found) != nil {
+			sendJobResponse(w, 404, nil, "Book not found")
+			return
+		}
+	}
+	if r.Method == http.MethodDelete {
+		_, err = tx.ExecContext(r.Context(), "DELETE FROM books WHERE id=? AND user_id=?", id, user)
+	} else {
+		for _, imageID := range []string{book.CoverImageID, book.OriginalImageID} {
+			if imageID == "" {
+				continue
+			}
+			var found string
+			if !lessonFileID.MatchString(imageID) || tx.QueryRowContext(r.Context(), "SELECT id FROM library_images WHERE id=? AND user_id=?", imageID, user).Scan(&found) != nil {
+				sendJobResponse(w, 400, nil, "Selected image is unavailable")
+				return
+			}
+		}
+		args := []any{book.Title, book.Author, book.Description, book.ISBN, book.PublicationDate, book.Location, nullableLibraryImage(book.CoverImageID), nullableLibraryImage(book.OriginalImageID)}
+		if id == 0 {
+			var result sql.Result
+			result, err = tx.ExecContext(r.Context(), `INSERT INTO books(title,author,description,isbn,publication_date,location,cover_image_id,original_image_id,user_id) VALUES(?,?,?,?,?,?,?,?,?)`, append(args, user)...)
+			if err == nil {
+				id, err = result.LastInsertId()
+			}
+		} else {
+			_, err = tx.ExecContext(r.Context(), `UPDATE books SET title=?,author=?,description=?,isbn=?,publication_date=?,location=?,cover_image_id=?,original_image_id=? WHERE id=? AND user_id=?`, append(args, id, user)...)
+		}
+		if err == nil {
+			for _, kind := range []string{"category", "list"} {
+				_, err = tx.ExecContext(r.Context(), `DELETE FROM book_`+kind+`_memberships WHERE book_id=? AND user_id=?`, id, user)
+				if err != nil {
+					break
+				}
+				ids := book.CategoryIDs
+				table := "book_categories"
+				if kind == "list" {
+					ids = book.ListIDs
+					table = "book_lists"
+				}
+				seen := map[int64]bool{}
+				for _, groupID := range ids {
+					if seen[groupID] {
+						continue
+					}
+					seen[groupID] = true
+					var found int64
+					if tx.QueryRowContext(r.Context(), `SELECT id FROM `+table+` WHERE id=? AND user_id=?`, groupID, user).Scan(&found) != nil {
+						sendJobResponse(w, 400, nil, "A selected category or list is unavailable")
+						return
+					}
+					_, err = tx.ExecContext(r.Context(), `INSERT INTO book_`+kind+`_memberships(user_id,book_id,`+kind+`_id) VALUES(?,?,?)`, user, id, groupID)
+					if err != nil {
+						break
+					}
+				}
+				if err != nil {
+					break
+				}
+			}
+		}
+	}
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not save book")
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		sendJobResponse(w, 500, nil, "Could not save book")
+		return
+	}
+	sendJobResponse(w, 200, map[string]any{"id": id}, "")
+}
+
+func nullableLibraryImage(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
+}
+
+func LibraryGroupHandler(w http.ResponseWriter, r *http.Request) {
+	kind := r.PathValue("kind")
+	if kind != "categories" && kind != "lists" {
+		sendJobResponse(w, 404, nil, "Collection not found")
+		return
+	}
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if r.Method != http.MethodPost && id <= 0 {
+		sendJobResponse(w, 404, nil, "Collection not found")
+		return
+	}
+	var group libraryGroup
+	if r.Method != http.MethodDelete {
+		if !libraryJSON(w, r, &group) {
+			return
+		}
+		group.Name, group.Description = strings.TrimSpace(group.Name), strings.TrimSpace(group.Description)
+		if group.Name == "" || utf8.RuneCountInString(group.Name) > 255 || len(group.Description) > 60000 {
+			sendJobResponse(w, 400, nil, "Name is required (up to 255 characters); description up to 60 KB")
+			return
+		}
+		if kind == "categories" && !libraryColor.MatchString(group.Color) {
+			sendJobResponse(w, 400, nil, "Choose a category color")
+			return
+		}
+		if kind == "lists" {
+			valid := false
+			for _, icon := range libraryIcons {
+				if group.Icon == icon {
+					valid = true
+				}
+			}
+			if !valid {
+				sendJobResponse(w, 400, nil, "Choose a list icon")
+				return
+			}
+		}
+	}
+	tx, err := libraryTransaction(r)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not save collection")
+		return
+	}
+	defer tx.Rollback()
+	user := libraryUser(r)
+	if id > 0 {
+		var found int64
+		if tx.QueryRowContext(r.Context(), `SELECT id FROM book_`+kind+` WHERE id=? AND user_id=?`, id, user).Scan(&found) != nil {
+			sendJobResponse(w, 404, nil, "Collection not found")
+			return
+		}
+	}
+	if kind == "categories" {
+		if r.Method == http.MethodDelete {
+			var count int
+			err = tx.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM book_categories WHERE parent_id=? AND user_id=?", id, user).Scan(&count)
+			if err != nil {
+				sendJobResponse(w, 500, nil, "Could not check subcategories")
+				return
+			}
+			if count > 0 {
+				sendJobResponse(w, 409, nil, "Move or delete subcategories first. Books will not be deleted.")
+				return
+			}
+		}
+		if r.Method != http.MethodDelete && group.ParentID != nil {
+			parent := *group.ParentID
+			seen := map[int64]bool{}
+			for {
+				if parent <= 0 || parent == id || seen[parent] {
+					sendJobResponse(w, 400, nil, "A category cannot be nested inside itself or its descendants")
+					return
+				}
+				seen[parent] = true
+				var next sql.NullInt64
+				if tx.QueryRowContext(r.Context(), "SELECT parent_id FROM book_categories WHERE id=? AND user_id=?", parent, user).Scan(&next) != nil {
+					sendJobResponse(w, 400, nil, "Parent category is unavailable")
+					return
+				}
+				if !next.Valid {
+					break
+				}
+				parent = next.Int64
+			}
+		}
+	}
+	if r.Method == http.MethodDelete {
+		_, err = tx.ExecContext(r.Context(), `DELETE FROM book_`+kind+` WHERE id=? AND user_id=?`, id, user)
+	} else {
+		columns := "name,description,color,parent_id"
+		args := []any{group.Name, group.Description, group.Color, group.ParentID}
+		updates := "name=?,description=?,color=?,parent_id=?"
+		if kind == "lists" {
+			columns = "name,description,icon"
+			args = []any{group.Name, group.Description, group.Icon}
+			updates = "name=?,description=?,icon=?"
+		}
+		if id == 0 {
+			placeholders := "?,?,?,?,?"
+			if kind == "lists" {
+				placeholders = "?,?,?,?"
+			}
+			var result sql.Result
+			result, err = tx.ExecContext(r.Context(), `INSERT INTO book_`+kind+` (`+columns+`,user_id) VALUES (`+placeholders+`)`, append(args, user)...)
+			if err == nil {
+				id, err = result.LastInsertId()
+			}
+		} else {
+			_, err = tx.ExecContext(r.Context(), `UPDATE book_`+kind+` SET `+updates+` WHERE id=? AND user_id=?`, append(args, id, user)...)
+		}
+	}
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not save collection")
+		return
+	}
+	if tx.Commit() != nil {
+		sendJobResponse(w, 500, nil, "Could not save collection")
+		return
+	}
+	sendJobResponse(w, 200, map[string]any{"id": id}, "")
+}
+
+// Decode, bound pixel count, and re-encode uploads rather than trusting MIME or
+// extensions. All stored library images are private, verified PNGs.
+func libraryPNG(data []byte) ([]byte, error) {
+	if len(data) == 0 || len(data) > 10<<20 {
+		return nil, fmt.Errorf("Choose a nonempty JPEG or PNG image up to 10 MB")
+	}
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || (format != "jpeg" && format != "png") || config.Width <= 0 || config.Height <= 0 || int64(config.Width)*int64(config.Height) > 20_000_000 {
+		return nil, fmt.Errorf("Use a valid JPEG or PNG image, at most 20 megapixels")
+	}
+	decoded, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("Could not decode image")
+	}
+	var output bytes.Buffer
+	if err = png.Encode(&output, decoded); err != nil {
+		return nil, err
+	}
+	if output.Len() > 10<<20 {
+		return nil, fmt.Errorf("PNG is too large; use a smaller photograph")
+	}
+	return output.Bytes(), nil
+}
+
+func storeLibraryImage(r *http.Request, data []byte, kind string) (string, error) {
+	var random [16]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return "", err
+	}
+	id := hex.EncodeToString(random[:])
+	tx, err := libraryTransaction(r)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	user := libraryUser(r)
+	// Unattached previews expire after a day; saved book images are retained.
+	_, err = tx.ExecContext(r.Context(), `DELETE i FROM library_images i LEFT JOIN books b ON b.user_id=i.user_id AND (b.cover_image_id=i.id OR b.original_image_id=i.id) WHERE i.user_id=? AND b.id IS NULL AND i.created_at < NOW() - INTERVAL 1 DAY`, user)
+	if err != nil {
+		return "", err
+	}
+	var used int64
+	if err = tx.QueryRowContext(r.Context(), "SELECT COALESCE(SUM(OCTET_LENGTH(image_data)),0) FROM library_images WHERE user_id=?", user).Scan(&used); err != nil {
+		return "", err
+	}
+	if used+int64(len(data)) > 500<<20 {
+		return "", fmt.Errorf("Library image storage limit (500 MB) reached")
+	}
+	if _, err = tx.ExecContext(r.Context(), "INSERT INTO library_images(id,user_id,kind,image_data) VALUES(?,?,?,?)", id, user, kind, data); err != nil {
+		return "", err
+	}
+	return id, tx.Commit()
+}
+
+func LibraryImageHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method == http.MethodGet {
+		id := r.PathValue("id")
+		var data []byte
+		if !lessonFileID.MatchString(id) || RouterConfig.DB.Conn.QueryRowContext(r.Context(), "SELECT image_data FROM library_images WHERE id=? AND user_id=?", id, libraryUser(r)).Scan(&data) != nil {
+			sendJobResponse(w, 404, nil, "Image not found")
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Write(data)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 11<<20)
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		if r.MultipartForm != nil {
+			r.MultipartForm.RemoveAll()
+		}
+		sendJobResponse(w, 413, nil, "Upload one image up to 10 MB")
+		return
+	}
+	defer r.MultipartForm.RemoveAll()
+	file, _, err := r.FormFile("file")
+	if err != nil {
+		sendJobResponse(w, 400, nil, "Choose a cover image")
+		return
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, (10<<20)+1))
+	if err != nil {
+		sendJobResponse(w, 400, nil, "Could not read image")
+		return
+	}
+	data, err = libraryPNG(data)
+	if err != nil {
+		sendJobResponse(w, 400, nil, err.Error())
+		return
+	}
+	id, err := storeLibraryImage(r, data, "photo")
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not store image; storage may be full")
+		return
+	}
+	sendJobResponse(w, 201, map[string]string{"id": id}, "")
+}
+
+func LibraryAIHandler(w http.ResponseWriter, r *http.Request) {
+	user := libraryUser(r)
+	if _, loaded := libraryAIRunning.LoadOrStore(user, true); loaded {
+		sendJobResponse(w, 429, nil, "A library AI request is already running; wait for it to finish")
+		return
+	}
+	defer libraryAIRunning.Delete(user)
+	var input struct {
+		ImageID  string `json:"imageId"`
+		Title    string `json:"title"`
+		Author   string `json:"author"`
+		Artistic bool   `json:"artistic"`
+	}
+	if !libraryJSON(w, r, &input) {
+		return
+	}
+	var data []byte
+	if !lessonFileID.MatchString(input.ImageID) || RouterConfig.DB.Conn.QueryRowContext(r.Context(), "SELECT image_data FROM library_images WHERE id=? AND user_id=?", input.ImageID, user).Scan(&data) != nil {
+		sendJobResponse(w, 404, nil, "Cover photograph not found")
+		return
+	}
+	service := lib.NewOpenAIService()
+	if r.PathValue("action") == "identify" {
+		result, err := service.IdentifyBook(r.Context(), data)
+		if err != nil {
+			sendJobResponse(w, 502, nil, err.Error())
+			return
+		}
+		// Unverified edition data is safer left blank than accepted as a valid value.
+		result.ISBN = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(result.ISBN))
+		if !validLibraryISBN(result.ISBN) {
+			result.ISBN = ""
+			result.Warning += " ISBN could not be verified and was left blank."
+		}
+		if !validLibraryDate(result.PublicationDate) {
+			result.PublicationDate = ""
+			result.Warning += " Publication date could not be verified and was left blank."
+		}
+		sendJobResponse(w, 200, result, "")
+		return
+	}
+	if r.PathValue("action") != "cover" {
+		sendJobResponse(w, 404, nil, "AI action not found")
+		return
+	}
+	if strings.TrimSpace(input.Title) == "" || strings.TrimSpace(input.Author) == "" || utf8.RuneCountInString(input.Title) > 500 || utf8.RuneCountInString(input.Author) > 500 {
+		sendJobResponse(w, 400, nil, "Enter the title and author before generating a cover")
+		return
+	}
+	generated, err := service.ReconstructBookCover(r.Context(), data, input.Title, input.Author, input.Artistic)
+	if err != nil {
+		sendJobResponse(w, 502, nil, err.Error())
+		return
+	}
+	generated, err = libraryPNG(generated)
+	if err != nil {
+		sendJobResponse(w, 502, nil, "Generated cover was not a usable PNG; your metadata and photograph are still available")
+		return
+	}
+	kind := "reconstructed"
+	if input.Artistic {
+		kind = "artistic"
+	}
+	id, err := storeLibraryImage(r, generated, kind)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not store generated cover")
+		return
+	}
+	sendJobResponse(w, 200, map[string]string{"id": id, "kind": kind}, "")
+}

@@ -5,6 +5,8 @@ export const ROUTE_AUTH = "/auth";
 export const ROUTE_AUTH_VERIFY = "/auth/verify";
 export const ROUTE_LEARN = "/learn";
 export const ROUTE_VIRTUALS = "/virtuals";
+export const ROUTE_LIBRARY = "/my-library";
+export const API_LIBRARY = (import.meta.env.VITE_API_BASE || "/api") + "/library";
 export const ROUTE_VIRTUAL_READER = "/learn/virtual";
 export const audioPlayerPath = (title) => `${ROUTE_VIRTUAL_READER}/${encodeURIComponent(title)}/audioplayer`;
 export const isVirtualSource = (source) => source === "doc" || source === "web";

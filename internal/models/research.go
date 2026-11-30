@@ -122,6 +122,7 @@ func (r *Research) contentInstructions() string {
 // Course represents a single researched topic stored in the data directory. ID is
 // the raw folder name (used in the learn route) and Name is its Title Case version.
 type Course struct {
+	DatabaseID        int64      `json:"databaseId"`
 	ID                string     `json:"id"`
 	Name              string     `json:"name"`
 	CoverImagePath    string     `json:"coverImagePath"`
@@ -181,10 +182,11 @@ func ListCourses(userId uint) ([]Course, error) {
 	completedAts := make(map[string]*time.Time)
 	languages := make(map[string]string)
 	sources := make(map[string]string)
+	databaseIDs := make(map[string]int64)
 	checkpoints := make(map[string]VirtualCheckpoint)
 	if ModelsRepo != nil && ModelsRepo.DB != nil && ModelsRepo.DB.Conn != nil {
 		rows, err := ModelsRepo.DB.Conn.Query(
-			`SELECT c.title, c.cover_image_path, c.created_at, c.completed_at, c.language, c.source,
+			`SELECT c.id, c.title, c.cover_image_path, c.created_at, c.completed_at, c.language, c.source,
 			 COALESCE(v.revision, ''), COALESCE(v.word_index, 0), COALESCE(v.word_count, 0)
 			 FROM courses c LEFT JOIN virtual_checkpoints v ON v.course_id = c.id AND v.user_id = c.user_id
 			 WHERE c.user_id = ?`,
@@ -194,14 +196,16 @@ func ListCourses(userId uint) ([]Course, error) {
 			defer rows.Close()
 			for rows.Next() {
 				var title string
+				var databaseID int64
 				var path sql.NullString
 				var createdAt time.Time
 				var completedAt sql.NullTime
 				var language sql.NullString
 				var source sql.NullString
 				var checkpoint VirtualCheckpoint
-				if err := rows.Scan(&title, &path, &createdAt, &completedAt, &language, &source, &checkpoint.Revision, &checkpoint.WordIndex, &checkpoint.WordCount); err == nil {
+				if err := rows.Scan(&databaseID, &title, &path, &createdAt, &completedAt, &language, &source, &checkpoint.Revision, &checkpoint.WordIndex, &checkpoint.WordCount); err == nil {
 					key := utils.SanitizeFilename(title)
+					databaseIDs[key] = databaseID
 					if checkpoint.Revision != "" {
 						checkpoints[key] = checkpoint
 					}
@@ -292,6 +296,7 @@ func ListCourses(userId uint) ([]Course, error) {
 			narrationURL = research.NarrationURL()
 		}
 		courses = append(courses, Course{
+			DatabaseID:        databaseIDs[name],
 			ID:                name,
 			Name:              utils.ToTitleCase(name),
 			CoverImagePath:    coverPaths[name],

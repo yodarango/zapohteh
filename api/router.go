@@ -19,6 +19,19 @@ import (
 func Router() http.Handler {
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/reviews/{kind}/{id}", models.Authenticate(ContentReviewHandler))
+	mux.HandleFunc("PUT /api/reviews/{kind}/{id}", models.Authenticate(ContentReviewHandler))
+	mux.HandleFunc("DELETE /api/reviews/{kind}/{id}", models.Authenticate(ContentReviewHandler))
+	mux.HandleFunc("GET /api/library", models.Authenticate(LibraryHandler))
+	mux.HandleFunc("POST /api/library/books", models.Authenticate(LibraryBookHandler))
+	mux.HandleFunc("PUT /api/library/books/{id}", models.Authenticate(LibraryBookHandler))
+	mux.HandleFunc("DELETE /api/library/books/{id}", models.Authenticate(LibraryBookHandler))
+	mux.HandleFunc("POST /api/library/groups/{kind}", models.Authenticate(LibraryGroupHandler))
+	mux.HandleFunc("PUT /api/library/groups/{kind}/{id}", models.Authenticate(LibraryGroupHandler))
+	mux.HandleFunc("DELETE /api/library/groups/{kind}/{id}", models.Authenticate(LibraryGroupHandler))
+	mux.HandleFunc("POST /api/library/images", models.Authenticate(LibraryImageHandler))
+	mux.HandleFunc("GET /api/library/images/{id}", models.Authenticate(LibraryImageHandler))
+	mux.HandleFunc("POST /api/library/ai/{action}", models.Authenticate(LibraryAIHandler))
 
 	mux.HandleFunc(constants.ROUTE_GET_AUTH_SAMPLE, models.Authenticate(SampleAuth))
 	mux.HandleFunc(constants.ROUTE_GET_PUBLIC_SAMPLE, SamplePub)
