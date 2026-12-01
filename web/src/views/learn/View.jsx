@@ -1963,7 +1963,7 @@ export const LearnView = () => {
           if (event.shiftKey && event.key.startsWith("Arrow")) handleTextSelection(event);
         }}
         onClick={handleContentClick}
-        className='min-w-0 flex-1 h-[calc(100vh-72px)] overflow-auto px-4 py-6 lg:px-8 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden'
+        className='min-w-0 flex-1 h-[calc(100vh-120px)] overflow-auto px-4 py-6 lg:px-8 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden'
       >
         <div className='mx-auto w-full max-w-[1200px]'>
         <div className='relative mb-6'>
@@ -2165,7 +2165,7 @@ export const LearnView = () => {
       )}
 
       <div
-        className={`${state.isLearnMenuOpen ? "fixed inset-0 z-50 flex flex-col p-4" : "hidden"} overflow-hidden bg-dr-surface md:sticky md:top-0 md:z-auto md:flex md:h-[calc(100vh-72px)] md:shrink-0 md:self-start md:border-l md:border-dr-border ${isChaptersOpen ? "md:w-[min(30%,400px)] md:p-3" : "md:w-14 md:p-[3px]"}`}
+        className={`${state.isLearnMenuOpen ? "fixed inset-0 z-50 flex flex-col p-4" : "hidden"} overflow-hidden bg-dr-surface md:sticky md:top-0 md:z-auto md:flex md:h-[calc(100vh-120px)] md:shrink-0 md:self-start md:border-l md:border-dr-border ${isChaptersOpen ? "md:w-[min(30%,400px)] md:p-3" : "md:w-14 md:p-[3px]"}`}
       >
         {state.isLearnMenuOpen && (
           <div className='mb-4 flex shrink-0 items-center justify-between md:hidden'>
