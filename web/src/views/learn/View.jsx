@@ -121,7 +121,7 @@ const ReadingHeading = memo(function ReadingHeading({ title }) {
   return <h4 data-reading-heading className='mb-2 text-xl font-bold text-blue-500/80'>{title}</h4>;
 });
 
-const CourseNavigation = ({ chapters, readChapters, onChapterClick, actions, isOpen, onToggle, virtual = false, assets }) => {
+const CourseNavigation = ({ chapters, readChapters, onChapterClick, actions, isOpen, onToggle, virtual = false, assets, completion, onCompletionChange }) => {
   const [activeTab, setActiveTab] = useState("chapters");
 
   return (
@@ -156,6 +156,7 @@ const CourseNavigation = ({ chapters, readChapters, onChapterClick, actions, isO
           </button>
         ))}
       </div>
+      {completion && <CompletionButton kind={virtual ? "virtual" : "course"} id={completion} byTitle action visible={activeTab === "actions"} showLabel={isOpen} onStatusChange={onCompletionChange} />}
       {activeTab === "chapters" ? (
         <ul className='flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden'>
           {chapters.map((chapter, index) => {
@@ -178,7 +179,7 @@ const CourseNavigation = ({ chapters, readChapters, onChapterClick, actions, isO
             );
           })}
         </ul>
-      ) : activeTab === "assets" ? assets : (
+      ) : activeTab === "assets" ? <div hidden={!isOpen} className='min-h-0 flex-1 overflow-y-auto'>{assets}</div> : (
         <div className='flex flex-col gap-2'>
           {actions.map((action) => (
             <button
@@ -264,6 +265,7 @@ export const LearnView = () => {
   const readingRef = useRef(null);
   const checkpointRequest = useRef(null);
   const [showCompletionConfetti, setShowCompletionConfetti] = useState(false);
+  const [assetCompleted, setAssetCompleted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [lessonError, setLessonError] = useState("");
   // titles of chapters whose images are currently being generated
@@ -318,6 +320,7 @@ export const LearnView = () => {
 
   useEffect(() => {
     setShowCompletionConfetti(false);
+    setAssetCompleted(false);
   }, [routeTopic, token]);
 
   useEffect(() => {
@@ -1172,17 +1175,17 @@ export const LearnView = () => {
     : 0;
 
   useEffect(() => {
-    if (!setReadingProgress || isShared || loading || (!isVirtual && chapters.length === 0)) return;
-    const description = isVirtual
+    if (!setReadingProgress || isShared || loading || (!assetCompleted && !isVirtual && chapters.length === 0)) return;
+    const description = assetCompleted ? "Marked as read (100%)" : isVirtual
       ? checkpoint && !currentCheckpoint
         ? "This document changed. Select a word to set a new checkpoint."
         : currentCheckpoint
           ? `Reading checkpoint: ${checkpointPercent}%`
           : "Select a word in the document to set a reading checkpoint."
       : `${visibleReadCount} of ${chapters.length} chapters read (${progress}%)`;
-    setReadingProgress({ pathname, value: isVirtual ? checkpointPercent : progress, label: isVirtual ? "Virtual reading progress" : "Reading progress", description });
+    setReadingProgress({ pathname, value: assetCompleted ? 100 : isVirtual ? checkpointPercent : progress, label: isVirtual ? "Virtual reading progress" : "Reading progress", description });
     return () => setReadingProgress(null);
-  }, [setReadingProgress, isShared, loading, isVirtual, chapters.length, checkpoint, currentCheckpoint, checkpointPercent, visibleReadCount, progress, pathname]);
+  }, [setReadingProgress, isShared, loading, isVirtual, assetCompleted, chapters.length, checkpoint, currentCheckpoint, checkpointPercent, visibleReadCount, progress, pathname]);
 
   if (loading) {
     return (
@@ -1963,10 +1966,6 @@ export const LearnView = () => {
         className='min-w-0 flex-1 h-[calc(100vh-72px)] overflow-auto px-4 py-6 lg:px-8 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden'
       >
         <div className='mx-auto w-full max-w-[1200px]'>
-        <div className='mb-3 flex items-center justify-end gap-2'>
-          <CompletionButton kind={isVirtual ? "virtual" : "course"} id={routeTopic} byTitle />
-          {role === "owner" && <button type='button' onClick={shareCourse} aria-label='Share lesson' title='Copy the public share link' className='flex h-10 w-10 items-center justify-center rounded-xl border border-dr-border bg-dr-surface text-dr-text hover:bg-dr-surface-light'><ion-icon name={shareToken ? "link-outline" : "share-social-outline"} /></button>}
-        </div>
         <div className='relative mb-6'>
           {coverImagePath ? (
             <Thumbnail
@@ -2192,6 +2191,8 @@ export const LearnView = () => {
           onChapterClick={scrollToChapter}
           isOpen={isChaptersOpen}
           onToggle={() => setIsChaptersOpen((open) => !open)}
+          completion={routeTopic}
+          onCompletionChange={setAssetCompleted}
           assets={<LessonAssets topic={topic} canManage={role === "owner"} />}
           actions={[
             { label: "Download PDF", icon: "download-outline", onClick: downloadPDF },

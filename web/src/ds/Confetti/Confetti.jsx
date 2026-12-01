@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 
 export const Confetti = () => {
   const containerRef = useRef(null);
@@ -464,11 +465,12 @@ export const Confetti = () => {
 
   useEffect(createConfetti, []);
 
-  return (
+  return createPortal(
     <div
       ref={containerRef}
       aria-hidden='true'
       className='pointer-events-none fixed inset-0 z-50 h-screen w-screen'
-    ></div>
+    ></div>,
+    document.body,
   );
 };

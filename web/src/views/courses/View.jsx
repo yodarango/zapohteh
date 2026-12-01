@@ -54,9 +54,9 @@ const languageFlag = (language) => {
   return LANGUAGE_FLAGS[language.toLowerCase()] || "🏳️";
 };
 
-const ReadingProgress = ({ course }) => {
+const ReadingProgress = ({ course, completed }) => {
   const virtual = isVirtualSource(course.source);
-  const percent = virtual ? (course.checkpointPercent ?? 0) : course.totalChapters > 0
+  const percent = completed ? 100 : virtual ? (course.checkpointPercent ?? 0) : course.totalChapters > 0
     ? Math.round(course.readChapters * 100 / course.totalChapters)
     : 0;
 
@@ -80,9 +80,11 @@ const ReadingProgress = ({ course }) => {
  * own shared courses carry a small people marker.
  * *************************************************************************************************
  */
-const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarration }) => (
+const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarration }) => {
+  const [completed, setCompleted] = useState(course.isRead ?? false);
+  return (
   <div className='group relative flex flex-col gap-3 rounded-2xl border border-dr-border bg-dr-surface p-4 transition-colors hover:border-dr-accent'>
-    <CompletionButton kind={isVirtualSource(course.source) ? "virtual" : "course"} id={course.databaseId || course.id} byTitle={!course.databaseId} className='absolute right-6 top-6 z-10' />
+    <CompletionButton kind={isVirtualSource(course.source) ? "virtual" : "course"} id={course.databaseId || course.id} byTitle={!course.databaseId} onStatusChange={setCompleted} className='absolute right-6 top-6 z-10' />
     <Link
       to={lessonPath(course.id, course.source)}
       className='flex flex-col gap-3'
@@ -149,7 +151,7 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarr
         )}
       </div>
 
-      <ReadingProgress course={course} />
+      <ReadingProgress course={course} completed={completed} />
 
       {course.subjects && course.subjects.length > 0 ? (
         <div className='mt-2 flex flex-wrap items-center gap-1.5'>
@@ -222,7 +224,8 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarr
       </Button>
     )}
   </div>
-);
+  );
+};
 
 /* *************************************************************************************************
  * Lists every researched topic stored in the backend data directory as a grid of course cards,

@@ -35,7 +35,7 @@ export function StarRating({ value = null, onChange, readOnly = false, disabled 
         const next = { ArrowRight: current + 0.1, ArrowUp: current + 0.1, ArrowLeft: current - 0.1, ArrowDown: current - 0.1, Home: 1, End: 5 }[event.key];
         if (next !== undefined) { event.preventDefault(); change(next); }
       } : undefined}
-      className={`inline-flex shrink-0 items-center justify-center rounded-md text-2xl leading-none outline-none focus-visible:ring-2 focus-visible:ring-dr-accent ${editable ? "h-12 w-[180px] touch-none" : ""} ${editable && !disabled ? "cursor-pointer" : ""} ${disabled ? "opacity-50" : ""}`}>
+      className={`inline-flex shrink-0 items-center justify-center rounded-md text-2xl leading-none outline-none ${editable ? "h-12 w-[180px] touch-none" : ""} ${editable && !disabled ? "cursor-pointer" : ""} ${disabled ? "opacity-50" : ""}`}>
       {[0, 1, 2, 3, 4].map((index) => {
         const filled = Math.round(Math.max(0, Math.min(1, displayed - index)) * 100);
         return <span key={index} aria-hidden='true' className='relative block h-6 w-6'>
