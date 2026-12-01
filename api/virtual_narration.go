@@ -186,7 +186,7 @@ func VirtualNarrationHandler(w http.ResponseWriter, r *http.Request) {
 	var progress int
 	var remaining sql.NullInt64
 	settings := narrationSettings{Voice: "echo"}
-	err = conn.QueryRow(`SELECT id, status, phase, progress, remaining_seconds, error, voice, language, sanitize FROM virtual_narrations WHERE course_id = ? ORDER BY rowid DESC LIMIT 1`, courseID).
+	err = conn.QueryRow(`SELECT id, status, phase, progress, remaining_seconds, error, voice, language, sanitize FROM virtual_narrations WHERE course_id = ? ORDER BY (status = 'running') DESC, created_at DESC, id DESC LIMIT 1`, courseID).
 		Scan(&id, &status, &phase, &progress, &remaining, &message, &settings.Voice, &settings.Language, &settings.Sanitize)
 	if err != nil && err != sql.ErrNoRows {
 		sendJobResponse(w, 500, nil, "Could not check narration status")
@@ -359,7 +359,7 @@ func runVirtualNarration(id string) error {
 		if job.Phase == "concatenating" {
 			progress = 95
 		}
-		if _, err := conn.Exec(`UPDATE virtual_narrations SET phase = ?, progress = MAX(progress, ?), remaining_seconds = ? WHERE id = ?`, job.Phase, progress, job.RemainingSeconds, id); err != nil {
+		if _, err := conn.Exec(`UPDATE virtual_narrations SET phase = ?, progress = GREATEST(progress, ?), remaining_seconds = ? WHERE id = ?`, job.Phase, progress, job.RemainingSeconds, id); err != nil {
 			return err
 		}
 		time.Sleep(time.Second)

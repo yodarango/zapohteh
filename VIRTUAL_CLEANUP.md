@@ -22,8 +22,9 @@ Tangereen environment:
 - `ZAPOHTEH_BASE_URL`: must match Zapohteh's `BASE_URL`. Callback destinations are allowlisted to this exact origin/path.
 - `API_REQUESTS_DIR`: existing persistent request directory; cleanup queue files live in its `cleanup-jobs` subdirectory.
 
-The new SQLite migration runs through the existing migration mechanism on server startup.
-Both apps must run the updated code for cleanup to work. No deployment is performed by these changes.
+The app uses MySQL migrations; run `go run ./cmd/migrate` before starting an updated
+backend when migrations are pending. Both apps must run the updated code for cleanup
+to work. No deployment is performed by these changes.
 
 ## Protocol and behavior
 

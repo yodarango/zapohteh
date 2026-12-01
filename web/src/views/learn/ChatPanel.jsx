@@ -33,7 +33,7 @@ export const ChatPanel = ({ topic, chapters }) => {
         if (!cancelled && result.data && Array.isArray(result.data)) {
           setMessages(result.data);
         }
-      } catch (err) {
+      } catch {
         // silently fail on load; the chat is optional
       }
     })();
@@ -67,10 +67,10 @@ export const ChatPanel = ({ topic, chapters }) => {
         }),
       });
       const result = await res.json();
-      if (result.error || !result.success) {
+      if (result.errors || result.error || !result.success) {
         showToast({
           type: "danger",
-          message: String(result.error || "AI request failed"),
+          message: String(result.errors || result.error || "AI request failed"),
         });
         return;
       }

@@ -2,11 +2,18 @@ package models
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
 	"zapohteh/internal/lib"
 )
+
+// GPT-5 has a 400,000-token context window and supports up to 128,000 output
+// tokens. Reserve that full output allowance regardless of the configured model.
+const chapterChatInputBudget = 400000 - 128000
+const chapterChatMessagesPerRole = 5
+const chapterChatTokenOverhead = 1024
 
 // ChatMessage represents a single message in a lesson chat thread.
 type ChatMessage struct {
@@ -25,10 +32,15 @@ func (c *ChatMessage) Create() error {
 		INSERT INTO chat_messages (user_id, course_id, chapter, role, content)
 		VALUES (?, ?, ?, ?, ?)
 	`
-	_, err := ModelsRepo.DB.Conn.Exec(query, c.UserID, c.CourseID, c.Chapter, c.Role, c.Content)
+	result, err := ModelsRepo.DB.Conn.Exec(query, c.UserID, c.CourseID, c.Chapter, c.Role, c.Content)
 	if err != nil {
 		return fmt.Errorf("could not save chat message: %w", err)
 	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("could not identify saved chat message: %w", err)
+	}
+	c.ID = int(id)
 	return nil
 }
 
@@ -63,16 +75,17 @@ func GetChatMessagesByCourse(userId uint, courseTitle string) ([]ChatMessage, er
 	return messages, nil
 }
 
-// GetChatMessagesByChapter returns the most recent messages for a specific chapter.
-func GetChatMessagesByChapter(userId uint, courseId int, chapter, role string, limit int) ([]ChatMessage, error) {
+// GetChatMessagesByChapter returns previous messages for a specific chapter and
+// role, excluding this request and later concurrent requests by message ID.
+func GetChatMessagesByChapter(userId uint, courseId int, chapter, role string, limit, beforeID int) ([]ChatMessage, error) {
 	query := `
 		SELECT id, user_id, course_id, chapter, role, content, created_at
 		FROM chat_messages
-		WHERE user_id = ? AND course_id = ? AND chapter = ? AND role = ?
-		ORDER BY created_at DESC
+		WHERE user_id = ? AND course_id = ? AND chapter = ? AND role = ? AND id < ?
+		ORDER BY id DESC
 		LIMIT ?
 	`
-	rows, err := ModelsRepo.DB.Conn.Query(query, userId, courseId, chapter, role, limit)
+	rows, err := ModelsRepo.DB.Conn.Query(query, userId, courseId, chapter, role, beforeID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("could not load chapter chat messages: %w", err)
 	}
@@ -90,7 +103,7 @@ func GetChatMessagesByChapter(userId uint, courseId int, chapter, role string, l
 	for i, j := 0, len(messages)-1; i < j; i, j = i+1, j-1 {
 		messages[i], messages[j] = messages[j], messages[i]
 	}
-	return messages, nil
+	return messages, rows.Err()
 }
 
 // IsFirstChapterQuestion checks whether the user has already asked about this chapter.
@@ -169,7 +182,7 @@ func buildChapterChatSystemPrompt(title, chapter, chapterBody, recentConversatio
 // buildChatPrompt creates the system prompt and user prompt for the AI tutor. The
 // lesson content is read from the owner's folder while the conversation history is
 // scoped to the asking user, since each participant keeps their own chat thread.
-func buildChatPrompt(ownerId, userId uint, courseId int, courseTitle, chapter, question string) (string, string) {
+func buildChatPrompt(ownerId, userId uint, courseId, beforeID int, courseTitle, chapter, question string, counter *lib.OpenAIService) (string, string, error) {
 	content := readCourseContent(ownerId, courseTitle)
 	title, chapterMap := parseCourseContent(content)
 
@@ -179,26 +192,18 @@ func buildChatPrompt(ownerId, userId uint, courseId int, courseTitle, chapter, q
 			chapterBody = ""
 		}
 
-		first, err := IsFirstChapterQuestion(userId, courseId, chapter)
+		users, err := GetChatMessagesByChapter(userId, courseId, chapter, "user", chapterChatMessagesPerRole, beforeID)
 		if err != nil {
-			first = true
+			return "", "", err
 		}
-
-		var thread strings.Builder
-		if !first {
-			users, _ := GetChatMessagesByChapter(userId, courseId, chapter, "user", 3)
-			assistants, _ := GetChatMessagesByChapter(userId, courseId, chapter, "assistant", 3)
-
-			for _, m := range users {
-				fmt.Fprintf(&thread, "User: %s\n", m.Content)
-			}
-			for _, m := range assistants {
-				fmt.Fprintf(&thread, "AI: %s\n", m.Content)
-			}
+		assistants, err := GetChatMessagesByChapter(userId, courseId, chapter, "assistant", chapterChatMessagesPerRole, beforeID)
+		if err != nil {
+			return "", "", err
 		}
-
-		system := buildChapterChatSystemPrompt(title, chapter, chapterBody, thread.String(), first)
-		return system, question
+		messages := append(users, assistants...)
+		sort.Slice(messages, func(i, j int) bool { return messages[i].ID < messages[j].ID })
+		system, err := fitChapterChatPrompt(title, chapter, chapterBody, question, messages, counter)
+		return system, question, err
 	}
 
 	chapterTitles := make([]string, 0, len(chapterMap))
@@ -209,7 +214,42 @@ func buildChatPrompt(ownerId, userId uint, courseId int, courseTitle, chapter, q
 		"You are a helpful tutor for the lesson \"%s\". The lesson covers these chapters: %s. The user's original lesson query was: %s. Answer general questions about the lesson.",
 		title, strings.Join(chapterTitles, ", "), title,
 	)
-	return system, question
+	return system, question, nil
+}
+
+// fitChapterChatPrompt drops complete messages from oldest to newest. For small
+// inputs, UTF-8 byte length plus a framing allowance is a conservative bound;
+// larger inputs use the provider's GPT-5 token counter. If counting is unavailable,
+// the same conservative byte bound avoids sending an oversized baseline request.
+func fitChapterChatPrompt(title, chapter, chapterBody, question string, messages []ChatMessage, counter *lib.OpenAIService) (string, error) {
+	for {
+		var thread strings.Builder
+		for _, m := range messages {
+			role := "User"
+			if m.Role == "assistant" {
+				role = "AI"
+			}
+			fmt.Fprintf(&thread, "%s: %s\n", role, m.Content)
+		}
+		system := buildChapterChatSystemPrompt(title, chapter, chapterBody, thread.String(), len(messages) == 0)
+		upperBound := len(system) + len(question) + chapterChatTokenOverhead
+		if upperBound <= chapterChatInputBudget {
+			return system, nil
+		}
+		if counter != nil {
+			count, err := counter.CountInputTokens("gpt-5", system, question)
+			if err == nil && count <= chapterChatInputBudget {
+				return system, nil
+			}
+			if err != nil {
+				counter = nil
+			}
+		}
+		if len(messages) == 0 {
+			return "", fmt.Errorf("the question and chapter context exceed the GPT-5 input budget; shorten your question")
+		}
+		messages = messages[1:]
+	}
 }
 
 // AskChat saves the user's question, queries the AI, and returns the assistant's
@@ -232,9 +272,13 @@ func AskChat(userId uint, courseTitle, chapter, question string) (*ChatMessage, 
 		return nil, err
 	}
 
-	systemPrompt, userPrompt := buildChatPrompt(ownerId, userId, courseId, courseTitle, chapter, question)
+	service := lib.NewOpenAIService()
+	systemPrompt, userPrompt, err := buildChatPrompt(ownerId, userId, courseId, userMsg.ID, courseTitle, chapter, question, service)
+	if err != nil {
+		return nil, err
+	}
 
-	answer, err := lib.NewOpenAIService().Ask(systemPrompt, userPrompt)
+	answer, err := service.Ask(systemPrompt, userPrompt)
 	if err != nil {
 		return nil, fmt.Errorf("AI request failed: %w", err)
 	}

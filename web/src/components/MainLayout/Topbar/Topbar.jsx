@@ -16,8 +16,6 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) =>
   const { openLearnMenu, unreadNotifications } = useAppContext();
   const containerRef = useRef(null);
   const timeoutRef = useRef(null);
-  const requestRef = useRef(null);
-  const pendingSubmitRef = useRef(null);
   const isLearnRoute = location.pathname.startsWith(ROUTE_LEARN);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
@@ -25,8 +23,6 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) =>
   const [searching, setSearching] = useState(false);
 
   useEffect(() => {
-    requestRef.current?.abort();
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
     if (!query.trim()) {
       setResults([]);
       setShowResults(false);
@@ -34,18 +30,15 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) =>
       return;
     }
 
-    const controller = new AbortController();
-    requestRef.current = controller;
-    setResults([]);
     setSearching(true);
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
     timeoutRef.current = setTimeout(async () => {
       try {
         const res = await fetch(
           `${API_GET_COURSES}?search=${encodeURIComponent(query.trim())}`,
-          { headers: authHeaders(), signal: controller.signal },
+          { headers: authHeaders() },
         );
         const json = await res.json();
-        if (controller.signal.aborted) return;
         if (json.success && Array.isArray(json.data)) {
           setResults(json.data.slice(0, 6));
         } else {
@@ -53,15 +46,14 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) =>
         }
         setShowResults(true);
       } catch {
-        if (controller.signal.aborted) return;
         setResults([]);
         setShowResults(true);
       } finally {
-        if (!controller.signal.aborted) setSearching(false);
+        setSearching(false);
       }
     }, 300);
 
-    return () => { clearTimeout(timeoutRef.current); controller.abort(); };
+    return () => clearTimeout(timeoutRef.current);
   }, [query]);
 
   useEffect(() => {
@@ -74,49 +66,11 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) =>
     return () => document.removeEventListener("mousedown", handleClick);
   }, []);
 
-  useEffect(() => () => {
-    clearTimeout(timeoutRef.current);
-    requestRef.current?.abort();
-  }, []);
-
   const handleSelect = (course) => {
-    clearTimeout(timeoutRef.current);
-    requestRef.current?.abort();
     setQuery("");
     setResults([]);
     setShowResults(false);
-    setSearching(false);
     navigate(lessonPath(course.id, course.source));
-  };
-
-  const handleSearchSubmit = async (event) => {
-    event.preventDefault();
-    const search = query.trim();
-    if (!search) return;
-    if (pendingSubmitRef.current && !pendingSubmitRef.current.signal.aborted) return;
-    if (!searching && results.length) {
-      handleSelect(results[0]);
-      return;
-    }
-    clearTimeout(timeoutRef.current);
-    requestRef.current?.abort();
-    const controller = new AbortController();
-    requestRef.current = controller;
-    pendingSubmitRef.current = controller;
-    setSearching(true);
-    try {
-      const res = await fetch(`${API_GET_COURSES}?search=${encodeURIComponent(search)}`, { headers: authHeaders(), signal: controller.signal });
-      const json = await res.json();
-      if (controller.signal.aborted) return;
-      const matches = json.success && Array.isArray(json.data) ? json.data.slice(0, 6) : [];
-      if (matches.length) handleSelect(matches[0]);
-      else { setResults([]); setShowResults(true); }
-    } catch {
-      if (!controller.signal.aborted) { setResults([]); setShowResults(true); }
-    } finally {
-      if (pendingSubmitRef.current === controller) pendingSubmitRef.current = null;
-      if (!controller.signal.aborted) setSearching(false);
-    }
   };
 
   return (
@@ -147,7 +101,7 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) =>
 
       {/* Desktop search + notifications */}
       <div className='hidden items-center gap-4 lg:flex'>
-        <form ref={containerRef} onSubmit={handleSearchSubmit} className='relative w-full max-w-xs'>
+        <div ref={containerRef} className='relative w-full max-w-xs'>
           <ion-icon
             name='search-outline'
             className='pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-dr-text-muted'
@@ -156,14 +110,7 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) =>
             type='search'
             placeholder='Search Courses and Virtuals'
             value={query}
-            onChange={(e) => {
-              requestRef.current?.abort();
-              clearTimeout(timeoutRef.current);
-              setResults([]);
-              setShowResults(false);
-              setSearching(Boolean(e.target.value.trim()));
-              setQuery(e.target.value);
-            }}
+            onChange={(e) => setQuery(e.target.value)}
             className='w-full rounded-xl border border-dr-border bg-dr-surface-light py-2 pl-9 pr-3 text-sm text-dr-text outline-none transition-colors placeholder:text-dr-text-muted focus:border-dr-accent'
           />
           {showResults && (
@@ -192,7 +139,7 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) =>
               )}
             </div>
           )}
-        </form>
+        </div>
       </div>
 
       <div className='flex items-center gap-3'>

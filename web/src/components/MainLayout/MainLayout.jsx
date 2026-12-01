@@ -3,8 +3,6 @@ import { Outlet, useLocation, useMatch } from "react-router-dom";
 import { ROUTE_LEARN, ROUTE_VIRTUAL_READER } from "@constants";
 import { Sidebar } from "./Sidebar/Sidebar";
 import { Topbar } from "./Topbar/Topbar";
-import { LessonTabs } from "./LessonTabs";
-import { useAppContext } from "@views/context/appContextProvider";
 
 const MIN_SIDEBAR_WIDTH = 280;
 const MAX_SIDEBAR_WIDTH = 600;
@@ -71,7 +69,6 @@ export const MainLayout = () => {
   const [desktopNavWidth, setDesktopNavWidth] = useState(MIN_SIDEBAR_WIDTH);
   const [mobileNavWidth, setMobileNavWidth] = useState(MIN_SIDEBAR_WIDTH);
   const [readingProgress, setReadingProgress] = useState(null);
-  const { state } = useAppContext();
   const { pathname } = useLocation();
   const studyMatch = useMatch(`${ROUTE_LEARN}/:topic`);
   const virtualMatch = useMatch(`${ROUTE_VIRTUAL_READER}/:topic`);
@@ -148,7 +145,6 @@ export const MainLayout = () => {
               isMenuOpen={mobileMenuOpen}
               readingProgress={isStudyPage && readingProgress?.pathname === pathname ? readingProgress : null}
             />
-            <LessonTabs key={state.user.id} userId={state.user.id} pathname={pathname} topic={isStudyPage ? (virtualMatch || studyMatch)?.params.topic : null} />
           </div>
           <main className={isStudyPage ? 'w-full min-w-0 flex-1' : 'mx-auto w-full max-w-[100rem] min-w-0 flex-1 px-4 py-6 lg:px-8'}>
             <Outlet context={{ setReadingProgress }} />

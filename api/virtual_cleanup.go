@@ -54,7 +54,7 @@ func VirtualCleanupHandler(w http.ResponseWriter, r *http.Request) {
 	var progress int
 	var phase string
 	var remaining sql.NullInt64
-	err = conn.QueryRow(`SELECT id, status, error, progress, phase, remaining_seconds FROM virtual_cleanups WHERE course_id = ? ORDER BY rowid DESC LIMIT 1`, courseID).Scan(&id, &status, &message, &progress, &phase, &remaining)
+	err = conn.QueryRow(`SELECT id, status, error, progress, phase, remaining_seconds FROM virtual_cleanups WHERE course_id = ? ORDER BY (status = 'running') DESC, created_at DESC, id DESC LIMIT 1`, courseID).Scan(&id, &status, &message, &progress, &phase, &remaining)
 	if err != nil && err != sql.ErrNoRows {
 		sendJobResponse(w, 500, nil, "Could not check cleanup status")
 		return
@@ -191,7 +191,7 @@ func VirtualCleanupCallback(w http.ResponseWriter, r *http.Request) {
 		if p.CompletedChunks == p.TotalChunks {
 			progress, phase = 95, "finalizing"
 		}
-		if _, err := conn.Exec(`UPDATE virtual_cleanups SET progress = MAX(progress, ?), phase = ?, remaining_seconds = ? WHERE id = ? AND status = 'running'`, progress, phase, p.RemainingSeconds, input.JobID); err != nil {
+		if _, err := conn.Exec(`UPDATE virtual_cleanups SET phase = CASE WHEN progress > ? THEN phase ELSE ? END, remaining_seconds = CASE WHEN progress > ? THEN remaining_seconds ELSE ? END, progress = GREATEST(progress, ?) WHERE id = ? AND status = 'running'`, progress, phase, progress, p.RemainingSeconds, progress, input.JobID); err != nil {
 			sendJobResponse(w, 500, nil, "Could not save cleanup progress")
 			return
 		}

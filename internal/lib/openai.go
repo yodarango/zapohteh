@@ -111,6 +111,45 @@ func (s *OpenAIService) Ask(systemPrompt, userPrompt string) (string, error) {
 	return s.ask(s.Model, systemPrompt, userPrompt, false)
 }
 
+// CountInputTokens counts the same instructions and user input as Ask, using the
+// requested baseline model without changing the model used for generation.
+func (s *OpenAIService) CountInputTokens(model, systemPrompt, userPrompt string) (int, error) {
+	if s.APIKey == "" {
+		return 0, fmt.Errorf("OpenAI API key is not configured")
+	}
+	payload, err := json.Marshal(responseRequest{
+		Model:        model,
+		Input:        []responseInputMessage{{Role: "user", Content: userPrompt}},
+		Instructions: systemPrompt,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("could not prepare token count: %w", err)
+	}
+	endpoint := strings.TrimRight(getOpenAIResponsesURL(), "/") + "/input_tokens"
+	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return 0, fmt.Errorf("could not create token count request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+s.APIKey)
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("could not count input tokens: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("token count returned HTTP %d", resp.StatusCode)
+	}
+	var result struct {
+		InputTokens *int `json:"input_tokens"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result); err != nil || result.InputTokens == nil || *result.InputTokens < 0 {
+		return 0, fmt.Errorf("invalid token count response")
+	}
+	return *result.InputTokens, nil
+}
+
 /**************************************************************************************
 * AskWithWebSearch behaves like Ask but lets the model search the web before
 * answering. It uses the same model but adds the built-in web_search tool.

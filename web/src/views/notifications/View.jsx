@@ -43,6 +43,8 @@ export const NotificationsView = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const requestVersion = useRef(0);
+  const markReadOnOpen = useRef(null);
+  const markReadErrorReported = useRef(false);
 
   const load = useCallback(
     async (before = null, silent = false) => {
@@ -79,11 +81,37 @@ export const NotificationsView = () => {
 
   useEffect(() => {
     setSelected([]);
-    load();
+    let active = true;
+    if (!markReadOnOpen.current) {
+      markReadOnOpen.current = fetch(`${API_NOTIFICATIONS}/actions`, {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ action: "read_all" }),
+      }).then(async (response) => {
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+          throw new Error(result.errors || result.error || "Could not mark notifications as read");
+        }
+      });
+    }
+    const initialize = async () => {
+      try {
+        await markReadOnOpen.current;
+        if (active) await refreshNotifications();
+      } catch (err) {
+        if (active && !markReadErrorReported.current) {
+          markReadErrorReported.current = true;
+          showToast({ type: "danger", message: err.message || "Could not mark notifications as read" });
+        }
+      }
+      if (active) load();
+    };
+    void initialize();
     return () => {
+      active = false;
       requestVersion.current += 1;
     };
-  }, [load]);
+  }, [load, refreshNotifications, showToast]);
 
   useEffect(() => {
     const timer = setInterval(() => {
