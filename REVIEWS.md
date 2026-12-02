@@ -40,11 +40,11 @@ and display, exported from `@components/shared` and `@components`. Props:
 
 Five Ionicons stars each have a neutral base and a gold overlay clipped per star.
 For 2.5, overlays are 100%, 100%, 50%, 0%, 0%; for 3.7 they are 100%, 100%,
-100%, 70%, 0%. Clicking a position rounds to the nearest tenth. The numeric input
-has min=1, max=5, step=0.1; arrow keys on the star slider adjust by a tenth and
-Home/End select 1/5. Read-only mode omits editing controls.
+100%, 70%, 0%. Read-only mode omits editing controls. The inline stars open a
+rating modal with a custom 1–5 slider; pointer dragging and arrow keys adjust by
+a tenth, and Home/End select 1/5. The numeric rating beside the stars omits `/5`.
 
-`ContentRating.jsx` handles loading, Save/Clear, validation, errors, and persistence.
-Drafts update the star fill immediately; Save explicitly persists the rating.
+`ContentRating.jsx` handles loading, Clear, validation, errors, and persistence.
+Drafts update the star fill immediately and autosave after a short pause.
 It is used on book/course/virtual cards, book details, and authenticated lesson
 readers. Mounted views for the same API target synchronize on save.

@@ -16,6 +16,12 @@ Zapohteh environment:
   Defaults to `.virtual-cleanup-backups` beside the content directory. Docker Compose
   maps `/app/cleanup-backups` to `HOST_CLEANUP_BACKUP_PATH` (default `./.virtual-cleanup-backups`).
 
+Docker Compose passes `BASE_URL`, `TANJREEN_API_KEY`, and `TANJREEN_API_URL` from
+the VPS environment or the Compose project's `.env` into the app container. After
+changing these values or the Compose configuration, recreate the app container with
+`docker compose up -d --no-deps --force-recreate zapohteh_app` from the app directory.
+Restarting the existing container alone does not apply changed Compose environment values.
+
 Tangereen environment:
 
 - `API_KEY`: its existing programmatic API key.

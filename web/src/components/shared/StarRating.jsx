@@ -44,6 +44,6 @@ export function StarRating({ value = null, onChange, readOnly = false, disabled 
         </span>;
       })}
     </div>
-    <span className='text-xs tabular-nums text-dr-text-muted'>{value == null ? "Not rated" : `${displayed.toFixed(1)}/5`}</span>
+    <span className='text-xs tabular-nums text-dr-text-muted'>{value == null ? "Not rated" : displayed.toFixed(1)}</span>
   </div>;
 }

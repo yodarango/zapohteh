@@ -19,6 +19,7 @@ services:
       - ATTACHMENT_DIR=/app/sandbox
       - JOB_UPLOAD_DIR=/app/job-uploads
       - VIRTUAL_CLEANUP_BACKUP_DIR=/app/cleanup-backups
+      - BASE_URL=${BASE_URL:-}
       - TANJREEN_API_KEY=${TANJREEN_API_KEY:-}
       - TANJREEN_API_URL=${TANJREEN_API_URL:-https://tanjreen.shrood.app}
     depends_on:
