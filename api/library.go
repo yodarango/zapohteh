@@ -25,18 +25,19 @@ import (
 )
 
 type libraryBook struct {
-	ID              int64   `json:"id"`
-	Title           string  `json:"title"`
-	Author          string  `json:"author"`
-	Description     string  `json:"description"`
-	ISBN            string  `json:"isbn"`
-	PublicationDate string  `json:"publicationDate"`
-	Location        string  `json:"location"`
-	CoverImageID    string  `json:"coverImageId"`
-	OriginalImageID string  `json:"originalImageId"`
-	CoverKind       string  `json:"coverKind"`
-	CategoryIDs     []int64 `json:"categoryIds"`
-	ListIDs         []int64 `json:"listIds"`
+	ID              int64              `json:"id"`
+	Title           string             `json:"title"`
+	Author          string             `json:"author"`
+	Description     string             `json:"description"`
+	ISBN            string             `json:"isbn"`
+	PublicationDate string             `json:"publicationDate"`
+	Location        string             `json:"location"`
+	CoverImageID    string             `json:"coverImageId"`
+	OriginalImageID string             `json:"originalImageId"`
+	CoverKind       string             `json:"coverKind"`
+	CategoryIDs     []int64            `json:"categoryIds"`
+	ListIDs         []int64            `json:"listIds"`
+	Chapters        *[]lib.BookChapter `json:"chapters"`
 }
 
 type libraryGroup struct {
@@ -57,7 +58,7 @@ func libraryUser(r *http.Request) uint {
 }
 
 func libraryJSON(w http.ResponseWriter, r *http.Request, target any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
+	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
@@ -75,16 +76,24 @@ func LibraryHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	user := libraryUser(r)
 	books := []libraryBook{}
-	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT b.id, b.title, b.author, b.description, b.isbn, b.publication_date, b.location, COALESCE(b.cover_image_id,''), COALESCE(b.original_image_id,''), COALESCE(i.kind,'') FROM books b LEFT JOIN library_images i ON i.id=b.cover_image_id AND i.user_id=b.user_id WHERE b.user_id=? ORDER BY b.created_at DESC, b.id DESC`, user)
+	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT b.id, b.title, b.author, b.description, b.isbn, b.publication_date, b.location, COALESCE(b.cover_image_id,''), COALESCE(b.original_image_id,''), COALESCE(i.kind,''), b.chapter_summaries FROM books b LEFT JOIN library_images i ON i.id=b.cover_image_id AND i.user_id=b.user_id WHERE b.user_id=? ORDER BY b.created_at DESC, b.id DESC`, user)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not load library")
 		return
 	}
 	for rows.Next() {
 		var book libraryBook
-		if err = rows.Scan(&book.ID, &book.Title, &book.Author, &book.Description, &book.ISBN, &book.PublicationDate, &book.Location, &book.CoverImageID, &book.OriginalImageID, &book.CoverKind); err != nil {
+		var chapters sql.NullString
+		if err = rows.Scan(&book.ID, &book.Title, &book.Author, &book.Description, &book.ISBN, &book.PublicationDate, &book.Location, &book.CoverImageID, &book.OriginalImageID, &book.CoverKind, &chapters); err != nil {
 			break
 		}
+		items := []lib.BookChapter{}
+		if chapters.Valid {
+			if err = json.Unmarshal([]byte(chapters.String), &items); err != nil {
+				break
+			}
+		}
+		book.Chapters = &items
 		book.CategoryIDs, book.ListIDs = []int64{}, []int64{}
 		books = append(books, book)
 	}
@@ -257,6 +266,20 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 			sendJobResponse(w, 400, nil, "Enter a valid ISBN-10 or ISBN-13, or leave it blank")
 			return
 		}
+		if book.Chapters != nil {
+			if len(*book.Chapters) > 200 {
+				sendJobResponse(w, 400, nil, "A book can have at most 200 chapter summaries")
+				return
+			}
+			for i := range *book.Chapters {
+				chapter := &(*book.Chapters)[i]
+				chapter.Title, chapter.Summary = strings.TrimSpace(chapter.Title), strings.TrimSpace(chapter.Summary)
+				if chapter.Title == "" || chapter.Summary == "" || utf8.RuneCountInString(chapter.Title) > 500 || utf8.RuneCountInString(chapter.Summary) > 2000 {
+					sendJobResponse(w, 400, nil, "Each chapter needs a title (up to 500 characters) and summary (up to 2000 characters)")
+					return
+				}
+			}
+		}
 	}
 	tx, err := libraryTransaction(r)
 	if err != nil {
@@ -293,6 +316,13 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		} else {
 			_, err = tx.ExecContext(r.Context(), `UPDATE books SET title=?,author=?,description=?,isbn=?,publication_date=?,location=?,cover_image_id=?,original_image_id=? WHERE id=? AND user_id=?`, append(args, id, user)...)
+		}
+		if err == nil && book.Chapters != nil {
+			var chapters []byte
+			chapters, err = json.Marshal(book.Chapters)
+			if err == nil {
+				_, err = tx.ExecContext(r.Context(), `UPDATE books SET chapter_summaries=? WHERE id=? AND user_id=?`, string(chapters), id, user)
+			}
 		}
 		if err == nil {
 			for _, kind := range []string{"subject", "list"} {
@@ -577,12 +607,30 @@ func LibraryAIHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	defer libraryAIRunning.Delete(user)
 	var input struct {
-		ImageID  string `json:"imageId"`
-		Title    string `json:"title"`
-		Author   string `json:"author"`
-		Artistic bool   `json:"artistic"`
+		ImageID         string `json:"imageId"`
+		Title           string `json:"title"`
+		Author          string `json:"author"`
+		Artistic        bool   `json:"artistic"`
+		ISBN            string `json:"isbn"`
+		PublicationDate string `json:"publicationDate"`
 	}
 	if !libraryJSON(w, r, &input) {
+		return
+	}
+	if r.PathValue("action") == "chapters" {
+		input.Title, input.Author = strings.TrimSpace(input.Title), strings.TrimSpace(input.Author)
+		input.ISBN = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(input.ISBN)))
+		input.PublicationDate = strings.TrimSpace(input.PublicationDate)
+		if input.Title == "" || input.Author == "" || utf8.RuneCountInString(input.Title) > 500 || utf8.RuneCountInString(input.Author) > 500 || !validLibraryISBN(input.ISBN) || !validLibraryDate(input.PublicationDate) {
+			sendJobResponse(w, 400, nil, "Enter a title and author and a valid ISBN and publication date before generating chapters")
+			return
+		}
+		result, err := lib.NewOpenAIService().SuggestBookChapters(r.Context(), input.Title, input.Author, input.ISBN, input.PublicationDate)
+		if err != nil {
+			sendJobResponse(w, 502, nil, err.Error())
+			return
+		}
+		sendJobResponse(w, 200, result, "")
 		return
 	}
 	var data []byte

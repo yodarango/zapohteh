@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ROUTE_CREATE } from "@constants";
+import { ROUTE_CREATE, bookPath } from "@constants";
 import { Button, Select } from "@ds";
-import { ContentRating, CompletionButton } from "@components/shared";
-import { BookForm } from "./BookForm";
+import { CompletionButton } from "@components/shared";
 import { GroupForm } from "./GroupForm";
 import { LibraryDialog, libraryControl } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
@@ -23,7 +22,6 @@ export function LibraryView() {
   const [sort, setSort] = useState("recent");
   const [tab, setTab] = useState("books");
   const [editor, setEditor] = useState(null);
-  const [detail, setDetail] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
@@ -116,10 +114,6 @@ export function LibraryView() {
   const askDelete = (kind, item) => {
     setDeleteError("");
     setDeleting({ kind, item });
-  };
-  const editBook = (book) => {
-    setDetail(null);
-    setEditor({ kind: "books", item: book });
   };
 
   return (
@@ -306,92 +300,38 @@ export function LibraryView() {
             <p className='text-xs text-dr-text-muted'>
               {filtered.length} {filtered.length === 1 ? "book" : "books"} shown
             </p>
-            <div className='grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-3'>
+            <div className='grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6'>
               {filtered.map((book) => (
-                <article
-                  key={book.id}
-                  className='relative flex flex-col overflow-hidden rounded-2xl border border-dr-border bg-dr-surface p-4'
-                >
-                  <CompletionButton
-                    kind='book'
-                    id={book.id}
-                    className='absolute right-6 top-6 z-10'
-                  />
-                  <button
-                    type='button'
-                    onClick={() => setDetail(book)}
-                    className='min-w-0 text-left'
-                  >
-                    <LibraryImage
-                      id={book.coverImageId}
-                      alt={`Cover of ${book.title}`}
-                      className='mb-4 h-60 w-full rounded-xl bg-dr-bg p-2'
+                <article key={book.id} className='min-w-0'>
+                  <div className='relative'>
+                    <Link
+                      to={bookPath(book)}
+                      aria-label={`View details for ${book.title} by ${book.author}`}
+                      className='block w-full rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-dr-accent focus-visible:ring-offset-2'
+                    >
+                      <LibraryImage
+                        id={book.coverImageId}
+                        alt={`Cover of ${book.title}`}
+                        className='aspect-[2/3] w-full rounded-lg bg-dr-surface shadow-md'
+                      />
+                    </Link>
+                    <CompletionButton
+                      kind='book'
+                      id={book.id}
+                      className='absolute right-2 top-2 z-10'
                     />
-                    <h2 className='break-words font-bold text-dr-text'>
+                  </div>
+                  <Link
+                    to={bookPath(book)}
+                    className='mt-2 block w-full min-w-0 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-dr-accent'
+                  >
+                    <h2 title={book.title} className='truncate font-semibold text-dr-text'>
                       {book.title}
                     </h2>
-                    <p className='mt-1 break-words text-sm text-dr-text-muted'>
+                    <p title={book.author} className='truncate text-sm text-dr-text-muted'>
                       {book.author}
                     </p>
-                  </button>
-                  <div className='mt-3'>
-                    <ContentRating
-                      contentType='book'
-                      contentId={book.id}
-                      label={`Your rating for ${book.title}`}
-                    />
-                  </div>
-                  {book.location && (
-                    <p className='mt-3 flex items-start gap-1.5 text-xs text-dr-text-muted'>
-                      <ion-icon
-                        name='location-outline'
-                        className='mt-0.5 shrink-0'
-                        aria-hidden='true'
-                      />
-                      {book.location}
-                    </p>
-                  )}
-                  <div className='mt-3 flex flex-wrap gap-1.5'>
-                    {book.categoryIds.map((id) => {
-                      const item = data.categories.find(
-                        (value) => value.id === id,
-                      );
-                      return (
-                        item && (
-                          <button
-                            key={id}
-                            type='button'
-                            title={categoryPath(item, data.categories)}
-                            onClick={() => setCategory(String(id))}
-                            className='flex items-center gap-1.5 rounded-full border border-dr-border px-2 py-1 text-xs'
-                          >
-                            <span
-                              className='h-2 w-2 rounded-full'
-                              style={{ backgroundColor: item.color }}
-                            />
-                            {item.name}
-                          </button>
-                        )
-                      );
-                    })}
-                  </div>
-                  <footer className='mt-auto flex justify-end gap-2 pt-4'>
-                    <button
-                      type='button'
-                      onClick={() => editBook(book)}
-                      className='rounded-lg px-3 py-1.5 text-sm text-dr-accent hover:bg-dr-accent-light'
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type='button'
-                      aria-label={`Delete ${book.title}`}
-                      onClick={() => askDelete("books", book)}
-                      className='rounded-lg p-2 text-dr-text-muted hover:text-dr-danger'
-                    >
-                      <ion-icon name='trash-outline' aria-hidden='true' />
-                    </button>
-                  </footer>
+                  </Link>
                 </article>
               ))}
             </div>
@@ -491,15 +431,6 @@ export function LibraryView() {
         </section>
       )}
 
-      {editor?.kind === "books" && (
-        <BookForm
-          book={editor.item}
-          categories={data.categories}
-          lists={data.lists}
-          onClose={() => setEditor(null)}
-          onSaved={saved}
-        />
-      )}
       {editor && editor.kind !== "books" && (
         <GroupForm
           kind={editor.kind}
@@ -509,112 +440,6 @@ export function LibraryView() {
           onClose={() => setEditor(null)}
           onSaved={saved}
         />
-      )}
-      {detail && (
-        <LibraryDialog title={detail.title} onClose={() => setDetail(null)}>
-          <div className='grid gap-6 sm:grid-cols-[12rem_1fr]'>
-            <div>
-              <LibraryImage
-                id={detail.coverImageId}
-                alt={`Cover of ${detail.title}`}
-                className='h-72 w-full rounded-xl bg-dr-bg'
-              />
-              {detail.coverKind && (
-                <p className='mt-2 text-xs text-dr-text-muted'>
-                  {detail.coverKind === "photo"
-                    ? "Uploaded photograph / thumbnail"
-                    : detail.coverKind === "artistic"
-                      ? "Original AI artwork, not an authentic historical cover"
-                      : "AI-reconstructed cover; may differ from original"}
-                </p>
-              )}
-              {detail.originalImageId &&
-                detail.originalImageId !== detail.coverImageId && (
-                  <div className='mt-4'>
-                    <p className='mb-2 text-xs font-semibold'>Original photo</p>
-                    <LibraryImage
-                      id={detail.originalImageId}
-                      className='h-40 w-full rounded-lg bg-dr-bg'
-                    />
-                  </div>
-                )}
-            </div>
-            <div className='min-w-0 space-y-4'>
-              <p className='text-lg font-semibold'>{detail.author}</p>
-              <p className='whitespace-pre-wrap break-words text-sm text-dr-text-muted'>
-                {detail.description || "No description."}
-              </p>
-              <dl className='space-y-2 text-sm'>
-                {[
-                  ["ISBN", detail.isbn || "Not recorded"],
-                  [
-                    "Publication date",
-                    detail.publicationDate || "Not recorded",
-                  ],
-                  ["Location", detail.location || "Not assigned"],
-                ].map(([label, value]) => (
-                  <div key={label}>
-                    <dt className='font-semibold'>{label}</dt>
-                    <dd className='break-words text-dr-text-muted'>{value}</dd>
-                  </div>
-                ))}
-              </dl>
-              <ContentRating
-                contentType='book'
-                contentId={detail.id}
-                label={`Your rating for ${detail.title}`}
-              />
-              <div>
-                <h3 className='text-sm font-semibold'>Subjects</h3>
-                {detail.categoryIds.map((id) => {
-                  const item = data.categories.find((value) => value.id === id);
-                  return (
-                    item && (
-                      <p
-                        key={id}
-                        className='mt-1 flex items-start gap-2 text-sm'
-                      >
-                        <span
-                          className='mt-1.5 h-2 w-2 shrink-0 rounded-full'
-                          style={{ backgroundColor: item.color }}
-                        />
-                        {categoryPath(item, data.categories)}
-                      </p>
-                    )
-                  );
-                })}
-                {!detail.categoryIds.length && (
-                  <p className='text-sm text-dr-text-muted'>None</p>
-                )}
-              </div>
-              <div>
-                <h3 className='text-sm font-semibold'>Lists</h3>
-                {detail.listIds.map((id) => {
-                  const item = data.lists.find((value) => value.id === id);
-                  return (
-                    item && (
-                      <p
-                        key={id}
-                        className='mt-1 flex items-center gap-2 text-sm'
-                      >
-                        <ion-icon name={item.icon} aria-hidden='true' />
-                        {item.name}
-                      </p>
-                    )
-                  );
-                })}
-                {!detail.listIds.length && (
-                  <p className='text-sm text-dr-text-muted'>None</p>
-                )}
-              </div>
-            </div>
-          </div>
-          <footer className='mt-6 flex justify-end'>
-            <Button primary type='button' onClick={() => editBook(detail)}>
-              Edit book
-            </Button>
-          </footer>
-        </LibraryDialog>
       )}
       {deleting && (
         <LibraryDialog

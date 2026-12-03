@@ -20,7 +20,8 @@ export const Toast = (props) => {
     type,
     style,
     open = false,
-    duration = 3000,
+    duration = 5000,
+    resetKey,
   } = props;
 
   // Play the type-specific feedback sound when the toast appears.
@@ -28,7 +29,7 @@ export const Toast = (props) => {
     if (open) playToastSound(type);
   }, [open, type]);
 
-  // Auto-close after `duration` ms (default 3s) when open.
+  // Auto-close after `duration` ms (default 5s) when open.
   // Pass duration={0} or a falsy value to disable auto-close.
   useEffect(() => {
     if (!open || !duration) return;
@@ -36,7 +37,7 @@ export const Toast = (props) => {
       if (onClose) onClose();
     }, duration);
     return () => clearTimeout(timer);
-  }, [open, duration, onClose]);
+  }, [open, duration, onClose, resetKey]);
 
   const cardClass = typeStyles[type] || typeStyles.default;
   const closeClass = !!onClose ? "py-3 ps-3 pe-1" : "p-3";

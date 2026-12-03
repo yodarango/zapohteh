@@ -92,6 +92,8 @@ export default defineConfig(({ mode }) => {
       ),
     },
     server: {
+      port: 5014,
+      strictPort: true,
       proxy: backendOrigin
         ? {
             // Proxy API requests to the Go backend during development.
@@ -107,6 +109,10 @@ export default defineConfig(({ mode }) => {
             },
           }
         : {},
+    },
+    preview: {
+      port: 5014,
+      strictPort: true,
     },
   };
 });

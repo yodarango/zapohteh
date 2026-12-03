@@ -5,7 +5,7 @@ import { LibraryDialog, LibraryField, libraryControl } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
 import { categoryPath, libraryRequest } from "./libraryApi";
 
-const blank = { title: "", author: "", description: "", isbn: "", publicationDate: "", location: "", coverImageId: "", originalImageId: "", categoryIds: [], listIds: [] };
+const blank = { title: "", author: "", description: "", isbn: "", publicationDate: "", location: "", coverImageId: "", originalImageId: "", categoryIds: [], listIds: [], chapters: [] };
 const kindLabels = { photo: "Original photograph / uploaded thumbnail", reconstructed: "AI reconstruction — verify edition details", artistic: "Original AI artwork — not a historical cover" };
 
 export function BookForm({ book, categories, lists, onClose, onSaved, inline = false }) {
@@ -31,6 +31,13 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
     update("coverImageId", result.id);
   };
 
+  const generateChapters = async (metadata, signal) => {
+    setBusy("Researching chapter summaries…");
+    const result = await libraryRequest("/ai/chapters", { method: "POST", body: JSON.stringify({ title: metadata.title, author: metadata.author, isbn: metadata.isbn || "", publicationDate: metadata.publicationDate || "" }), signal });
+    if (result.chapters.length) update("chapters", result.chapters);
+    setWarning((current) => [current, result.warning || (result.chapters.length ? "AI chapter summaries are suggestions; verify them against your edition before saving." : "AI could not reliably identify chapters for this edition.")].filter(Boolean).join(" "));
+  };
+
   const upload = async (event, identify) => {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -45,7 +52,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
       const body = new FormData(); body.append("file", file);
       const image = await libraryRequest("/images", { method: "POST", body, signal: controller.signal });
       setForm((current) => ({ ...current, coverImageId: image.id, originalImageId: identify ? image.id : current.originalImageId || image.id }));
-      if (identify) setGenerated(null);
+      if (identify) { setGenerated(null); update("chapters", []); }
       setCoverKind("photo");
       if (identify) {
         setBusy("Identifying book and edition…");
@@ -54,11 +61,29 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
         setForm((current) => ({ ...current, ...metadata }));
         setWarning(aiWarning || "Review the title, author, and edition information before saving. AI suggestions may be incorrect.");
         identified = true;
-        if (result.title && result.author) await generate(image.id, result.title, result.author, controller.signal);
+        if (result.title && result.author) {
+          try {
+            await generateChapters(result, controller.signal);
+          } catch (err) {
+            if (err.name === "AbortError") throw err;
+            setWarning((current) => `${current} Chapter summaries could not be generated: ${err.message}`);
+          }
+          await generate(image.id, result.title, result.author, controller.signal);
+        }
       }
     } catch (err) {
       if (err.name !== "AbortError") setError(`${identified ? "Book information is ready, but the cover could not be generated. " : ""}${err.message} You can edit below and save with the original photo or no cover.`);
     } finally { activeRequest.current = null; setBusy(""); }
+  };
+
+  const retryChapters = async () => {
+    if (busy) return;
+    if (form.chapters.length && !window.confirm("Replace the current chapter summaries with AI suggestions?")) return;
+    const controller = new AbortController(); activeRequest.current = controller;
+    setError(""); setWarning("");
+    try { await generateChapters(form, controller.signal); }
+    catch (err) { if (err.name !== "AbortError") setError(err.message); }
+    finally { activeRequest.current = null; setBusy(""); }
   };
 
   const retryCover = async () => {
@@ -125,6 +150,18 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
               </div>
               <LibraryField label='Physical location (optional)' hint='Leave blank for books you plan to buy.'><input maxLength={500} placeholder='Study · bookcase B · shelf 3' value={form.location} onChange={(event) => update("location", event.target.value)} className={libraryControl} /></LibraryField>
             </div>
+          </fieldset>
+          <fieldset disabled={!!busy} className='space-y-3'>
+            <div className='flex flex-wrap items-center justify-between gap-3'>
+              <div><h3 className='font-semibold'>Chapter summaries</h3><p className='text-xs text-dr-text-muted'>AI suggestions may be incomplete or inaccurate. Review them against your edition.</p></div>
+              <Button secondary type='button' disabled={!form.title.trim() || !form.author.trim()} onClick={retryChapters}>{form.chapters.length ? "Regenerate with AI" : "Generate with AI"}</Button>
+            </div>
+            {form.chapters.map((chapter, index) => <div key={index} className='space-y-2 rounded-xl border border-dr-border p-3'>
+              <div className='flex items-center justify-between gap-2'><span className='text-sm font-semibold'>Chapter {index + 1}</span><button type='button' onClick={() => update("chapters", form.chapters.filter((_, i) => i !== index))} className='text-sm text-dr-danger'>Remove</button></div>
+              <LibraryField label='Chapter title'><input required maxLength={500} value={chapter.title} onChange={(event) => update("chapters", form.chapters.map((item, i) => i === index ? { ...item, title: event.target.value } : item))} className={libraryControl} /></LibraryField>
+              <LibraryField label='Summary'><textarea required rows={3} maxLength={2000} value={chapter.summary} onChange={(event) => update("chapters", form.chapters.map((item, i) => i === index ? { ...item, summary: event.target.value } : item))} className={libraryControl} /></LibraryField>
+            </div>)}
+            <button type='button' disabled={form.chapters.length >= 200} onClick={() => update("chapters", [...form.chapters, { title: "", summary: "" }])} className='text-sm font-medium text-dr-accent disabled:opacity-40'>Add chapter</button>
           </fieldset>
           <fieldset disabled={!!busy} className='grid gap-4 sm:grid-cols-2'>
             <div><h3 className='mb-2 text-sm font-semibold'>Subjects</h3><div className='max-h-48 space-y-2 overflow-y-auto rounded-xl border border-dr-border p-3'>

@@ -43,8 +43,8 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # Final stage
 FROM alpine:latest
 
-# Runtime certificates and SQLite importer compatibility.
-RUN apk --no-cache add ca-certificates sqlite-libs
+# Runtime certificates, SQLite importer compatibility, and local English OCR.
+RUN apk --no-cache add ca-certificates sqlite-libs tesseract-ocr tesseract-ocr-data-eng
 
 WORKDIR /root/
 

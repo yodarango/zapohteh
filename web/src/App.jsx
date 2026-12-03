@@ -11,6 +11,7 @@ import {
   NotificationsView,
   AudioPlayerView,
   LibraryView,
+  LibraryBookView,
 } from "@views";
 import { MainLayout, ProtectedRoute, AuthRoute } from "@components";
 import {
@@ -45,6 +46,7 @@ const router = createBrowserRouter(
           <Route path={ROUTE_HOME} element={<CoursesView key='courses' />} />
           <Route path={ROUTE_VIRTUALS} element={<CoursesView key='virtuals' virtuals />} />
           <Route path={ROUTE_LIBRARY} element={<LibraryView />} />
+          <Route path={`${ROUTE_LIBRARY}/:bookName`} element={<LibraryBookView />} />
           <Route path={ROUTE_CREATE} element={<IndexView />} />
           <Route path={ROUTE_NOTIFICATIONS} element={<NotificationsView />} />
           <Route path={ROUTE_SUBJECTS} element={<SubjectsView />} />

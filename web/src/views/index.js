@@ -10,3 +10,4 @@ export { HighlightsView } from "./highlights/View";
 export { MeView } from "./users/MeView";
 export { NotificationsView } from "./notifications/View";
 export { LibraryView } from "./library/View";
+export { LibraryBookView } from "./library/BookView";

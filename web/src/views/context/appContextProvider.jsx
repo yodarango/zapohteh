@@ -197,6 +197,7 @@ export const AppContextProvider = (props) => {
       <Toast
         style={{ zIndex: state.toast?.zIndex || 100 }}
         onClose={handleHideToast}
+        resetKey={state.toast}
         type={state.toast?.type}
         open={!!state.toast}
       >

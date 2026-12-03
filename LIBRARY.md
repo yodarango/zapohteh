@@ -7,6 +7,10 @@ optional free-text shelf location. Books share the subjects used by courses and
 Virtuals and may belong to multiple nested subjects and multiple flat lists.
 Manage subject hierarchy in Organization. Parent filters include descendants.
 List icons use Ionicons; subjects have colors and optional parents.
+Each book opens on its own `/my-library/{id}-{title}` page, with chapter summaries
+and a details panel. Book URLs use the ID for lookup, so duplicate or renamed titles
+do not collide. Chapter summaries can be edited or added manually; no chapter reading
+progress is tracked.
 
 ## Deployment
 
@@ -22,9 +26,23 @@ and subject are merged; other same-name categories are retained separately. Lega
 tables are retained for recovery, but are no longer used by the application. Back up
 MySQL before migrating; migrations are not automatically reversible. Read status
 is tracked per user separately from checkpoints and chapter progress.
+Migration `0007_book_chapter_summaries.sql` adds optional chapter summaries; existing
+books remain unchanged and can generate or add summaries from their edit form.
+Migration `0008_book_excerpts.sql` adds private, per-book excerpts; deleting a book
+also deletes its excerpts. Include MySQL in regular backups.
 
-Build the frontend with `npm run build` from the `web` directory. No new dependency
-or storage volume is required.
+Build the frontend with `npm run build` from the `web` directory. Photo-to-text uses
+the local `tesseract` executable and its English (`eng`) language data, the same OCR
+engine as the PDF import fallback. Install both for local Go development; the Docker
+runtime installs them when rebuilt. No additional storage volume is required.
+
+On a book page, the Excerpts tab supports manual entry, editing, deletion, and an
+optional page reference. A JPEG/PNG photo (up to 10 MB and 20 megapixels) can fill
+the draft using local English OCR; review and correct the text before saving. The
+photo is processed on the application server, not sent to an AI provider or stored
+as a book image. Only the saved text and page reference are retained. Other languages
+are not supported by this OCR configuration. If OCR is unavailable, manual entry
+still works.
 
 Library covers are verified, re-encoded PNGs stored in MySQL's `library_images`
 table, not the publicly served content directory. Database backups therefore
@@ -41,11 +59,12 @@ must have those children moved or deleted before it can be removed.
 
 ## AI setup and behavior
 
-The default creation tab accepts a cover photo, then performs two separate steps:
+The default creation tab accepts a cover photo, then performs three separate steps:
 
 1. Identify metadata using the existing server-side OpenAI Responses integration
    with image input and a strict JSON schema.
-2. Reconstruct a portrait PNG using the original photo as input to image editing.
+2. Research chapter summaries using the title, author and available edition details.
+3. Reconstruct a portrait PNG using the original photo as input to image editing.
 
 The user reviews and edits the result before saving. ISBN checksums and date
 formats are validated; unknown or invalid AI edition data stays blank. Edition
@@ -53,10 +72,16 @@ identity and generated artwork are not guaranteed correct. The UI labels AI
 reconstructions/artistic covers and preserves the uploaded photograph. A separate,
 explicit checkbox permits original artistic cover artwork for old books without
 an illustrated cover. Generation failures do not discard identified metadata.
+Chapter summaries are AI suggestions, not verified book text: they may be inaccurate
+or unavailable, and should be reviewed against the actual edition. The model is
+instructed to leave them empty when it cannot identify the chapters reliably. Users
+can generate, edit, or add chapters for existing and manually created books. Chapter
+research sends the catalog metadata to the AI provider and uses web search; it does
+not send the cover photo or book text for that step.
 
 Use the existing `OPEN_AI`, `OPENAI_MODEL`, `OPENAI_IMAGE_MODEL`,
 `OPENAI_RESPONSES_URL`, and `OPENAI_IMAGE_URL` configuration. The configured text
-model must support image input and structured outputs; the image model must support
+model must support image input, web search and structured outputs; the image model must support
 reference-image editing, PNG output, and portrait `1024x1536` images. Optionally set
 `OPENAI_IMAGE_EDIT_URL` to override the edit endpoint; otherwise it is derived from
 the existing generation endpoint by replacing `/generations` with `/edits`.
@@ -73,10 +98,13 @@ All routes are authenticated and owner-scoped:
 
 - `GET /api/library`: books, shared subjects (in `categories`), memberships, lists, allowed list icons.
 - `POST /api/library/books`; `PUT`/`DELETE /api/library/books/{id}`.
+- `GET`/`POST /api/library/books/{id}/excerpts`; `PUT`/`DELETE /api/library/books/{id}/excerpts/{excerptId}`.
+- `POST /api/library/books/{id}/excerpts/ocr`: multipart `file`, returns editable OCR text without saving an excerpt.
 - `POST /api/library/groups/lists` and `PUT`/`DELETE /api/library/groups/lists/{id}`.
 - `POST /api/library/images`: multipart `file`; `GET /api/library/images/{id}`.
 - `POST /api/library/ai/identify`: JSON `{ "imageId": "..." }`.
 - `POST /api/library/ai/cover`: JSON `imageId`, `title`, `author`, `artistic`.
+- `POST /api/library/ai/chapters`: JSON `title`, `author`, optional `isbn` and `publicationDate`.
 
 Hierarchy and membership edits serialize on the owner row to prevent concurrent
 subject moves introducing cycles. Subject filtering includes descendants.
