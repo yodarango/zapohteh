@@ -5,14 +5,21 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
+	"log"
+	"mime"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"zapohteh/internal/utils"
 )
 
 type libraryExcerpt struct {
@@ -85,6 +92,7 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var result sql.Result
 	var err error
+	var photo []byte
 	if r.Method == http.MethodDelete {
 		result, err = RouterConfig.DB.Conn.ExecContext(r.Context(), "DELETE FROM book_excerpts WHERE id=? AND user_id=? AND book_id=?", excerptID, user, bookID)
 	} else {
@@ -92,7 +100,39 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 			Content       string `json:"content"`
 			PageReference string `json:"pageReference"`
 		}
-		if !libraryJSON(w, r, &input) {
+		mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if r.Method == http.MethodPost && mediaType == "multipart/form-data" {
+			r.Body = http.MaxBytesReader(w, r.Body, 11<<20)
+			if err := r.ParseMultipartForm(1 << 20); err != nil {
+				if r.MultipartForm != nil {
+					r.MultipartForm.RemoveAll()
+				}
+				sendJobResponse(w, 400, nil, "Upload one JPEG or PNG image up to 10 MB")
+				return
+			}
+			defer r.MultipartForm.RemoveAll()
+			if len(r.MultipartForm.File) != 1 || len(r.MultipartForm.File["file"]) != 1 {
+				sendJobResponse(w, 400, nil, "Choose exactly one excerpt image")
+				return
+			}
+			input.Content, input.PageReference = r.FormValue("content"), r.FormValue("pageReference")
+			file, _, fileErr := r.FormFile("file")
+			if fileErr != nil {
+				sendJobResponse(w, 400, nil, "Could not read excerpt image")
+				return
+			}
+			photo, fileErr = io.ReadAll(io.LimitReader(file, (10<<20)+1))
+			file.Close()
+			if fileErr != nil {
+				sendJobResponse(w, 400, nil, "Could not read excerpt image")
+				return
+			}
+			photo, fileErr = libraryPNG(photo)
+			if fileErr != nil {
+				sendJobResponse(w, 400, nil, fileErr.Error())
+				return
+			}
+		} else if !libraryJSON(w, r, &input) {
 			return
 		}
 		input.Content, input.PageReference = strings.TrimSpace(input.Content), strings.TrimSpace(input.PageReference)
@@ -100,7 +140,10 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 			sendJobResponse(w, 400, nil, "Enter an excerpt up to 10,000 characters and a page reference up to 100 characters")
 			return
 		}
-		if r.Method == http.MethodPost {
+		if r.Method == http.MethodPost && photo != nil {
+			librarySaveExcerptPhoto(w, r, bookID, input.Content, input.PageReference, photo)
+			return
+		} else if r.Method == http.MethodPost {
 			result, err = RouterConfig.DB.Conn.ExecContext(r.Context(), "INSERT INTO book_excerpts(user_id,book_id,content,page_reference) SELECT user_id,id,?,? FROM books WHERE id=? AND user_id=?", input.Content, input.PageReference, bookID, user)
 		} else {
 			result, err = RouterConfig.DB.Conn.ExecContext(r.Context(), "UPDATE book_excerpts SET content=?,page_reference=? WHERE id=? AND user_id=? AND book_id=?", input.Content, input.PageReference, excerptID, user, bookID)
@@ -122,11 +165,84 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if r.Method == http.MethodDelete {
+		dir, dirErr := utils.BookExcerptDir(user, bookID)
+		if dirErr == nil {
+			dirErr = os.Remove(filepath.Join(dir, fmt.Sprintf("%d.png", excerptID)))
+		}
+		if dirErr != nil && !os.IsNotExist(dirErr) {
+			log.Printf("could not remove excerpt photo for book %d excerpt %d: %v", bookID, excerptID, dirErr)
+		}
+	}
 	sendJobResponse(w, 200, map[string]int64{"id": excerptID}, "")
 }
 
+// The photo and row are created together; a failed transaction removes the file.
+func librarySaveExcerptPhoto(w http.ResponseWriter, r *http.Request, bookID int64, content, pageReference string, photo []byte) {
+	user := libraryUser(r)
+	dir, err := utils.BookExcerptDir(user, bookID)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Private file storage is not configured correctly")
+		return
+	}
+	tx, err := RouterConfig.DB.Conn.BeginTx(r.Context(), nil)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not save excerpt")
+		return
+	}
+	defer tx.Rollback()
+	var found int64
+	if err := tx.QueryRowContext(r.Context(), "SELECT id FROM books WHERE id=? AND user_id=? FOR UPDATE", bookID, user).Scan(&found); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			sendJobResponse(w, 404, nil, "Book not found")
+		} else {
+			sendJobResponse(w, 500, nil, "Could not save excerpt")
+		}
+		return
+	}
+	result, err := tx.ExecContext(r.Context(), "INSERT INTO book_excerpts(user_id,book_id,content,page_reference) VALUES(?,?,?,?)", user, bookID, content, pageReference)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not save excerpt")
+		return
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not save excerpt")
+		return
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		sendJobResponse(w, 500, nil, "Could not prepare private photo storage")
+		return
+	}
+	path := filepath.Join(dir, fmt.Sprintf("%d.png", id))
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not store excerpt photo")
+		return
+	}
+	installed := false
+	defer func() {
+		if !installed {
+			os.Remove(path)
+		}
+	}()
+	_, writeErr := file.Write(photo)
+	closeErr := file.Close()
+	if writeErr != nil || closeErr != nil {
+		sendJobResponse(w, 500, nil, "Could not store excerpt photo")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		sendJobResponse(w, 500, nil, "Could not save excerpt")
+		return
+	}
+	installed = true
+	sendJobResponse(w, 200, map[string]int64{"id": id}, "")
+}
+
 // OCR uses the same local Tesseract engine as the PDF importer. Images are
-// validated and decoded before being passed on stdin; no image is stored.
+// validated and decoded before being passed on stdin. The draft is not stored here;
+// the client sends the photo again when the excerpt is saved.
 func LibraryExcerptOCRHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if _, ok := libraryExcerptBook(w, r); !ok {

@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { Button, Input, TextArea, Loading, ConfirmationModal } from "@ds";
+import { CategoryTree } from "@components/shared";
 import {
   API_GET_SUBJECTS,
   API_POST_SUBJECTS,
@@ -402,51 +403,7 @@ export const SubjectsView = () => {
           )}
 
           {!subjectsLoading && !subjectsError && subjects.length > 0 && (
-            <div className='grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'>
-              {subjects.map((subject) => (
-                <div
-                  key={subject.id}
-                  className='rounded-2xl border border-dr-border bg-dr-surface p-4'
-                >
-                  <div className='mb-3 flex items-center justify-between gap-2'>
-                    <div className='flex items-center gap-2 min-w-0'>
-                      <span
-                        className='inline-block h-3 w-3 shrink-0 rounded-full'
-                        style={{ backgroundColor: subject.color }}
-                      />
-                      <span className='truncate font-semibold text-dr-text'>
-                        {categoryPath(subject, subjects)}
-                      </span>
-                    </div>
-                    <div className='flex shrink-0 items-center gap-1'>
-                      <button
-                        type='button'
-                        onClick={() => startEditSubject(subject)}
-                        className='flex h-8 w-8 items-center justify-center rounded-lg border-none bg-transparent text-dr-accent transition-colors hover:bg-dr-accent-light'
-                        aria-label='Edit subject'
-                        title='Edit subject'
-                      >
-                        <ion-icon name='create-outline' />
-                      </button>
-                      <button
-                        type='button'
-                        onClick={() => setDeletingSubjectId(subject.id)}
-                        className='flex h-8 w-8 items-center justify-center rounded-lg border-none bg-transparent text-dr-danger transition-colors hover:bg-dr-danger/10'
-                        aria-label='Delete subject'
-                        title='Delete subject'
-                      >
-                        <ion-icon name='trash-outline' />
-                      </button>
-                    </div>
-                  </div>
-                  {subject.description && (
-                    <p className='text-sm text-dr-text-muted'>
-                      {subject.description}
-                    </p>
-                  )}
-                </div>
-              ))}
-            </div>
+            <CategoryTree categories={subjects} onEdit={startEditSubject} onDelete={(subject) => setDeletingSubjectId(subject.id)} />
           )}
         </>
       )}

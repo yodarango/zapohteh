@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"database/sql"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -11,7 +12,10 @@ import (
 	_ "image/jpeg"
 	"image/png"
 	"io"
+	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -22,6 +26,7 @@ import (
 	"zapohteh/constants"
 	"zapohteh/internal/lib"
 	"zapohteh/internal/models"
+	"zapohteh/internal/utils"
 )
 
 type libraryBook struct {
@@ -50,7 +55,19 @@ type libraryGroup struct {
 }
 
 var libraryColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
-var libraryIcons = strings.Fields("heart-outline star-outline bookmark-outline cart-outline book-outline library-outline list-outline time-outline checkmark-circle-outline school-outline bulb-outline leaf-outline globe-outline people-outline gift-outline briefcase-outline home-outline flame-outline ribbon-outline telescope-outline")
+
+// Keep this catalog in sync with the Ionicons version loaded in web/index.html.
+//
+//go:embed ionicons-7.1.0.txt
+var libraryIconCatalog string
+var libraryIcons = strings.Fields(libraryIconCatalog)
+var libraryIconSet = func() map[string]struct{} {
+	icons := make(map[string]struct{}, len(libraryIcons))
+	for _, icon := range libraryIcons {
+		icons[icon] = struct{}{}
+	}
+	return icons
+}()
 var libraryAIRunning sync.Map
 
 func libraryUser(r *http.Request) uint {
@@ -366,6 +383,15 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 500, nil, "Could not save book")
 		return
 	}
+	if r.Method == http.MethodDelete {
+		dir, cleanupErr := utils.BookExcerptDir(user, id)
+		if cleanupErr == nil {
+			cleanupErr = os.RemoveAll(filepath.Dir(dir))
+		}
+		if cleanupErr != nil {
+			log.Printf("could not remove excerpt photos for deleted book %d: %v", id, cleanupErr)
+		}
+	}
 	sendJobResponse(w, 200, map[string]any{"id": id}, "")
 }
 
@@ -402,13 +428,7 @@ func LibraryGroupHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if kind == "lists" {
-			valid := false
-			for _, icon := range libraryIcons {
-				if group.Icon == icon {
-					valid = true
-				}
-			}
-			if !valid {
+			if _, valid := libraryIconSet[group.Icon]; !valid {
 				sendJobResponse(w, 400, nil, "Choose a list icon")
 				return
 			}

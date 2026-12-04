@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button, Input, Loading, Switch, TextArea } from "@ds";
+import { CategoryTree } from "@components/shared";
 import {
   API_COURSE_JOBS,
   API_GET_SUBJECTS,
@@ -13,7 +14,6 @@ import { readStoredJSON, removeStoredItem, writeStoredJSON } from "@utils/localS
 import { useAppContext } from "@views/context/appContextProvider";
 import { BookForm } from "@views/library/BookForm";
 import { libraryRequest } from "@views/library/libraryApi";
-import { categoryPath } from "@views/library/libraryApi";
 
 const FORM_STATE_KEY = "zapohteh-lesson-form";
 
@@ -601,44 +601,7 @@ export const IntroSection = () => {
                   No subjects yet. Create some in the subjects page.
                 </p>
               ) : (
-                <div className='flex flex-wrap items-center gap-3'>
-                  {subjects?.map((subject) => {
-                    const selected = selectedSubjects.has(subject.id);
-                    return (
-                      <button
-                        key={subject.id}
-                        type='button'
-                        onClick={() => toggleSubject(subject.id)}
-                        disabled={loading}
-                        className={`group flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-medium transition-all ${
-                          selected
-                            ? ""
-                            : "border-dr-border bg-dr-surface hover:border-dr-text-muted"
-                        }`}
-                        style={
-                          selected
-                            ? {
-                                backgroundColor: subject.color,
-                                borderColor: subject.color,
-                                color: "#fff",
-                              }
-                            : {}
-                        }
-                        title={categoryPath(subject, subjects || [])}
-                      >
-                        <span
-                          className={`inline-block h-4 w-4 rounded-full border-2 transition-colors ${
-                            selected
-                              ? "border-white bg-white"
-                              : "border-current bg-transparent"
-                          }`}
-                          style={selected ? {} : { borderColor: subject.color }}
-                        />
-                        {categoryPath(subject, subjects || [])}
-                      </button>
-                    );
-                  })}
-                </div>
+                <CategoryTree categories={subjects || []} selectedIds={selectedSubjects} onToggle={toggleSubject} disabled={loading} />
               )}
             </div>
           </fieldset>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Outlet, useLocation, useMatch } from "react-router-dom";
-import { ROUTE_LEARN, ROUTE_VIRTUAL_READER } from "@constants";
+import { ROUTE_LEARN, ROUTE_LIBRARY, ROUTE_VIRTUAL_READER } from "@constants";
 import { Sidebar } from "./Sidebar/Sidebar";
 import { Topbar } from "./Topbar/Topbar";
 
@@ -72,7 +72,8 @@ export const MainLayout = () => {
   const { pathname } = useLocation();
   const studyMatch = useMatch(`${ROUTE_LEARN}/:topic`);
   const virtualMatch = useMatch(`${ROUTE_VIRTUAL_READER}/:topic`);
-  const isStudyPage = !!(studyMatch || virtualMatch);
+  const libraryBookMatch = useMatch(`${ROUTE_LIBRARY}/:bookName`);
+  const isStudyPage = !!(studyMatch || virtualMatch || libraryBookMatch);
 
   useEffect(() => {
     if (!isStudyPage) {

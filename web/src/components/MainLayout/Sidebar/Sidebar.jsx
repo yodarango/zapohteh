@@ -70,8 +70,11 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
   const navigate = useNavigate();
   const courseMatch = useMatch(`${ROUTE_LEARN}/:topic`);
   const virtualMatch = useMatch(`${ROUTE_VIRTUAL_READER}/:topic`);
-  const studyMatch = courseMatch || virtualMatch;
-  const backLabel = virtualMatch ? "Back to Virtuals" : "Back to courses";
+  const libraryBookMatch = useMatch(`${ROUTE_LIBRARY}/:bookName`);
+  const studyMatch = courseMatch || virtualMatch || libraryBookMatch;
+  const notesMatch = courseMatch || virtualMatch;
+  const backLabel = libraryBookMatch ? "Back to My Library" : virtualMatch ? "Back to Virtuals" : "Back to courses";
+  const backTo = libraryBookMatch ? ROUTE_LIBRARY : virtualMatch ? ROUTE_VIRTUALS : ROUTE_HOME;
   const { state, logout } = useAppContext();
   const user = state?.user || {};
   const name =
@@ -106,7 +109,7 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
       <nav className='min-h-0 flex-1 overflow-y-auto px-3'>
         {studyMatch && (
           <Link
-            to={virtualMatch ? ROUTE_VIRTUALS : ROUTE_HOME}
+            to={backTo}
             onClick={onClose}
             aria-label={backLabel}
             title={backLabel}
@@ -122,7 +125,7 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
             <NavItem key={item.label} item={item} onClick={onClose} compact={compact} />
           ))}
         </div>
-        {studyMatch && (
+        {notesMatch && (
           <div className='mt-4 border-t border-dr-border pt-3'>
             <button
               type='button'
@@ -204,11 +207,13 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
 export const Sidebar = ({ onClose, compact = false, notesOpen = false, onNotesToggle, onExpandToggle }) => {
   const courseMatch = useMatch(`${ROUTE_LEARN}/:topic`);
   const virtualMatch = useMatch(`${ROUTE_VIRTUAL_READER}/:topic`);
-  const studyMatch = courseMatch || virtualMatch;
+  const libraryBookMatch = useMatch(`${ROUTE_LIBRARY}/:bookName`);
+  const studyMatch = courseMatch || virtualMatch || libraryBookMatch;
+  const notesMatch = courseMatch || virtualMatch;
 
   return (
     <aside className='flex h-full w-full shrink-0 flex-col overflow-hidden border-r border-dr-border bg-dr-surface'>
-      {studyMatch && notesOpen ? (
+      {notesMatch && notesOpen ? (
         <>
           <div className='flex shrink-0 items-center gap-2 border-b border-dr-border px-4 py-4'>
             <button

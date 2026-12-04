@@ -54,3 +54,12 @@ func LessonAttachmentDir(ownerID uint, courseID int) (string, error) {
 	}
 	return filepath.Join(root, fmt.Sprintf("user_%d", ownerID), fmt.Sprintf("lesson_%d", courseID)), nil
 }
+
+// BookExcerptDir stores excerpt photos alongside, but separate from, lesson files.
+func BookExcerptDir(ownerID uint, bookID int64) (string, error) {
+	root, err := AttachmentDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, fmt.Sprintf("user_%d", ownerID), fmt.Sprintf("book_%d", bookID), "excerpts"), nil
+}

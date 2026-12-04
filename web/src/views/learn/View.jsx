@@ -2,7 +2,7 @@
 import { memo, useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useParams, useNavigate, useLocation, useOutletContext } from "react-router-dom";
 import { marked } from "marked";
-import { ContentRating, CompletionButton } from "@components/shared";
+import { ContentRating, CompletionButton, CategoryTree } from "@components/shared";
 import {
   Button,
   Confetti,
@@ -54,7 +54,6 @@ import { ChatWidget } from "./ChatWidget";
 import { CollaborateModal } from "./CollaborateModal";
 import { NarrationSettingsModal } from "./NarrationSettingsModal";
 import { LessonAssets } from "./LessonAssets";
-import { categoryPath } from "../library/libraryApi";
 import { authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 import { LoginForm } from "../auth/components/LoginForm/LoginForm";
@@ -2306,48 +2305,12 @@ export const LearnView = () => {
               <label className='mb-1 block text-sm font-medium text-dr-text'>
                 Subjects
               </label>
-              <div className='flex flex-wrap gap-2'>
-                {subjects.map((subject) => {
-                  const selected = editSubjectIds.has(subject.id);
-                  return (
-                    <button
-                      key={subject.id}
-                      type='button'
-                      onClick={() => {
-                        const next = new Set(editSubjectIds);
-                        if (next.has(subject.id)) next.delete(subject.id);
-                        else next.add(subject.id);
-                        setEditSubjectIds(next);
-                      }}
-                      className={`group flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-medium transition-all ${
-                        selected
-                          ? ""
-                          : "border-dr-border bg-dr-surface hover:border-dr-text-muted"
-                      }`}
-                      style={
-                        selected
-                          ? {
-                              backgroundColor: subject.color,
-                              borderColor: subject.color,
-                              color: "#fff",
-                            }
-                          : {}
-                      }
-                      title={categoryPath(subject, subjects)}
-                    >
-                      <span
-                        className={`inline-block h-4 w-4 rounded-full border-2 transition-colors ${
-                          selected
-                            ? "border-white bg-white"
-                            : "border-current bg-transparent"
-                        }`}
-                        style={selected ? {} : { borderColor: subject.color }}
-                      />
-                      <span className='line-clamp-1'>{categoryPath(subject, subjects)}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              <CategoryTree categories={subjects} selectedIds={editSubjectIds} onToggle={(id) => setEditSubjectIds((current) => {
+                const next = new Set(current);
+                if (next.has(id)) next.delete(id);
+                else next.add(id);
+                return next;
+              })} />
             </div>
             {courseImages.length > 0 && (
               <div>

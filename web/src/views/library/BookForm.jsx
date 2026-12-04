@@ -1,9 +1,10 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@ds";
+import { Button, Switch } from "@ds";
+import { CategoryTree } from "@components/shared";
 import { LibraryDialog, LibraryField, libraryControl } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
-import { categoryPath, libraryRequest } from "./libraryApi";
+import { libraryRequest } from "./libraryApi";
 
 const blank = { title: "", author: "", description: "", isbn: "", publicationDate: "", location: "", coverImageId: "", originalImageId: "", categoryIds: [], listIds: [], chapters: [] };
 const kindLabels = { photo: "Original photograph / uploaded thumbnail", reconstructed: "AI reconstruction — verify edition details", artistic: "Original AI artwork — not a historical cover" };
@@ -15,16 +16,19 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
   const [error, setError] = useState("");
   const [warning, setWarning] = useState("");
   const [artistic, setArtistic] = useState(false);
+  const [aiDetailsReady, setAiDetailsReady] = useState(false);
+  const [aiDetailsOpen, setAiDetailsOpen] = useState(false);
   const [generated, setGenerated] = useState(book?.coverKind && book.coverKind !== "photo" ? { id: book.coverImageId, kind: book.coverKind } : null);
   const [coverKind, setCoverKind] = useState(book?.coverKind || "photo");
   const activeRequest = useRef(null);
+  const coverInput = useRef(null);
   useEffect(() => () => activeRequest.current?.abort(), []);
 
   const update = (field, value) => setForm((current) => ({ ...current, [field]: value }));
   const toggle = (field, id) => setForm((current) => ({ ...current, [field]: current[field].includes(id) ? current[field].filter((value) => value !== id) : [...current[field], id] }));
 
   const generate = async (imageId, title, author, signal) => {
-    setBusy("Reconstructing cover… Your metadata is ready below.");
+    setBusy("Reconstructing cover…");
     const result = await libraryRequest("/ai/cover", { method: "POST", body: JSON.stringify({ imageId, title, author, artistic }), signal });
     setGenerated(result);
     setCoverKind(result.kind);
@@ -35,15 +39,17 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
     setBusy("Researching chapter summaries…");
     const result = await libraryRequest("/ai/chapters", { method: "POST", body: JSON.stringify({ title: metadata.title, author: metadata.author, isbn: metadata.isbn || "", publicationDate: metadata.publicationDate || "" }), signal });
     if (result.chapters.length) update("chapters", result.chapters);
-    setWarning((current) => [current, result.warning || (result.chapters.length ? "AI chapter summaries are suggestions; verify them against your edition before saving." : "AI could not reliably identify chapters for this edition.")].filter(Boolean).join(" "));
+    if (!result.chapters.length) setWarning("AI could not reliably identify chapters for this edition.");
   };
 
-  const upload = async (event, identify) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
+  const upload = async (file, identify) => {
     if (!file || busy) return;
     if (!["image/jpeg", "image/png"].includes(file.type) || !file.size || file.size > 10 * 1024 * 1024) {
       setError("Choose a JPEG or PNG photograph up to 10 MB. Export HEIC photographs as JPEG first."); return;
+    }
+    if (identify) {
+      setAiDetailsReady(false);
+      setAiDetailsOpen(false);
     }
     const controller = new AbortController(); activeRequest.current = controller;
     setBusy("Uploading cover…"); setError(""); setWarning("");
@@ -57,9 +63,8 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
       if (identify) {
         setBusy("Identifying book and edition…");
         const result = await libraryRequest("/ai/identify", { method: "POST", body: JSON.stringify({ imageId: image.id }), signal: controller.signal });
-        const { warning: aiWarning, ...metadata } = result;
+        const metadata = Object.fromEntries(Object.entries(result).filter(([key]) => key !== "warning"));
         setForm((current) => ({ ...current, ...metadata }));
-        setWarning(aiWarning || "Review the title, author, and edition information before saving. AI suggestions may be incorrect.");
         identified = true;
         if (result.title && result.author) {
           try {
@@ -72,8 +77,15 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
         }
       }
     } catch (err) {
-      if (err.name !== "AbortError") setError(`${identified ? "Book information is ready, but the cover could not be generated. " : ""}${err.message} You can edit below and save with the original photo or no cover.`);
-    } finally { activeRequest.current = null; setBusy(""); }
+      if (err.name !== "AbortError") setError(`${identified ? "Book information is ready, but the cover could not be generated. " : ""}${err.message} ${identified ? "Expand the book details to review them or use the original photo." : "Try another photo or switch to manual entry."}`);
+    } finally {
+      activeRequest.current = null;
+      setBusy("");
+      if (identify && identified) {
+        setAiDetailsReady(true);
+        setAiDetailsOpen(false);
+      }
+    }
   };
 
   const retryChapters = async () => {
@@ -97,6 +109,11 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
 
   const save = async (event) => {
     event.preventDefault(); if (busy) return;
+    if (!form.title.trim() || !form.author.trim() || form.chapters.some((chapter) => !chapter.title.trim() || !chapter.summary.trim())) {
+      setError("Enter a title and author, and make sure every chapter has a title and summary before saving.");
+      if (tab === "ai") setAiDetailsOpen(true);
+      return;
+    }
     setBusy("Saving book…"); setError("");
     try {
       const payload = Object.fromEntries(Object.keys(blank).map((key) => [key, form[key]]));
@@ -106,7 +123,9 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
     finally { setBusy(""); }
   };
 
-  const sortedCategories = [...categories].sort((a, b) => categoryPath(a, categories).localeCompare(categoryPath(b, categories)));
+  const aiAccordion = !book && tab === "ai" && aiDetailsReady;
+  const showBookDetails = book || tab === "manual" || (aiAccordion && aiDetailsOpen);
+  const readyToSave = !!form.title.trim() && !!form.author.trim() && form.chapters.every((chapter) => chapter.title.trim() && chapter.summary.trim());
 
   return (
     <LibraryDialog title={book ? "Edit book" : "Add to My Library"} onClose={onClose} busy={!!busy} inline={inline}>
@@ -118,18 +137,35 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
         ))}
       </div>}
       <div id='book-entry-panel' role={book ? undefined : "tabpanel"} aria-labelledby={book ? undefined : `book-tab-${tab}`}>
-        {tab === "ai" && <section className='mb-5 rounded-xl border border-dashed border-dr-border bg-dr-bg p-4'>
+        {tab === "ai" && !busy && <section className='mb-5 rounded-xl border border-dashed border-dr-border bg-dr-bg p-4'>
           <h3 className='font-semibold'>Start with a cover photograph</h3>
           <p className='my-2 text-sm text-dr-text-muted'>Photograph the front cover clearly. AI proposes the book details and a flat PNG reconstruction of this edition. Verify all results; an exact replica is not guaranteed. Your original photo is retained.</p>
-          <label className='my-3 flex items-start gap-2 text-sm'><input type='checkbox' checked={artistic} disabled={!!busy} onChange={(event) => setArtistic(event.target.checked)} className='mt-1 accent-dr-accent' />This old book has no illustrated cover; allow original artistic artwork instead.</label>
-          <LibraryField label='Cover photo' hint='JPEG or PNG, up to 10 MB and 20 megapixels. Photos are sent to the configured AI provider.'>
-            <input type='file' accept='image/jpeg,image/png' disabled={!!busy} onChange={(event) => upload(event, true)} className={libraryControl} />
-          </LibraryField>
+          <div className='my-3 flex items-center gap-3 text-sm'>
+            <Switch id='book-artistic-cover' size='small' checked={artistic} disabled={!!busy} onChange={setArtistic} />
+            <label htmlFor='book-artistic-cover'>This old book has no illustrated cover; allow original artistic artwork instead.</label>
+          </div>
+          <div onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); upload(event.dataTransfer.files?.[0], true); }}>
+            <input ref={coverInput} type='file' accept='image/jpeg,image/png' className='sr-only' aria-label='Upload book cover photo' disabled={!!busy} onChange={(event) => { upload(event.target.files?.[0], true); event.target.value = ""; }} />
+            <button type='button' disabled={!!busy} onClick={() => coverInput.current?.click()} className='flex h-[150px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-dr-border bg-dr-surface-light text-sm text-dr-text-muted transition-colors hover:border-dr-accent hover:text-dr-text disabled:opacity-50'>
+              <ion-icon name='cloud-upload-outline' className='text-2xl' />
+              {aiDetailsReady ? "Click or drop another cover photo" : "Click or drop a cover photo"}
+              <span className='text-xs'>JPEG or PNG · Up to 10 MB · Photos are sent to the configured AI provider</span>
+            </button>
+          </div>
         </section>}
         {busy && <p role='status' className='mb-4 flex items-center gap-2 rounded-xl bg-dr-accent-light p-3 text-sm'><ion-icon name='hourglass-outline' aria-hidden='true' />{busy} Keep this window open until finished.</p>}
-        {warning && <p role='status' className='mb-4 rounded-xl border border-dr-border p-3 text-sm'>{warning}</p>}
+        {warning && !busy && <p role='status' className='mb-4 rounded-xl border border-dr-border p-3 text-sm'>{warning}</p>}
         {error && <p role='alert' className='mb-4 rounded-xl bg-dr-danger/10 p-3 text-sm text-dr-danger'>{error}</p>}
-        <form onSubmit={save} className='space-y-5'>
+        {(book || tab === "manual" || aiAccordion) && <form onSubmit={save} className='space-y-5'>
+        {aiAccordion && <div className='overflow-hidden rounded-xl border border-dr-border bg-dr-surface'>
+          <button type='button' aria-expanded={aiDetailsOpen} aria-controls='ai-book-details' onClick={() => setAiDetailsOpen((open) => !open)} className='flex w-full items-center gap-3 p-3 text-left transition-colors hover:bg-dr-surface-light'>
+            <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${readyToSave ? "bg-green-100 text-green-700" : "bg-dr-danger/10 text-dr-danger"}`} aria-label={readyToSave ? "Book information is ready" : "Book information needs attention"}><ion-icon name={readyToSave ? 'checkmark-outline' : 'alert-outline'} aria-hidden='true' /></span>
+            <LibraryImage id={form.coverImageId} alt='' className='h-16 w-11 shrink-0 rounded bg-dr-bg object-cover' />
+            <span className='min-w-0 flex-1'><span className='block truncate font-semibold text-dr-text'>{form.title || "Untitled book"}</span><span className='block truncate text-sm text-dr-text-muted'>{form.author || "Unknown author"}</span></span>
+            <ion-icon name={aiDetailsOpen ? 'chevron-up-outline' : 'chevron-down-outline'} className='shrink-0 text-xl text-dr-text-muted' aria-hidden='true' />
+          </button>
+        </div>}
+        <div id={aiAccordion ? 'ai-book-details' : undefined} hidden={!showBookDetails} className='space-y-5'>
           <fieldset disabled={!!busy} className='grid min-w-0 gap-5 sm:grid-cols-[10rem_1fr] disabled:opacity-70'>
             <div className='space-y-3'>
               <LibraryImage id={form.coverImageId} alt={form.title || "Book cover preview"} className='h-56 w-full rounded-xl bg-dr-bg' />
@@ -138,7 +174,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
               {generated && <button type='button' className='block text-sm font-medium text-dr-accent' onClick={() => { update("coverImageId", generated.id); setCoverKind(generated.kind); }}>Use AI cover</button>}
               {form.coverImageId && <button type='button' className='block text-sm text-dr-text-muted' onClick={() => update("coverImageId", "")}>No thumbnail</button>}
               {form.originalImageId && <button type='button' disabled={!form.title.trim() || !form.author.trim()} className='block text-left text-sm font-medium text-dr-accent disabled:opacity-40' onClick={retryCover}>{generated ? "Regenerate" : "Generate"} PNG cover</button>}
-              <LibraryField label='Upload thumbnail (optional)' hint='JPEG or PNG, up to 10 MB.'><input type='file' accept='image/jpeg,image/png' onChange={(event) => upload(event, false)} className='w-full text-xs' /></LibraryField>
+              <LibraryField label='Upload thumbnail (optional)' hint='JPEG or PNG, up to 10 MB.'><input type='file' accept='image/jpeg,image/png' onChange={(event) => { upload(event.target.files?.[0], false); event.target.value = ""; }} className='w-full text-xs' /></LibraryField>
             </div>
             <div className='min-w-0 space-y-4'>
               <LibraryField label='Name / title *'><input autoFocus={!!book || tab === "manual"} required maxLength={500} value={form.title} onChange={(event) => update("title", event.target.value)} className={libraryControl} /></LibraryField>
@@ -159,13 +195,13 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
             {form.chapters.map((chapter, index) => <div key={index} className='space-y-2 rounded-xl border border-dr-border p-3'>
               <div className='flex items-center justify-between gap-2'><span className='text-sm font-semibold'>Chapter {index + 1}</span><button type='button' onClick={() => update("chapters", form.chapters.filter((_, i) => i !== index))} className='text-sm text-dr-danger'>Remove</button></div>
               <LibraryField label='Chapter title'><input required maxLength={500} value={chapter.title} onChange={(event) => update("chapters", form.chapters.map((item, i) => i === index ? { ...item, title: event.target.value } : item))} className={libraryControl} /></LibraryField>
-              <LibraryField label='Summary'><textarea required rows={3} maxLength={2000} value={chapter.summary} onChange={(event) => update("chapters", form.chapters.map((item, i) => i === index ? { ...item, summary: event.target.value } : item))} className={libraryControl} /></LibraryField>
+              {!aiAccordion && <LibraryField label='Summary'><textarea required rows={3} maxLength={2000} value={chapter.summary} onChange={(event) => update("chapters", form.chapters.map((item, i) => i === index ? { ...item, summary: event.target.value } : item))} className={libraryControl} /></LibraryField>}
             </div>)}
-            <button type='button' disabled={form.chapters.length >= 200} onClick={() => update("chapters", [...form.chapters, { title: "", summary: "" }])} className='text-sm font-medium text-dr-accent disabled:opacity-40'>Add chapter</button>
+            {!aiAccordion && <button type='button' disabled={form.chapters.length >= 200} onClick={() => update("chapters", [...form.chapters, { title: "", summary: "" }])} className='text-sm font-medium text-dr-accent disabled:opacity-40'>Add chapter</button>}
           </fieldset>
           <fieldset disabled={!!busy} className='grid gap-4 sm:grid-cols-2'>
-            <div><h3 className='mb-2 text-sm font-semibold'>Subjects</h3><div className='max-h-48 space-y-2 overflow-y-auto rounded-xl border border-dr-border p-3'>
-              {sortedCategories.map((category) => <label key={category.id} title={category.description} className='flex items-start gap-2 text-sm'><input type='checkbox' checked={form.categoryIds.includes(category.id)} onChange={() => toggle("categoryIds", category.id)} className='mt-1 accent-dr-accent' /><span className='mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full' style={{ backgroundColor: category.color }} /><span>{categoryPath(category, categories)}</span></label>)}
+            <div><h3 className='mb-2 text-sm font-semibold'>Subjects</h3><div className='max-h-48 overflow-y-auto rounded-xl border border-dr-border p-3'>
+              <CategoryTree categories={categories} selectedIds={form.categoryIds} onToggle={(id) => toggle("categoryIds", id)} disabled={!!busy} />
               {!categories.length && <p className='text-xs text-dr-text-muted'>Create subjects in Organization to organize books.</p>}
             </div></div>
             <div><h3 className='mb-2 text-sm font-semibold'>Lists</h3><div className='max-h-48 space-y-2 overflow-y-auto rounded-xl border border-dr-border p-3'>
@@ -173,11 +209,12 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
               {!lists.length && <p className='text-xs text-dr-text-muted'>Create lists such as Favorites or To Buy from My Library.</p>}
             </div></div>
           </fieldset>
+        </div>
           <footer className='flex justify-end gap-3 border-t border-dr-border pt-4'>
             <Button secondary type='button' disabled={!!busy} onClick={onClose}>Cancel</Button>
-            <Button primary type='submit' disabled={!!busy || !form.title.trim() || !form.author.trim()}>{busy === "Saving book…" ? "Saving…" : book ? "Save changes" : "Save book"}</Button>
+            <Button primary type='submit' disabled={!!busy || !readyToSave}>{busy === "Saving book…" ? "Saving…" : book ? "Save changes" : "Save book"}</Button>
           </footer>
-        </form>
+        </form>}
       </div>
     </LibraryDialog>
   );

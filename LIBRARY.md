@@ -6,7 +6,7 @@ optional publication date (year, year/month, or full date), optional cover, and
 optional free-text shelf location. Books share the subjects used by courses and
 Virtuals and may belong to multiple nested subjects and multiple flat lists.
 Manage subject hierarchy in Organization. Parent filters include descendants.
-List icons use Ionicons; subjects have colors and optional parents.
+List icons use the searchable Ionicons 7.1.0 catalog; subjects have colors and optional parents.
 Each book opens on its own `/my-library/{id}-{title}` page, with chapter summaries
 and a details panel. Book URLs use the ID for lookup, so duplicate or renamed titles
 do not collide. Chapter summaries can be edited or added manually; no chapter reading
@@ -34,15 +34,19 @@ also deletes its excerpts. Include MySQL in regular backups.
 Build the frontend with `npm run build` from the `web` directory. Photo-to-text uses
 the local `tesseract` executable and its English (`eng`) language data, the same OCR
 engine as the PDF import fallback. Install both for local Go development; the Docker
-runtime installs them when rebuilt. No additional storage volume is required.
+runtime installs them when rebuilt. Excerpt photos use the existing private attachment
+volume (`ATTACHMENT_DIR`); back it up along with MySQL.
 
 On a book page, the Excerpts tab supports manual entry, editing, deletion, and an
 optional page reference. A JPEG/PNG photo (up to 10 MB and 20 megapixels) can fill
 the draft using local English OCR; review and correct the text before saving. The
-photo is processed on the application server, not sent to an AI provider or stored
-as a book image. Only the saved text and page reference are retained. Other languages
-are not supported by this OCR configuration. If OCR is unavailable, manual entry
-still works.
+photo is processed locally on the application server, not sent to an AI provider.
+When the excerpt is saved, the photo is verified and re-encoded as PNG under
+`ATTACHMENT_DIR/user_<id>/book_<id>/excerpts/<excerpt id>.png`, outside the public
+content directory. Cancelling the draft does not save the photo. Removing an excerpt
+or book removes its photo files on a best-effort basis; storage errors are logged.
+Photos discarded before this feature cannot be recovered. Other languages are not
+supported by this OCR configuration. If OCR is unavailable, manual entry still works.
 
 Library covers are verified, re-encoded PNGs stored in MySQL's `library_images`
 table, not the publicly served content directory. Database backups therefore
@@ -98,7 +102,7 @@ All routes are authenticated and owner-scoped:
 
 - `GET /api/library`: books, shared subjects (in `categories`), memberships, lists, allowed list icons.
 - `POST /api/library/books`; `PUT`/`DELETE /api/library/books/{id}`.
-- `GET`/`POST /api/library/books/{id}/excerpts`; `PUT`/`DELETE /api/library/books/{id}/excerpts/{excerptId}`.
+- `GET`/`POST /api/library/books/{id}/excerpts`; `PUT`/`DELETE /api/library/books/{id}/excerpts/{excerptId}`. POST accepts JSON for manual entries or multipart `file`, `content`, and `pageReference` for a photo-backed entry.
 - `POST /api/library/books/{id}/excerpts/ocr`: multipart `file`, returns editable OCR text without saving an excerpt.
 - `POST /api/library/groups/lists` and `PUT`/`DELETE /api/library/groups/lists/{id}`.
 - `POST /api/library/images`: multipart `file`; `GET /api/library/images/{id}`.
