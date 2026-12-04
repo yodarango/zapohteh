@@ -1,0 +1,74 @@
+package api
+
+import (
+	"net/http"
+	"strings"
+	"unicode/utf8"
+)
+
+type globalSearchResult struct {
+	ID      int64  `json:"id"`
+	Title   string `json:"title"`
+	Source  string `json:"source"`
+	BookID  int64  `json:"bookId,omitempty"`
+	Chapter string `json:"chapter,omitempty"`
+	Snippet string `json:"snippet"`
+}
+
+// GlobalSearchHandler only returns the caller's content in currently accessible materials.
+func GlobalSearchHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	term := strings.TrimSpace(r.URL.Query().Get("q"))
+	if term == "" || !utf8.ValidString(term) || utf8.RuneCountInString(term) > 200 {
+		sendJobResponse(w, http.StatusBadRequest, nil, "Enter a search term of up to 200 characters")
+		return
+	}
+	user := libraryUser(r)
+	var query string
+	var args []any
+	access := `(c.user_id = ? OR EXISTS (SELECT 1 FROM course_collaborators cc WHERE cc.course_id = c.id AND cc.user_id = ? AND cc.status = 'accepted'))`
+	switch r.URL.Query().Get("kind") {
+	case "notes":
+		query = `SELECT n.id, c.title, c.source, 0, '', SUBSTRING(n.body, GREATEST(1, LOCATE(LOWER(?), LOWER(n.body)) - 80), 240)
+			FROM notes n JOIN courses c ON c.id=n.course_id
+			WHERE n.user_id=? AND ` + access + ` AND LOCATE(LOWER(?), LOWER(n.body)) > 0 ORDER BY n.updated_at DESC, n.id DESC LIMIT 6`
+		args = []any{term, user, user, user, term}
+	case "highlights":
+		query = `SELECT ch.id, c.title, c.source, 0, ch.chapter,
+			CASE WHEN LOCATE(LOWER(?), LOWER(ch.text)) > 0 THEN SUBSTRING(ch.text, GREATEST(1, LOCATE(LOWER(?), LOWER(ch.text)) - 80), 240)
+			ELSE SUBSTRING(COALESCE(ch.note,''), GREATEST(1, LOCATE(LOWER(?), LOWER(COALESCE(ch.note,''))) - 80), 240) END
+			FROM course_highlights ch JOIN courses c ON c.id=ch.course_id
+			JOIN highlights h ON h.id=ch.highlight_id AND h.user_id=ch.user_id
+			WHERE ch.user_id=? AND ` + access + ` AND (LOCATE(LOWER(?), LOWER(ch.text)) > 0 OR LOCATE(LOWER(?), LOWER(COALESCE(ch.note,''))) > 0)
+			ORDER BY ch.updated_at DESC, ch.id DESC LIMIT 6`
+		args = []any{term, term, term, user, user, user, term, term}
+	case "quotes":
+		query = `SELECT e.id, b.title, '', b.id, e.page_reference, SUBSTRING(e.content, GREATEST(1, LOCATE(LOWER(?), LOWER(e.content)) - 80), 240)
+			FROM book_excerpts e JOIN books b ON b.id=e.book_id AND b.user_id=e.user_id
+			WHERE e.user_id=? AND LOCATE(LOWER(?), LOWER(e.content)) > 0 ORDER BY e.updated_at DESC, e.id DESC LIMIT 6`
+		args = []any{term, user, term}
+	default:
+		sendJobResponse(w, http.StatusBadRequest, nil, "Unknown search type")
+		return
+	}
+	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), query, args...)
+	if err != nil {
+		sendJobResponse(w, http.StatusInternalServerError, nil, "Could not search your content")
+		return
+	}
+	defer rows.Close()
+	results := []globalSearchResult{}
+	for rows.Next() {
+		var result globalSearchResult
+		if err := rows.Scan(&result.ID, &result.Title, &result.Source, &result.BookID, &result.Chapter, &result.Snippet); err != nil {
+			sendJobResponse(w, http.StatusInternalServerError, nil, "Could not read search results")
+			return
+		}
+		results = append(results, result)
+	}
+	if rows.Err() != nil {
+		sendJobResponse(w, http.StatusInternalServerError, nil, "Could not read search results")
+		return
+	}
+	sendJobResponse(w, http.StatusOK, results, "")
+}

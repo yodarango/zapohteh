@@ -12,10 +12,17 @@ import { avatars } from '@images';
 
 const DEBOUNCE_MS = 3000;
 
-export const NotesPanel = ({ topic }) => {
+export const NotesPanel = ({ topic, searchNoteId }) => {
   const { showToast, state } = useAppContext();
   const [notes, setNotes] = useState([]);
   const [loading, setLoading] = useState(false);
+  const notesRef = useRef(null);
+
+  useEffect(() => {
+    if (!searchNoteId || loading) return;
+    const target = notesRef.current?.querySelector(`[data-note-id="${Number(searchNoteId)}"]`);
+    target?.scrollIntoView({ block: 'center' });
+  }, [loading, searchNoteId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -145,11 +152,12 @@ export const NotesPanel = ({ topic }) => {
         </p>
       )}
 
-      <div className='flex flex-col gap-3'>
+      <div ref={notesRef} className='flex flex-col gap-3'>
         {notes.map((note) => (
           <NoteCard
             key={note.id}
             note={note}
+            selected={String(note.id) === String(searchNoteId)}
             currentUserId={state.user?.id}
             onUpdate={updateNote}
             onDelete={deleteNote}
@@ -160,7 +168,7 @@ export const NotesPanel = ({ topic }) => {
   );
 };
 
-const NoteCard = ({ note, currentUserId, onUpdate, onDelete }) => {
+const NoteCard = ({ note, selected, currentUserId, onUpdate, onDelete }) => {
   const [expanded, setExpanded] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [body, setBody] = useState(note.body || '');
@@ -228,7 +236,7 @@ const NoteCard = ({ note, currentUserId, onUpdate, onDelete }) => {
   const renderedMarkdown = marked.parse(body || '', { async: false });
 
   return (
-    <div className='rounded-xl border border-dr-border bg-dr-surface p-3 shadow-sm transition-shadow hover:shadow-md'>
+    <div data-note-id={note.id} className={`rounded-xl border bg-dr-surface p-3 shadow-sm transition-shadow hover:shadow-md ${selected ? 'border-dr-accent ring-2 ring-dr-accent/30' : 'border-dr-border'}`}>
       <div className='mb-2 flex items-center justify-between'>
         <div className='flex min-w-0 items-center gap-2'>
           <div className='flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full bg-dr-accent-light text-[10px] font-semibold text-dr-accent'>

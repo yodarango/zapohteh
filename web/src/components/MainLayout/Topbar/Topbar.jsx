@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
   API_GET_COURSES,
+  API_BASE,
+  bookPath,
   ROUTE_LEARN,
   ROUTE_NOTIFICATIONS,
   lessonPath,
@@ -15,62 +17,81 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) =>
   const location = useLocation();
   const { openLearnMenu, unreadNotifications } = useAppContext();
   const containerRef = useRef(null);
-  const timeoutRef = useRef(null);
   const isLearnRoute = location.pathname.startsWith(ROUTE_LEARN);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [showResults, setShowResults] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState("");
+  const [dismissed, setDismissed] = useState(false);
+  const trimmedQuery = query.trim();
+  const prefix = /^@(hl|n|q)(?:\s|$)/i.exec(trimmedQuery);
+  const mode = prefix ? { n: "notes", hl: "highlights", q: "quotes" }[prefix[1].toLowerCase()] : "courses";
+  const searchTerm = prefix ? trimmedQuery.slice(prefix[0].length).trim() : trimmedQuery;
 
   useEffect(() => {
-    if (!query.trim()) {
+    if (!trimmedQuery) {
       setResults([]);
       setShowResults(false);
       setSearching(false);
+      setSearchError("");
       return;
     }
 
+    if (mode !== "courses" && !searchTerm) {
+      setResults([]);
+      setSearching(false);
+      setSearchError("");
+      setShowResults(true);
+      return;
+    }
+
+    const controller = new AbortController();
+    setResults([]);
+    setSearchError("");
     setSearching(true);
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    timeoutRef.current = setTimeout(async () => {
+    setShowResults(true);
+    const timeout = setTimeout(async () => {
       try {
         const res = await fetch(
-          `${API_GET_COURSES}?search=${encodeURIComponent(query.trim())}`,
-          { headers: authHeaders() },
+          mode === "courses" ? `${API_GET_COURSES}?search=${encodeURIComponent(searchTerm)}` : `${API_BASE}/global-search?${new URLSearchParams({ kind: mode, q: searchTerm })}`,
+          { headers: authHeaders(), signal: controller.signal },
         );
         const json = await res.json();
-        if (json.success && Array.isArray(json.data)) {
-          setResults(json.data.slice(0, 6));
-        } else {
-          setResults([]);
-        }
-        setShowResults(true);
-      } catch {
+        if (!res.ok || !json.success || !Array.isArray(json.data)) throw new Error("Could not search. Please try again.");
+        if (controller.signal.aborted) return;
+        setResults(json.data.slice(0, 6));
+      } catch (err) {
+        if (controller.signal.aborted) return;
         setResults([]);
-        setShowResults(true);
+        setSearchError(err.message || "Could not search. Please try again.");
       } finally {
-        setSearching(false);
+        if (!controller.signal.aborted) setSearching(false);
       }
     }, 300);
 
-    return () => clearTimeout(timeoutRef.current);
-  }, [query]);
+    return () => { clearTimeout(timeout); controller.abort(); };
+  }, [trimmedQuery, mode, searchTerm]);
 
   useEffect(() => {
     const handleClick = (e) => {
       if (containerRef.current && !containerRef.current.contains(e.target)) {
         setShowResults(false);
+        setDismissed(true);
       }
     };
     document.addEventListener("mousedown", handleClick);
     return () => document.removeEventListener("mousedown", handleClick);
   }, []);
 
-  const handleSelect = (course) => {
+  const handleSelect = (item) => {
     setQuery("");
     setResults([]);
     setShowResults(false);
-    navigate(lessonPath(course.id, course.source));
+    if (mode === "notes") navigate(lessonPath(item.title, item.source), { state: { searchNoteId: item.id } });
+    else if (mode === "highlights") navigate(lessonPath(item.title, item.source), { state: { searchHighlightId: item.id } });
+    else if (mode === "quotes") navigate(bookPath({ id: item.bookId, title: item.title }), { state: { searchExcerptId: item.id } });
+    else navigate(lessonPath(item.id, item.source));
   };
 
   return (
@@ -108,32 +129,41 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) =>
           ></ion-icon>
           <input
             type='search'
-            placeholder='Search Courses and Virtuals'
+            aria-label='Search courses, virtuals, notes, highlights and quotes'
+            title='Use @n for notes, @hl for highlights, or @q for book quotes'
+            placeholder='Search courses, virtuals · @n @hl @q'
+            aria-describedby='global-search-help'
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => { setDismissed(false); setQuery(e.target.value); }}
+            onFocus={() => { setDismissed(false); if (trimmedQuery) setShowResults(true); }}
             className='w-full rounded-xl border border-dr-border bg-dr-surface-light py-2 pl-9 pr-3 text-sm text-dr-text outline-none transition-colors placeholder:text-dr-text-muted focus:border-dr-accent'
           />
-          {showResults && (
+          <span id='global-search-help' className='sr-only'>Search notes with at n, highlights with at h l, or book quotes with at q.</span>
+          {showResults && !dismissed && (
             <div className='absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden rounded-xl border border-dr-border bg-dr-surface shadow-lg'>
               {searching ? (
                 <div className='px-3 py-2 text-sm text-dr-text-muted'>Searching...</div>
+              ) : mode !== "courses" && !searchTerm ? (
+                <div className='px-3 py-2 text-sm text-dr-text-muted'>Type words to search your {mode}.</div>
+              ) : searchError ? (
+                <div role='alert' className='px-3 py-2 text-sm text-dr-danger'>{searchError}</div>
               ) : results.length === 0 ? (
                 <div className='px-3 py-2 text-sm text-dr-text-muted'>
                   No results
                 </div>
               ) : (
-                results.map((course) => (
+                results.map((item) => (
                   <button
-                    key={course.id}
+                    key={item.id}
                     type='button'
-                    onClick={() => handleSelect(course)}
-                    className='flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-dr-text hover:bg-dr-surface-light'
+                    onClick={() => handleSelect(item)}
+                    className='flex w-full items-start gap-2 px-3 py-2 text-left text-sm text-dr-text hover:bg-dr-surface-light'
                   >
                     <ion-icon
-                      name='book-outline'
-                      className='text-dr-text-muted'
+                      name={mode === "notes" ? "document-text-outline" : mode === "highlights" ? "color-palette-outline" : mode === "quotes" ? "chatbox-ellipses-outline" : "book-outline"}
+                      className='mt-0.5 shrink-0 text-dr-text-muted'
                     ></ion-icon>
-                    <span className='truncate'>{course.name}</span>
+                    <span className='min-w-0'><span className='block truncate font-medium'>{mode === "courses" ? item.name : item.title}</span>{mode !== "courses" && <span className='block truncate text-xs text-dr-text-muted'>{item.chapter ? `${item.chapter} · ` : ""}{item.snippet}</span>}</span>
                   </button>
                 ))
               )}

@@ -204,7 +204,7 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
   );
 };
 
-export const Sidebar = ({ onClose, compact = false, notesOpen = false, onNotesToggle, onExpandToggle }) => {
+export const Sidebar = ({ onClose, compact = false, notesOpen = false, searchNoteId, onNotesToggle, onExpandToggle }) => {
   const courseMatch = useMatch(`${ROUTE_LEARN}/:topic`);
   const virtualMatch = useMatch(`${ROUTE_VIRTUAL_READER}/:topic`);
   const libraryBookMatch = useMatch(`${ROUTE_LIBRARY}/:bookName`);
@@ -238,7 +238,7 @@ export const Sidebar = ({ onClose, compact = false, notesOpen = false, onNotesTo
             )}
           </div>
           <div className='min-h-0 flex-1 overflow-y-auto px-3 pt-3'>
-            <NotesPanel key={studyMatch.params.topic} topic={studyMatch.params.topic} />
+            <NotesPanel key={studyMatch.params.topic} topic={studyMatch.params.topic} searchNoteId={searchNoteId} />
           </div>
         </>
       ) : (

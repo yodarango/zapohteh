@@ -1,28 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ROUTE_LIBRARY } from "@constants";
 import { Button } from "@ds";
-import { CompletionButton, ContentRating } from "@components/shared";
-import { BookForm } from "./BookForm";
+import { BookDetailsPanel } from "./BookDetailsPanel";
 import { BookExcerpts } from "./BookExcerpts";
 import { LibraryDialog } from "./LibraryDialog";
-import { LibraryImage } from "./LibraryImage";
-import { categoryPath, libraryRequest } from "./libraryApi";
+import { libraryRequest } from "./libraryApi";
 
 export function LibraryBookView() {
   const { bookName = "" } = useParams();
   const id = /^([1-9]\d*)-/.exec(bookName)?.[1];
   const navigate = useNavigate();
+  const location = useLocation();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [tab, setTab] = useState("summary");
-  const [detailsOpen, setDetailsOpen] = useState(false);
   const excerptsRef = useRef(null);
+  const detailsRef = useRef(null);
 
   const load = useCallback(async (signal) => {
     setLoading(true);
@@ -40,6 +38,9 @@ export function LibraryBookView() {
     load(controller.signal);
     return () => controller.abort();
   }, [load]);
+  useEffect(() => {
+    if (location.state?.searchExcerptId) setTab("excerpts");
+  }, [location.key, location.state]);
 
   const book = data?.books.find((item) => String(item.id) === id);
   const remove = async () => {
@@ -92,52 +93,60 @@ export function LibraryBookView() {
           </header>
           <div className='grid min-w-0 gap-5 sm:grid-cols-[8rem_minmax(0,1fr)]'>
             <div className='border-l border-dr-border'>
-              <div role='tablist' aria-label='Book content' aria-orientation='vertical' className='flex flex-col gap-1'>
-              {[
-                { id: "summary", label: "Summary" },
-                { id: "excerpts", label: "Excerpts" },
-              ].map((item) => (
-                <button
-                  key={item.id}
-                  id={`book-content-tab-${item.id}`}
-                  type='button'
-                  role='tab'
-                  aria-selected={tab === item.id}
-                  aria-controls={`book-content-panel-${item.id}`}
-                  tabIndex={tab === item.id ? 0 : -1}
-                  onClick={() => setTab(item.id)}
-                  onKeyDown={(event) => {
-                    if (
-                      !["ArrowUp", "ArrowDown", "Home", "End"].includes(
-                        event.key,
+              <div
+                role='tablist'
+                aria-label='Book content'
+                aria-orientation='vertical'
+                className='flex flex-col gap-1'
+              >
+                {[
+                  { id: "summary", label: "Summary" },
+                  { id: "excerpts", label: "Excerpts" },
+                ].map((item) => (
+                  <button
+                    key={item.id}
+                    id={`book-content-tab-${item.id}`}
+                    type='button'
+                    role='tab'
+                    aria-selected={tab === item.id}
+                    aria-controls={`book-content-panel-${item.id}`}
+                    tabIndex={tab === item.id ? 0 : -1}
+                    onClick={() => setTab(item.id)}
+                    onKeyDown={(event) => {
+                      if (
+                        !["ArrowUp", "ArrowDown", "Home", "End"].includes(
+                          event.key,
+                        )
                       )
-                    )
-                      return;
-                    event.preventDefault();
-                    const next =
-                      event.key === "Home"
-                        ? "summary"
-                        : event.key === "End"
-                          ? "excerpts"
-                          : tab === "summary"
+                        return;
+                      event.preventDefault();
+                      const next =
+                        event.key === "Home"
+                          ? "summary"
+                          : event.key === "End"
                             ? "excerpts"
-                            : "summary";
-                    setTab(next);
-                    document
-                      .getElementById(`book-content-tab-${next}`)
-                      ?.focus();
-                  }}
-                  className={`border-l-2 px-3 py-2 text-left text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-dr-accent ${tab === item.id ? "border-dr-accent text-dr-accent" : "border-transparent text-dr-text-muted hover:text-dr-text"}`}
-                >
-                  {item.label}
-                </button>
-              ))}
+                            : tab === "summary"
+                              ? "excerpts"
+                              : "summary";
+                      setTab(next);
+                      document
+                        .getElementById(`book-content-tab-${next}`)
+                        ?.focus();
+                    }}
+                    className={`border-l-2 px-3 py-2 text-left text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-dr-accent ${tab === item.id ? "border-dr-accent text-dr-accent" : "border-transparent text-dr-text-muted hover:text-dr-text"}`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
               </div>
               {tab === "excerpts" && (
-                <div aria-label='New excerpt' className='flex flex-col gap-1 pb-1 pl-3'>
+                <div
+                  aria-label='New excerpt'
+                  className='flex flex-col gap-1 pb-1 pl-3'
+                >
                   {[
-                    { mode: "manual", label: "Manual entry" },
-                    { mode: "automatic", label: "Automatic entry" },
+                    { mode: "manual", label: "Manual" },
+                    { mode: "automatic", label: "Automatic" },
                   ].map((item) => (
                     <button
                       key={item.mode}
@@ -193,8 +202,8 @@ export function LibraryBookView() {
                   </ol>
                 ) : (
                   <div className='rounded-xl border border-dashed border-dr-border p-5 text-sm text-dr-text-muted'>
-                    No chapter summaries yet. Edit this book to add them or
-                    generate AI suggestions.
+                    <p>No chapter summaries yet.</p>
+                    <Button primary type='button' onClick={() => detailsRef.current?.createSummary()} className='mt-4'>Create summary</Button>
                   </div>
                 )}
               </section>
@@ -204,126 +213,26 @@ export function LibraryBookView() {
                 aria-labelledby='book-content-tab-excerpts'
                 hidden={tab !== "excerpts"}
               >
-                <BookExcerpts key={book.id} ref={excerptsRef} bookId={book.id} />
+                <BookExcerpts
+                  key={book.id}
+                  ref={excerptsRef}
+                  bookId={book.id}
+                  searchExcerptId={location.state?.searchExcerptId}
+                />
               </div>
             </div>
           </div>
         </div>
       </main>
-      <aside className={`sticky top-0 z-auto flex h-[calc(100vh-72px)] shrink-0 flex-col overflow-hidden border-l border-dr-border bg-dr-surface ${detailsOpen ? "w-[min(30%,400px)] p-3" : "w-14 p-[3px]"}`}>
-        <button
-          type='button'
-          onClick={() => setDetailsOpen((open) => !open)}
-          aria-label={detailsOpen ? "Collapse book details" : "Expand book details"}
-          aria-expanded={detailsOpen}
-          title={detailsOpen ? "Collapse book details" : "Expand book details"}
-          className={`flex h-10 shrink-0 items-center rounded-lg text-dr-text-muted hover:bg-dr-surface-light ${detailsOpen ? "justify-end px-3" : "justify-center"}`}
-        >
-          <ion-icon name={detailsOpen ? "chevron-forward-outline" : "chevron-back-outline"} className='text-xl' />
-        </button>
-        {detailsOpen && <div className='min-h-0 flex-1 space-y-5 overflow-y-auto'>
-          <LibraryImage
-            id={book.coverImageId}
-            alt={`Cover of ${book.title}`}
-            className='mx-auto aspect-[2/3] w-full max-w-48 rounded-lg bg-dr-bg shadow-md'
-          />
-
-          <div>
-            <h2 className='text-lg font-bold'>About this book</h2>
-            <p className='mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-dr-text-muted'>
-              {book.description || "No description."}
-            </p>
-          </div>
-          <dl className='space-y-3 text-sm'>
-            {[
-              ["Title", book.title],
-              ["Author", book.author],
-              ["ISBN", book.isbn || "Not recorded"],
-              ["Publication date", book.publicationDate || "Not recorded"],
-              ["Location", book.location || "Not assigned"],
-            ].map(([label, value]) => (
-              <div key={label}>
-                <dt className='font-semibold'>{label}</dt>
-                <dd className='break-words text-dr-text-muted'>{value}</dd>
-              </div>
-            ))}
-          </dl>
-          <div>
-            <h3 className='text-sm font-semibold'>Subjects</h3>
-            {book.categoryIds.length ? (
-              book.categoryIds.map((id) => {
-                const subject = data.categories.find((item) => item.id === id);
-                return (
-                  subject && (
-                    <p
-                      key={id}
-                      className='mt-1 break-words text-sm text-dr-text-muted'
-                    >
-                      {categoryPath(subject, data.categories)}
-                    </p>
-                  )
-                );
-              })
-            ) : (
-              <p className='text-sm text-dr-text-muted'>None</p>
-            )}
-          </div>
-          <div>
-            <h3 className='text-sm font-semibold'>Lists</h3>
-            {book.listIds.length ? (
-              book.listIds.map((id) => {
-                const list = data.lists.find((item) => item.id === id);
-                return (
-                  list && (
-                    <p
-                      key={id}
-                      className='mt-1 flex items-center gap-2 text-sm text-dr-text-muted'
-                    >
-                      <ion-icon name={list.icon} aria-hidden='true' />
-                      <span className='break-words'>{list.name}</span>
-                    </p>
-                  )
-                );
-              })
-            ) : (
-              <p className='text-sm text-dr-text-muted'>None</p>
-            )}
-          </div>
-          <ContentRating
-            contentType='book'
-            contentId={book.id}
-            label={`Your rating for ${book.title}`}
-          />
-          <CompletionButton kind='book' id={book.id} action />
-          <div className='flex flex-wrap gap-2'>
-            <Button primary type='button' onClick={() => setEditing(true)}>
-              Edit book
-            </Button>
-            <Button
-              danger
-              type='button'
-              onClick={() => {
-                setDeleteError("");
-                setDeleting(true);
-              }}
-            >
-              Delete book
-            </Button>
-          </div>
-        </div>}
-      </aside>
-      {editing && (
-        <BookForm
-          book={book}
-          categories={data.categories}
-          lists={data.lists}
-          onClose={() => setEditing(false)}
-          onSaved={() => {
-            setEditing(false);
-            load();
-          }}
-        />
-      )}
+      <BookDetailsPanel
+        key={book.id}
+        ref={detailsRef}
+        book={book}
+        categories={data.categories}
+        lists={data.lists}
+        onSaved={(updated) => setData((current) => ({ ...current, books: current.books.map((item) => item.id === updated.id ? updated : item) }))}
+        onDelete={() => { setDeleteError(""); setDeleting(true); }}
+      />
       {deleting && (
         <LibraryDialog
           title='Delete book?'

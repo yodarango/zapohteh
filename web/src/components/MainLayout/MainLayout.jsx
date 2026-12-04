@@ -69,11 +69,12 @@ export const MainLayout = () => {
   const [desktopNavWidth, setDesktopNavWidth] = useState(MIN_SIDEBAR_WIDTH);
   const [mobileNavWidth, setMobileNavWidth] = useState(MIN_SIDEBAR_WIDTH);
   const [readingProgress, setReadingProgress] = useState(null);
-  const { pathname } = useLocation();
+  const { pathname, state: locationState, key: locationKey } = useLocation();
   const studyMatch = useMatch(`${ROUTE_LEARN}/:topic`);
   const virtualMatch = useMatch(`${ROUTE_VIRTUAL_READER}/:topic`);
   const libraryBookMatch = useMatch(`${ROUTE_LIBRARY}/:bookName`);
   const isStudyPage = !!(studyMatch || virtualMatch || libraryBookMatch);
+  const isLessonPage = !!(studyMatch || virtualMatch);
 
   useEffect(() => {
     if (!isStudyPage) {
@@ -83,6 +84,12 @@ export const MainLayout = () => {
       setMobileNavExpanded(false);
     }
   }, [isStudyPage]);
+
+  useEffect(() => {
+    if (isLessonPage && locationState?.searchNoteId) {
+      setDesktopNotesOpen(true);
+    }
+  }, [locationKey, locationState, isLessonPage]);
 
   const closeMobileMenu = () => {
     setMobileMenuOpen(false);
@@ -98,7 +105,7 @@ export const MainLayout = () => {
           className='sticky top-0 z-20 hidden h-screen shrink-0 self-start lg:block'
           style={{ width: isStudyPage ? (desktopNotesOpen ? desktopNotesWidth : desktopNavExpanded ? desktopNavWidth : 64) : 280 }}
         >
-          <Sidebar compact={isStudyPage && !desktopNavExpanded} notesOpen={desktopNotesOpen} onNotesToggle={() => setDesktopNotesOpen((open) => !open)} onExpandToggle={() => { setDesktopNavExpanded((expanded) => !expanded); if (desktopNavExpanded) setDesktopNotesOpen(false); }} />
+          <Sidebar compact={isStudyPage && !desktopNavExpanded} notesOpen={desktopNotesOpen} searchNoteId={locationState?.searchNoteId} onNotesToggle={() => setDesktopNotesOpen((open) => !open)} onExpandToggle={() => { setDesktopNavExpanded((expanded) => !expanded); if (desktopNavExpanded) setDesktopNotesOpen(false); }} />
           {isStudyPage && (
             <ResizeHandle
               compact={!desktopNotesOpen && !desktopNavExpanded}
@@ -123,7 +130,7 @@ export const MainLayout = () => {
               className='fixed left-0 top-0 z-40 h-full max-w-[calc(100vw-1rem)] lg:hidden'
               style={{ width: isStudyPage ? (mobileNotesOpen ? mobileNotesWidth : mobileNavExpanded ? mobileNavWidth : 64) : 256 }}
             >
-              <Sidebar onClose={closeMobileMenu} compact={isStudyPage && !mobileNavExpanded} notesOpen={mobileNotesOpen} onNotesToggle={() => setMobileNotesOpen((open) => !open)} onExpandToggle={() => { setMobileNavExpanded((expanded) => !expanded); if (mobileNavExpanded) setMobileNotesOpen(false); }} />
+              <Sidebar onClose={closeMobileMenu} compact={isStudyPage && !mobileNavExpanded} notesOpen={mobileNotesOpen} searchNoteId={locationState?.searchNoteId} onNotesToggle={() => setMobileNotesOpen((open) => !open)} onExpandToggle={() => { setMobileNavExpanded((expanded) => !expanded); if (mobileNavExpanded) setMobileNotesOpen(false); }} />
               {isStudyPage && (
                 <ResizeHandle
                   mobile

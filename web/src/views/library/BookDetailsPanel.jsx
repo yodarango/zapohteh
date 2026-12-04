@@ -1,0 +1,161 @@
+/* eslint-disable react/prop-types */
+import { useEffect, useImperativeHandle, useRef, useState } from "react";
+import { CategoryTree, CompletionButton, ContentRating } from "@components/shared";
+import { Switch } from "@ds";
+import { LibraryField, libraryControl } from "./LibraryDialog";
+import { LibraryImage } from "./LibraryImage";
+import { categoryPath, libraryRequest } from "./libraryApi";
+
+const fields = ["title", "author", "description", "isbn", "publicationDate", "location", "coverImageId", "originalImageId", "categoryIds", "listIds", "chapters"];
+const copyBook = (book) => ({ ...Object.fromEntries(fields.map((field) => [field, book[field]])), chapters: (book.chapters || []).map((chapter) => ({ ...chapter })), categoryIds: [...book.categoryIds], listIds: [...book.listIds], coverKind: book.coverKind });
+const iconButton = "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-dr-text-muted transition-colors hover:bg-dr-surface-light hover:text-dr-text disabled:opacity-40";
+
+export function BookDetailsPanel({ book, categories, lists, onSaved, onDelete, ref }) {
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(() => copyBook(book));
+  const [width, setWidth] = useState(400);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [artistic, setArtistic] = useState(book.coverKind === "artistic");
+  const [generatedCover, setGeneratedCover] = useState(null);
+  const request = useRef(null);
+  const panel = useRef(null);
+  const drag = useRef(null);
+  useEffect(() => () => request.current?.abort(), []);
+
+  const update = (name, value) => setDraft((current) => ({ ...current, [name]: value }));
+  const toggle = (name, id) => setDraft((current) => ({ ...current, [name]: current[name].includes(id) ? current[name].filter((value) => value !== id) : [...current[name], id] }));
+  const startEdit = () => { setDraft(copyBook(book)); setArtistic(book.coverKind === "artistic"); setGeneratedCover(book.coverImageId && book.coverKind !== "photo" ? { id: book.coverImageId, kind: book.coverKind } : null); setError(""); setNotice(""); resize(panel.current.getBoundingClientRect().width); setEditing(true); };
+  const cancelEdit = () => { if (busy) return; setDraft(copyBook(book)); setError(""); setNotice(""); setEditing(false); };
+  const save = async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    if (!draft.title.trim() || !draft.author.trim() || draft.chapters.some((chapter) => !chapter.title.trim() || !chapter.summary.trim())) {
+      setError("Enter a title and author, and a title and summary for every chapter."); return;
+    }
+    setBusy("Saving book…"); setError("");
+    try {
+      const payload = Object.fromEntries(fields.map((field) => [field, draft[field]]));
+      await libraryRequest(`/books/${book.id}`, { method: "PUT", body: JSON.stringify(payload) });
+      onSaved({ ...book, ...payload, coverKind: draft.coverKind });
+      setEditing(false);
+    } catch (err) { setError(err.message); } finally { setBusy(""); }
+  };
+  const regenerate = async () => {
+    if (busy || !draft.originalImageId || !draft.title.trim() || !draft.author.trim()) return;
+    const controller = new AbortController(); request.current = controller;
+    setBusy("Regenerating cover…"); setError(""); setNotice("");
+    try {
+      const result = await libraryRequest("/ai/cover", { method: "POST", body: JSON.stringify({ imageId: draft.originalImageId, title: draft.title, author: draft.author, artistic }), signal: controller.signal });
+      setGeneratedCover(result);
+      setDraft((current) => ({ ...current, coverImageId: result.id, coverKind: result.kind }));
+      setNotice("Cover generated. Save changes to keep it.");
+    } catch (err) { if (err.name !== "AbortError") setError(err.message); }
+    finally { if (!controller.signal.aborted) { request.current = null; setBusy(""); } }
+  };
+  const upload = async (file) => {
+    if (!file || busy) return;
+    if (!["image/jpeg", "image/png"].includes(file.type) || !file.size || file.size > 10 * 1024 * 1024) { setError("Choose a JPEG or PNG image up to 10 MB."); return; }
+    const controller = new AbortController(); request.current = controller;
+    setBusy("Uploading cover…"); setError(""); setNotice("");
+    try {
+      const body = new FormData(); body.append("file", file);
+      const image = await libraryRequest("/images", { method: "POST", body, signal: controller.signal });
+      setDraft((current) => ({ ...current, coverImageId: image.id, originalImageId: current.originalImageId || image.id, coverKind: "photo" }));
+      setNotice("Cover uploaded. Save changes to keep it.");
+    } catch (err) { if (err.name !== "AbortError") setError(err.message); }
+    finally { if (!controller.signal.aborted) { request.current = null; setBusy(""); } }
+  };
+  const generateChapters = async (metadata = draft) => {
+    if (busy || !metadata.title.trim() || !metadata.author.trim()) return;
+    if (metadata.chapters.length && !window.confirm("Replace the current chapter summaries with AI suggestions?")) return;
+    const controller = new AbortController(); request.current = controller;
+    setBusy("Researching chapter summaries…"); setError(""); setNotice("");
+    try {
+      const result = await libraryRequest("/ai/chapters", { method: "POST", body: JSON.stringify({ title: metadata.title, author: metadata.author, isbn: metadata.isbn || "", publicationDate: metadata.publicationDate || "" }), signal: controller.signal });
+      if (result.chapters.length) { update("chapters", result.chapters); setNotice("Chapter summaries generated. Save changes to keep them."); }
+      else setNotice("AI could not reliably identify chapters for this edition.");
+    } catch (err) { if (err.name !== "AbortError") setError(err.message); }
+    finally { if (!controller.signal.aborted) { request.current = null; setBusy(""); } }
+  };
+  const resize = (next) => {
+    const available = panel.current?.parentElement?.clientWidth || window.innerWidth;
+    setWidth(Math.max(Math.min(260, available - 56), Math.min(700, available - 56, next)));
+  };
+  useImperativeHandle(ref, () => ({
+    createSummary() {
+      if (busy) return;
+      const metadata = editing ? draft : copyBook(book);
+      if (!editing) {
+        setDraft(metadata);
+        setArtistic(book.coverKind === "artistic");
+        setGeneratedCover(book.coverImageId && book.coverKind !== "photo" ? { id: book.coverImageId, kind: book.coverKind } : null);
+        setEditing(true);
+      }
+      setOpen(true);
+      generateChapters(metadata);
+    },
+  }));
+  const subjects = (editing ? draft.categoryIds : book.categoryIds).map((id) => categories.find((category) => category.id === id)).filter(Boolean);
+
+  return <aside ref={panel} aria-label='Book details' className={`relative sticky top-0 z-auto flex h-[calc(100vh-72px)] shrink-0 flex-col border-l border-dr-border bg-dr-surface ${open ? "p-3" : "w-14 p-[3px]"}`} style={open ? editing ? { width, maxWidth: "calc(100% - 56px)" } : { width: "min(30%, 400px)", minWidth: "min(260px, calc(100% - 56px))" } : undefined}>
+    {open && editing && <div role='separator' aria-label='Resize book details' aria-orientation='vertical' aria-valuemin={Math.min(260, Math.max(0, (panel.current?.parentElement?.clientWidth || 316) - 56))} aria-valuemax={Math.min(700, Math.max(0, (panel.current?.parentElement?.clientWidth || 756) - 56))} aria-valuenow={width} tabIndex={0}
+      onPointerDown={(event) => { if (event.button !== 0) return; drag.current = { x: event.clientX, width: panel.current.getBoundingClientRect().width }; event.currentTarget.setPointerCapture(event.pointerId); event.preventDefault(); }}
+      onPointerMove={(event) => { if (drag.current) resize(drag.current.width + drag.current.x - event.clientX); }}
+      onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} onLostPointerCapture={() => { drag.current = null; }}
+      onKeyDown={(event) => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) { event.preventDefault(); resize(event.key === "Home" ? 0 : event.key === "End" ? 700 : width + (event.key === "ArrowLeft" ? 10 : -10)); } }}
+      className='group absolute inset-y-0 -left-1 z-10 flex w-2 cursor-col-resize touch-none items-center justify-center outline-none hover:bg-dr-accent/20 focus-visible:bg-dr-accent/30'><span aria-hidden='true' className='h-10 w-0.5 rounded-full bg-dr-border group-hover:bg-dr-accent group-focus-visible:bg-dr-accent' /></div>}
+    <header className={`flex shrink-0 items-center gap-1 ${open ? "mb-3" : "justify-center"}`}>
+      {open && <>
+        <div className='min-w-0 flex-1 text-xs text-dr-text-muted' title={subjects.map((subject) => categoryPath(subject, categories)).join(", ") || "No subjects"}>
+          <span className='block truncate'>{subjects.length ? subjects.map((subject) => categoryPath(subject, categories)).join(", ") : "No subjects"}</span>
+        </div>
+        {!editing && <CompletionButton kind='book' id={book.id} action showLabel={false} />}
+        {editing ? <>
+          <button type='submit' form='book-details-editor' disabled={!!busy} aria-label='Save book changes' title='Save changes' className={iconButton}><ion-icon name='checkmark-outline' className='text-xl' aria-hidden='true' /></button>
+          <button type='button' onClick={cancelEdit} disabled={!!busy} aria-label='Cancel editing' title='Cancel editing' className={iconButton}><ion-icon name='close-outline' className='text-xl' aria-hidden='true' /></button>
+        </> : <button type='button' onClick={startEdit} aria-label='Edit book' title='Edit book' className={iconButton}><ion-icon name='create-outline' className='text-xl' aria-hidden='true' /></button>}
+        <button type='button' onClick={onDelete} disabled={!!busy || editing} aria-label='Delete book' title='Delete book' className={`${iconButton} hover:text-dr-danger`}><ion-icon name='trash-outline' className='text-xl' aria-hidden='true' /></button>
+      </>}
+      <button type='button' onClick={() => setOpen((value) => !value)} disabled={!!busy} aria-label={open ? "Collapse book details" : "Expand book details"} aria-expanded={open} title={open ? "Collapse book details" : "Expand book details"} className={iconButton}><ion-icon name={open ? "chevron-forward-outline" : "chevron-back-outline"} className='text-xl' aria-hidden='true' /></button>
+    </header>
+    {open && <div className='min-h-0 flex-1 overflow-y-auto'>
+      {editing ? <form id='book-details-editor' onSubmit={save} className='space-y-5'>
+        {busy && <p role='status' className='text-sm text-dr-text-muted'>{busy}</p>}
+        {notice && <p role='status' className='text-sm text-dr-text-muted'>{notice}</p>}
+        {error && <p role='alert' className='text-sm text-dr-danger'>{error}</p>}
+        <fieldset disabled={!!busy} className='space-y-4'>
+          <div className='relative mx-auto w-full max-w-48'>
+            <LibraryImage id={draft.coverImageId} alt={`Cover of ${draft.title}`} className='aspect-[2/3] w-full rounded-lg bg-dr-bg shadow-md' />
+            <button type='button' onClick={regenerate} disabled={!draft.originalImageId || !draft.title.trim() || !draft.author.trim()} aria-label='Regenerate book cover' title={draft.originalImageId ? "Regenerate book cover" : "Upload a cover photo to enable regeneration"} className='absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-lg border border-dr-border bg-dr-surface text-dr-accent shadow-sm hover:bg-dr-surface-light disabled:opacity-50'><ion-icon name='refresh-outline' className='text-xl' aria-hidden='true' /></button>
+          </div>
+          <LibraryField label='Upload thumbnail' hint='JPEG or PNG, up to 10 MB. The original photo is preserved for AI regeneration.'><input type='file' accept='image/jpeg,image/png' onChange={(event) => { upload(event.target.files?.[0]); event.target.value = ""; }} className='w-full text-xs' /></LibraryField>
+          <div className='flex items-center gap-3 text-sm'><Switch id='edit-book-artistic-cover' size='small' checked={artistic} onChange={setArtistic} disabled={!!busy} /><label htmlFor='edit-book-artistic-cover'>Allow original artistic artwork for a book without an illustrated cover.</label></div>
+          {draft.originalImageId && draft.coverImageId !== draft.originalImageId && <button type='button' onClick={() => setDraft((current) => ({ ...current, coverImageId: current.originalImageId, coverKind: "photo" }))} className='text-sm text-dr-accent'>Use original photo</button>}
+          {generatedCover && draft.coverImageId !== generatedCover.id && <button type='button' onClick={() => setDraft((current) => ({ ...current, coverImageId: generatedCover.id, coverKind: generatedCover.kind }))} className='block text-sm text-dr-accent'>Use AI cover</button>}
+          {draft.coverImageId && <button type='button' onClick={() => update("coverImageId", "")} className='block text-sm text-dr-text-muted'>Remove thumbnail</button>}
+          <LibraryField label='Title *'><input required maxLength={500} value={draft.title} onChange={(event) => update("title", event.target.value)} className={libraryControl} /></LibraryField>
+          <LibraryField label='Author *'><input required maxLength={500} value={draft.author} onChange={(event) => update("author", event.target.value)} className={libraryControl} /></LibraryField>
+          <LibraryField label='Description'><textarea rows={4} maxLength={15000} value={draft.description} onChange={(event) => update("description", event.target.value)} className={libraryControl} /></LibraryField>
+          <LibraryField label='ISBN'><input maxLength={20} value={draft.isbn} onChange={(event) => update("isbn", event.target.value)} className={libraryControl} /></LibraryField>
+          <LibraryField label='Publication date' hint='YYYY, YYYY-MM, or YYYY-MM-DD'><input maxLength={10} value={draft.publicationDate} onChange={(event) => update("publicationDate", event.target.value)} className={libraryControl} /></LibraryField>
+          <LibraryField label='Location'><input maxLength={500} value={draft.location} onChange={(event) => update("location", event.target.value)} className={libraryControl} /></LibraryField>
+          <div><h3 className='mb-2 text-sm font-semibold'>Subjects</h3><CategoryTree categories={categories} selectedIds={draft.categoryIds} onToggle={(id) => toggle("categoryIds", id)} disabled={!!busy} />{!categories.length && <p className='text-sm text-dr-text-muted'>Create subjects in Organization.</p>}</div>
+          <div><h3 className='mb-2 text-sm font-semibold'>Lists</h3><div className='space-y-2'>{lists.map((list) => <label key={list.id} className='flex items-center gap-2 text-sm'><input type='checkbox' checked={draft.listIds.includes(list.id)} onChange={() => toggle("listIds", list.id)} className='accent-dr-accent' /><ion-icon name={list.icon} aria-hidden='true' />{list.name}</label>)}{!lists.length && <p className='text-sm text-dr-text-muted'>No lists yet.</p>}</div></div>
+          <div className='space-y-3'><div className='flex flex-wrap items-center justify-between gap-2'><h3 className='text-sm font-semibold'>Chapter summaries</h3><button type='button' disabled={!draft.title.trim() || !draft.author.trim()} onClick={() => generateChapters()} className='text-sm text-dr-accent disabled:opacity-40'>{draft.chapters.length ? "Regenerate with AI" : "Generate with AI"}</button></div>
+            {draft.chapters.map((chapter, index) => <div key={index} className='space-y-2 rounded-xl border border-dr-border p-3'><div className='flex justify-between gap-2 text-sm'><span className='font-semibold'>Chapter {index + 1}</span><button type='button' onClick={() => update("chapters", draft.chapters.filter((_, i) => i !== index))} className='text-dr-danger'>Remove</button></div><LibraryField label='Chapter title'><input required maxLength={500} value={chapter.title} onChange={(event) => update("chapters", draft.chapters.map((item, i) => i === index ? { ...item, title: event.target.value } : item))} className={libraryControl} /></LibraryField><LibraryField label='Summary'><textarea required rows={3} maxLength={2000} value={chapter.summary} onChange={(event) => update("chapters", draft.chapters.map((item, i) => i === index ? { ...item, summary: event.target.value } : item))} className={libraryControl} /></LibraryField></div>)}
+            <button type='button' disabled={draft.chapters.length >= 200} onClick={() => update("chapters", [...draft.chapters, { title: "", summary: "" }])} className='text-sm text-dr-accent disabled:opacity-40'>Add chapter</button>
+          </div>
+        </fieldset>
+      </form> : <div className='space-y-5'>
+        <LibraryImage id={book.coverImageId} alt={`Cover of ${book.title}`} className='mx-auto aspect-[2/3] w-full max-w-48 rounded-lg bg-dr-bg shadow-md' />
+        <div><h2 className='text-lg font-bold'>About this book</h2><p className='mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-dr-text-muted'>{book.description || "No description."}</p></div>
+        <dl className='space-y-3 text-sm'>{[["Title", book.title], ["Author", book.author], ["ISBN", book.isbn || "Not recorded"], ["Publication date", book.publicationDate || "Not recorded"], ["Location", book.location || "Not assigned"]].map(([label, value]) => <div key={label}><dt className='font-semibold'>{label}</dt><dd className='break-words text-dr-text-muted'>{value}</dd></div>)}</dl>
+        <div><h3 className='text-sm font-semibold'>Lists</h3>{book.listIds.length ? book.listIds.map((id) => { const list = lists.find((item) => item.id === id); return list && <p key={id} className='mt-1 flex items-center gap-2 text-sm text-dr-text-muted'><ion-icon name={list.icon} aria-hidden='true' /><span className='break-words'>{list.name}</span></p>; }) : <p className='text-sm text-dr-text-muted'>None</p>}</div>
+        <ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} />
+      </div>}
+    </div>}
+  </aside>;
+}

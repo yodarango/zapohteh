@@ -4,8 +4,9 @@ import { Button, ConfirmationModal } from "@ds";
 import { LibraryField, libraryControl } from "./LibraryDialog";
 import { libraryRequest } from "./libraryApi";
 
-export function BookExcerpts({ bookId, ref }) {
+export function BookExcerpts({ bookId, ref, searchExcerptId }) {
   const [excerpts, setExcerpts] = useState([]);
+  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
@@ -18,6 +19,7 @@ export function BookExcerpts({ bookId, ref }) {
   const [entryMode, setEntryMode] = useState("");
   const input = useRef(null);
   const ocrRequest = useRef(null);
+  const listRef = useRef(null);
   const path = `/books/${bookId}/excerpts`;
 
   const load = useCallback(async (signal) => {
@@ -36,6 +38,14 @@ export function BookExcerpts({ bookId, ref }) {
     load(controller.signal);
     return () => { controller.abort(); ocrRequest.current?.abort(); };
   }, [load]);
+  useEffect(() => {
+    if (!searchExcerptId) return;
+    setSearch("");
+  }, [searchExcerptId]);
+  useEffect(() => {
+    if (!searchExcerptId || loading || search) return;
+    listRef.current?.querySelector(`[data-excerpt-id="${Number(searchExcerptId)}"]`)?.scrollIntoView({ block: "center" });
+  }, [searchExcerptId, loading, search, excerpts]);
 
   const reset = () => {
     setEditing(null);
@@ -134,10 +144,11 @@ export function BookExcerpts({ bookId, ref }) {
     },
   }));
 
-  return <section aria-labelledby='excerpts-heading' className='space-y-5'>
-    <div>
-      <h2 id='excerpts-heading' className='text-xl font-bold'>Excerpts</h2>
-    </div>
+  const query = search.trim().toLocaleLowerCase();
+  const filteredExcerpts = excerpts.filter((item) => item.content.toLocaleLowerCase().includes(query));
+
+  return <section aria-label='Excerpts' className='space-y-5'>
+    <input type='search' aria-label='Search quotes' placeholder='Search quotes…' value={search} onChange={(event) => setSearch(event.target.value)} className={libraryControl} />
 
     {entryMode ? (
       <div className='space-y-4 rounded-xl border border-dr-border bg-dr-surface p-4'>
@@ -172,8 +183,8 @@ export function BookExcerpts({ bookId, ref }) {
     ) : null}
 
     {error && !entryMode && <p role='alert' className='text-sm text-dr-danger'>{error}</p>}
-    {loading ? <p role='status' className='text-sm text-dr-text-muted'>Loading excerpts…</p> : loadError ? <p role='alert' className='text-sm text-dr-danger'>{loadError} <button type='button' onClick={() => load()} className='underline'>Retry</button></p> : excerpts.length ? <ol className='grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3'>
-      {excerpts.map((item) => <li key={item.id} className='flex min-w-0 flex-col rounded-xl border border-amber-200 bg-amber-50 text-slate-800 shadow-sm'>
+    {loading ? <p role='status' className='text-sm text-dr-text-muted'>Loading excerpts…</p> : loadError ? <p role='alert' className='text-sm text-dr-danger'>{loadError} <button type='button' onClick={() => load()} className='underline'>Retry</button></p> : filteredExcerpts.length ? <ol ref={listRef} className='grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3'>
+      {filteredExcerpts.map((item) => <li key={item.id} data-excerpt-id={item.id} className={`flex min-w-0 flex-col rounded-xl border border-amber-200 bg-amber-50 text-slate-800 shadow-sm ${String(item.id) === String(searchExcerptId) ? "ring-2 ring-dr-accent" : ""}`}>
         <header className='flex min-h-12 items-center gap-2 border-b border-amber-200 px-3 py-2'>
           <span className='min-w-0 flex-1 break-words text-xs font-semibold text-amber-900'>{item.pageReference || "Excerpt"}</span>
           <button type='button' disabled={!!busy} onClick={() => startManual(item)} aria-label='Edit excerpt' title='Edit excerpt' className='flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-amber-900 transition-colors hover:bg-amber-200/60 disabled:opacity-40'><ion-icon name='create-outline' className='text-lg' aria-hidden='true' /></button>
@@ -181,7 +192,7 @@ export function BookExcerpts({ bookId, ref }) {
         </header>
         <blockquote className='flex-1 whitespace-pre-wrap break-words p-4 text-sm leading-6'>{item.content}</blockquote>
       </li>)}
-    </ol> : <p className='rounded-xl border border-dashed border-dr-border p-5 text-sm text-dr-text-muted'>No excerpts yet.</p>}
+    </ol> : <p role='status' className='rounded-xl border border-dashed border-dr-border p-5 text-sm text-dr-text-muted'>{excerpts.length ? "No quotes match your search." : "No excerpts yet."}</p>}
     <ConfirmationModal open={!!deleting} onClose={() => setDeleting(null)} onConfirm={remove} title='Delete excerpt?' message='Are you sure you want to delete this excerpt? This cannot be undone.' confirmText='Delete' confirmVariant='danger' isLoading={busy === "Deleting excerpt…"} />
   </section>;
 }

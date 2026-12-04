@@ -19,6 +19,7 @@ import (
 func Router() http.Handler {
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/global-search", models.Authenticate(GlobalSearchHandler))
 	mux.HandleFunc("GET /api/reviews/{kind}/{id}", models.Authenticate(ContentReviewHandler))
 	mux.HandleFunc("PUT /api/reviews/{kind}/{id}", models.Authenticate(ContentReviewHandler))
 	mux.HandleFunc("DELETE /api/reviews/{kind}/{id}", models.Authenticate(ContentReviewHandler))

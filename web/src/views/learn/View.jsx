@@ -228,7 +228,7 @@ const CourseNavigation = ({ chapters, readChapters, onChapterClick, actions, isO
 export const LearnView = () => {
   const { topic: routeTopic, token } = useParams();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, state: locationState, key: locationKey } = useLocation();
   const outletContext = useOutletContext();
   const setReadingProgress = outletContext?.setReadingProgress;
   const { showToast, state, closeLearnMenu } = useAppContext();
@@ -508,6 +508,7 @@ export const LearnView = () => {
 
     relevant.forEach(
       ({
+        id,
         text,
         highlightId,
         chapter: chapterName,
@@ -572,6 +573,7 @@ export const LearnView = () => {
             const mark = doc.createElement("mark");
             mark.className =
               "highlight rounded-md px-1 py-0.5 box-decoration-clone font-normal";
+            if (id) mark.setAttribute("data-course-highlight-id", String(id));
             mark.style.backgroundColor = color;
             selected.parentNode.replaceChild(mark, selected);
             mark.appendChild(selected);
@@ -647,6 +649,25 @@ export const LearnView = () => {
     () => chapters.map((chapter) => renderMarkdownWithHighlights(chapter.body, chapter.title)),
     [chapters, renderMarkdownWithHighlights],
   );
+
+  const locatedSearchHighlight = useRef("");
+  useEffect(() => {
+    if (loading || !locationState?.searchHighlightId || !readingRef.current) return;
+    if (locatedSearchHighlight.current === locationKey) return;
+    const highlight = highlights.find((item) => String(item.id) === String(locationState.searchHighlightId));
+    if (!highlight) return;
+    const marker = [...readingRef.current.querySelectorAll("mark[data-course-highlight-id]")].find((item) => item.getAttribute("data-course-highlight-id") === String(highlight.id));
+    if (marker) {
+      marker.scrollIntoView({ block: "center" });
+      locatedSearchHighlight.current = locationKey;
+    } else if (highlight.chapter) {
+      const index = chapters.findIndex((chapter) => chapter.title === highlight.chapter);
+      if (chapterRefs.current[index]) {
+        chapterRefs.current[index].scrollIntoView({ block: "start" });
+        locatedSearchHighlight.current = locationKey;
+      }
+    }
+  }, [loading, locationKey, locationState, highlights, chapters, renderedIntro, renderedChapters]);
 
   useEffect(() => {
     setCheckpoint(null);
