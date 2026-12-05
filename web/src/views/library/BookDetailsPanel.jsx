@@ -10,7 +10,7 @@ const fields = ["title", "author", "description", "isbn", "publicationDate", "lo
 const copyBook = (book) => ({ ...Object.fromEntries(fields.map((field) => [field, book[field]])), chapters: (book.chapters || []).map((chapter) => ({ ...chapter })), categoryIds: [...book.categoryIds], listIds: [...book.listIds], coverKind: book.coverKind });
 const iconButton = "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-dr-text-muted transition-colors hover:bg-dr-surface-light hover:text-dr-text disabled:opacity-40";
 
-export function BookDetailsPanel({ book, categories, lists, onSaved, onDelete, ref }) {
+export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersGenerated, onChapterStatus, chapterSaving, onDelete, ref }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(() => copyBook(book));
@@ -31,7 +31,7 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onDelete, r
   const cancelEdit = () => { if (busy) return; setDraft(copyBook(book)); setError(""); setNotice(""); setEditing(false); };
   const save = async (event) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || chapterSaving) return;
     if (!draft.title.trim() || !draft.author.trim() || draft.chapters.some((chapter) => !chapter.title.trim() || !chapter.summary.trim())) {
       setError("Enter a title and author, and a title and summary for every chapter."); return;
     }
@@ -69,15 +69,22 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onDelete, r
     finally { if (!controller.signal.aborted) { request.current = null; setBusy(""); } }
   };
   const generateChapters = async (metadata = draft) => {
-    if (busy || !metadata.title.trim() || !metadata.author.trim()) return;
+    if (busy || chapterSaving || !metadata.title.trim() || !metadata.author.trim()) return;
     if (metadata.chapters.length && !window.confirm("Replace the current chapter summaries with AI suggestions?")) return;
     const controller = new AbortController(); request.current = controller;
     setBusy("Researching chapter summaries…"); setError(""); setNotice("");
+    onChapterStatus("Researching chapter summaries…");
     try {
       const result = await libraryRequest("/ai/chapters", { method: "POST", body: JSON.stringify({ title: metadata.title, author: metadata.author, isbn: metadata.isbn || "", publicationDate: metadata.publicationDate || "" }), signal: controller.signal });
-      if (result.chapters.length) { update("chapters", result.chapters); setNotice("Chapter summaries generated. Save changes to keep them."); }
-      else setNotice("AI could not reliably identify chapters for this edition.");
-    } catch (err) { if (err.name !== "AbortError") setError(err.message); }
+      if (result.chapters.length) {
+        update("chapters", result.chapters);
+        setBusy("Saving chapter summaries…");
+        await onChaptersGenerated(result.chapters, result.warning);
+      } else {
+        const message = result.warning || "AI could not reliably identify chapters for this edition.";
+        setNotice(message); onChapterStatus(message);
+      }
+    } catch (err) { if (err.name !== "AbortError") { setError(err.message); onChapterStatus(`Chapter generation failed: ${err.message}`); } }
     finally { if (!controller.signal.aborted) { request.current = null; setBusy(""); } }
   };
   const resize = (next) => {
@@ -86,15 +93,8 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onDelete, r
   };
   useImperativeHandle(ref, () => ({
     createSummary() {
-      if (busy) return;
+      if (busy || chapterSaving) return;
       const metadata = editing ? draft : copyBook(book);
-      if (!editing) {
-        setDraft(metadata);
-        setArtistic(book.coverKind === "artistic");
-        setGeneratedCover(book.coverImageId && book.coverKind !== "photo" ? { id: book.coverImageId, kind: book.coverKind } : null);
-        setEditing(true);
-      }
-      setOpen(true);
       generateChapters(metadata);
     },
   }));
@@ -114,7 +114,7 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onDelete, r
         </div>
         {!editing && <CompletionButton kind='book' id={book.id} action showLabel={false} />}
         {editing ? <>
-          <button type='submit' form='book-details-editor' disabled={!!busy} aria-label='Save book changes' title='Save changes' className={iconButton}><ion-icon name='checkmark-outline' className='text-xl' aria-hidden='true' /></button>
+          <button type='submit' form='book-details-editor' disabled={!!busy || chapterSaving} aria-label='Save book changes' title='Save changes' className={iconButton}><ion-icon name='checkmark-outline' className='text-xl' aria-hidden='true' /></button>
           <button type='button' onClick={cancelEdit} disabled={!!busy} aria-label='Cancel editing' title='Cancel editing' className={iconButton}><ion-icon name='close-outline' className='text-xl' aria-hidden='true' /></button>
         </> : <button type='button' onClick={startEdit} aria-label='Edit book' title='Edit book' className={iconButton}><ion-icon name='create-outline' className='text-xl' aria-hidden='true' /></button>}
         <button type='button' onClick={onDelete} disabled={!!busy || editing} aria-label='Delete book' title='Delete book' className={`${iconButton} hover:text-dr-danger`}><ion-icon name='trash-outline' className='text-xl' aria-hidden='true' /></button>
@@ -126,7 +126,7 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onDelete, r
         {busy && <p role='status' className='text-sm text-dr-text-muted'>{busy}</p>}
         {notice && <p role='status' className='text-sm text-dr-text-muted'>{notice}</p>}
         {error && <p role='alert' className='text-sm text-dr-danger'>{error}</p>}
-        <fieldset disabled={!!busy} className='space-y-4'>
+        <fieldset disabled={!!busy || chapterSaving} className='space-y-4'>
           <div className='relative mx-auto w-full max-w-48'>
             <LibraryImage id={draft.coverImageId} alt={`Cover of ${draft.title}`} className='aspect-[2/3] w-full rounded-lg bg-dr-bg shadow-md' />
             <button type='button' onClick={regenerate} disabled={!draft.originalImageId || !draft.title.trim() || !draft.author.trim()} aria-label='Regenerate book cover' title={draft.originalImageId ? "Regenerate book cover" : "Upload a cover photo to enable regeneration"} className='absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-lg border border-dr-border bg-dr-surface text-dr-accent shadow-sm hover:bg-dr-surface-light disabled:opacity-50'><ion-icon name='refresh-outline' className='text-xl' aria-hidden='true' /></button>
@@ -145,7 +145,7 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onDelete, r
           <div><h3 className='mb-2 text-sm font-semibold'>Subjects</h3><CategoryTree categories={categories} selectedIds={draft.categoryIds} onToggle={(id) => toggle("categoryIds", id)} disabled={!!busy} />{!categories.length && <p className='text-sm text-dr-text-muted'>Create subjects in Organization.</p>}</div>
           <div><h3 className='mb-2 text-sm font-semibold'>Lists</h3><div className='space-y-2'>{lists.map((list) => <label key={list.id} className='flex items-center gap-2 text-sm'><input type='checkbox' checked={draft.listIds.includes(list.id)} onChange={() => toggle("listIds", list.id)} className='accent-dr-accent' /><ion-icon name={list.icon} aria-hidden='true' />{list.name}</label>)}{!lists.length && <p className='text-sm text-dr-text-muted'>No lists yet.</p>}</div></div>
           <div className='space-y-3'><div className='flex flex-wrap items-center justify-between gap-2'><h3 className='text-sm font-semibold'>Chapter summaries</h3><button type='button' disabled={!draft.title.trim() || !draft.author.trim()} onClick={() => generateChapters()} className='text-sm text-dr-accent disabled:opacity-40'>{draft.chapters.length ? "Regenerate with AI" : "Generate with AI"}</button></div>
-            {draft.chapters.map((chapter, index) => <div key={index} className='space-y-2 rounded-xl border border-dr-border p-3'><div className='flex justify-between gap-2 text-sm'><span className='font-semibold'>Chapter {index + 1}</span><button type='button' onClick={() => update("chapters", draft.chapters.filter((_, i) => i !== index))} className='text-dr-danger'>Remove</button></div><LibraryField label='Chapter title'><input required maxLength={500} value={chapter.title} onChange={(event) => update("chapters", draft.chapters.map((item, i) => i === index ? { ...item, title: event.target.value } : item))} className={libraryControl} /></LibraryField><LibraryField label='Summary'><textarea required rows={3} maxLength={2000} value={chapter.summary} onChange={(event) => update("chapters", draft.chapters.map((item, i) => i === index ? { ...item, summary: event.target.value } : item))} className={libraryControl} /></LibraryField></div>)}
+            {draft.chapters.map((chapter, index) => <div key={index} className='space-y-2 rounded-xl border border-dr-border p-3'><div className='flex justify-between gap-2 text-sm'><span className='font-semibold'>Chapter {index + 1}</span><button type='button' onClick={() => update("chapters", draft.chapters.filter((_, i) => i !== index))} className='text-dr-danger'>Remove</button></div><LibraryField label='Chapter title'><input required maxLength={500} value={chapter.title} onChange={(event) => update("chapters", draft.chapters.map((item, i) => i === index ? { ...item, title: event.target.value } : item))} className={libraryControl} /></LibraryField><LibraryField label='Summary'><textarea required rows={8} maxLength={8000} value={chapter.summary} onChange={(event) => update("chapters", draft.chapters.map((item, i) => i === index ? { ...item, summary: event.target.value } : item))} className={libraryControl} /></LibraryField></div>)}
             <button type='button' disabled={draft.chapters.length >= 200} onClick={() => update("chapters", [...draft.chapters, { title: "", summary: "" }])} className='text-sm text-dr-accent disabled:opacity-40'>Add chapter</button>
           </div>
         </fieldset>

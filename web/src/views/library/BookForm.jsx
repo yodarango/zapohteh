@@ -39,7 +39,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
     setBusy("Researching chapter summaries…");
     const result = await libraryRequest("/ai/chapters", { method: "POST", body: JSON.stringify({ title: metadata.title, author: metadata.author, isbn: metadata.isbn || "", publicationDate: metadata.publicationDate || "" }), signal });
     if (result.chapters.length) update("chapters", result.chapters);
-    if (!result.chapters.length) setWarning("AI could not reliably identify chapters for this edition.");
+    if (result.warning || !result.chapters.length) setWarning(result.warning || "AI could not reliably identify chapters for this edition.");
   };
 
   const upload = async (file, identify) => {
@@ -195,7 +195,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
             {form.chapters.map((chapter, index) => <div key={index} className='space-y-2 rounded-xl border border-dr-border p-3'>
               <div className='flex items-center justify-between gap-2'><span className='text-sm font-semibold'>Chapter {index + 1}</span><button type='button' onClick={() => update("chapters", form.chapters.filter((_, i) => i !== index))} className='text-sm text-dr-danger'>Remove</button></div>
               <LibraryField label='Chapter title'><input required maxLength={500} value={chapter.title} onChange={(event) => update("chapters", form.chapters.map((item, i) => i === index ? { ...item, title: event.target.value } : item))} className={libraryControl} /></LibraryField>
-              {!aiAccordion && <LibraryField label='Summary'><textarea required rows={3} maxLength={2000} value={chapter.summary} onChange={(event) => update("chapters", form.chapters.map((item, i) => i === index ? { ...item, summary: event.target.value } : item))} className={libraryControl} /></LibraryField>}
+              {!aiAccordion && <LibraryField label='Summary'><textarea required rows={8} maxLength={8000} value={chapter.summary} onChange={(event) => update("chapters", form.chapters.map((item, i) => i === index ? { ...item, summary: event.target.value } : item))} className={libraryControl} /></LibraryField>}
             </div>)}
             {!aiAccordion && <button type='button' disabled={form.chapters.length >= 200} onClick={() => update("chapters", [...form.chapters, { title: "", summary: "" }])} className='text-sm font-medium text-dr-accent disabled:opacity-40'>Add chapter</button>}
           </fieldset>

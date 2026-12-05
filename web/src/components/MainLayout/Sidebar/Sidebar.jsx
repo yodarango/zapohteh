@@ -1,10 +1,13 @@
-import { Link, NavLink, useNavigate, useMatch } from "react-router-dom";
+import { useState } from "react";
+import { Link, NavLink, useLocation, useNavigate, useMatch } from "react-router-dom";
 import {
   ROUTE_CREATE,
   ROUTE_HOME,
   ROUTE_LEARN,
   ROUTE_VIRTUALS,
   ROUTE_LIBRARY,
+  ROUTE_LIBRARY_BOOKS,
+  ROUTE_LIBRARY_LISTS,
   ROUTE_VIRTUAL_READER,
   ROUTE_SUBJECTS,
   ROUTE_HIGHLIGHTS,
@@ -19,7 +22,10 @@ import zapohtehLogo from "../../../../public/logo.webp";
 const GENERAL = [
   { label: "Courses", icon: "book-outline", to: ROUTE_HOME },
   { label: "Virtuals", icon: "library-outline", to: ROUTE_VIRTUALS },
-  { label: "My Library", icon: "albums-outline", to: ROUTE_LIBRARY },
+  { label: "My Library", icon: "albums-outline", children: [
+    { label: "Books", icon: "book-outline", to: ROUTE_LIBRARY_BOOKS },
+    { label: "Lists", icon: "list-outline", to: ROUTE_LIBRARY_LISTS },
+  ] },
   { label: "Create", icon: "add-circle-outline", to: ROUTE_CREATE },
   { label: "Organization", icon: "albums-outline", to: ROUTE_SUBJECTS },
   { label: "Highlights", icon: "color-palette-outline", to: ROUTE_HIGHLIGHTS },
@@ -68,13 +74,17 @@ const SectionLabel = ({ children }) => (
 
 export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, notesOpen = false, onNotesToggle, onExpandToggle }) => {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const [libraryMenu, setLibraryMenu] = useState({ pathname, open: pathname === ROUTE_LIBRARY || pathname.startsWith(`${ROUTE_LIBRARY}/`) });
+  const libraryOpen = libraryMenu.pathname === pathname ? libraryMenu.open : pathname === ROUTE_LIBRARY || pathname.startsWith(`${ROUTE_LIBRARY}/`);
   const courseMatch = useMatch(`${ROUTE_LEARN}/:topic`);
   const virtualMatch = useMatch(`${ROUTE_VIRTUAL_READER}/:topic`);
-  const libraryBookMatch = useMatch(`${ROUTE_LIBRARY}/:bookName`);
+  const libraryMatch = useMatch(`${ROUTE_LIBRARY}/:bookName`);
+  const libraryBookMatch = libraryMatch && /^[1-9]\d*-/.test(libraryMatch.params.bookName);
   const studyMatch = courseMatch || virtualMatch || libraryBookMatch;
   const notesMatch = courseMatch || virtualMatch;
   const backLabel = libraryBookMatch ? "Back to My Library" : virtualMatch ? "Back to Virtuals" : "Back to courses";
-  const backTo = libraryBookMatch ? ROUTE_LIBRARY : virtualMatch ? ROUTE_VIRTUALS : ROUTE_HOME;
+  const backTo = libraryBookMatch ? ROUTE_LIBRARY_BOOKS : virtualMatch ? ROUTE_VIRTUALS : ROUTE_HOME;
   const { state, logout } = useAppContext();
   const user = state?.user || {};
   const name =
@@ -121,7 +131,24 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
         )}
         {!compact && <SectionLabel>General</SectionLabel>}
         <div className='flex flex-col gap-1'>
-          {GENERAL.map((item) => (
+          {GENERAL.map((item) => item.children ? (
+            <div key={item.label}>
+              <button
+                type='button'
+                onClick={() => setLibraryMenu({ pathname, open: !libraryOpen })}
+                aria-expanded={libraryOpen}
+                title={compact ? item.label : undefined}
+                className={`flex w-full items-center gap-3 rounded-xl py-2 text-left text-sm font-medium transition-colors ${compact ? "justify-center px-0" : "px-3"} ${pathname === ROUTE_LIBRARY || pathname.startsWith(`${ROUTE_LIBRARY}/`) ? "text-dr-accent" : "text-dr-text-muted hover:bg-dr-surface-light"}`}
+              >
+                <ion-icon name={item.icon} className='text-lg' aria-hidden='true' />
+                <span className={compact ? "sr-only" : "flex-1"}>{item.label}</span>
+                {!compact && <ion-icon name={libraryOpen ? "chevron-down-outline" : "chevron-forward-outline"} aria-hidden='true' />}
+              </button>
+              {libraryOpen && <div className={`mt-1 flex flex-col gap-1 ${compact ? "" : "ml-4 border-l border-dr-border pl-2"}`}>
+                {item.children.map((child) => <NavItem key={child.label} item={child} onClick={onClose} compact={compact} />)}
+              </div>}
+            </div>
+          ) : (
             <NavItem key={item.label} item={item} onClick={onClose} compact={compact} />
           ))}
         </div>
@@ -207,7 +234,8 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
 export const Sidebar = ({ onClose, compact = false, notesOpen = false, searchNoteId, onNotesToggle, onExpandToggle }) => {
   const courseMatch = useMatch(`${ROUTE_LEARN}/:topic`);
   const virtualMatch = useMatch(`${ROUTE_VIRTUAL_READER}/:topic`);
-  const libraryBookMatch = useMatch(`${ROUTE_LIBRARY}/:bookName`);
+  const libraryMatch = useMatch(`${ROUTE_LIBRARY}/:bookName`);
+  const libraryBookMatch = libraryMatch && /^[1-9]\d*-/.test(libraryMatch.params.bookName);
   const studyMatch = courseMatch || virtualMatch || libraryBookMatch;
   const notesMatch = courseMatch || virtualMatch;
 

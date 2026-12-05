@@ -75,7 +75,11 @@ func libraryUser(r *http.Request) uint {
 }
 
 func libraryJSON(w http.ResponseWriter, r *http.Request, target any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+	return libraryJSONLimit(w, r, target, 2<<20)
+}
+
+func libraryJSONLimit(w http.ResponseWriter, r *http.Request, target any, limit int64) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
@@ -255,6 +259,71 @@ func validLibraryISBN(value string) bool {
 	return false
 }
 
+func validateBookChapters(chapters []lib.BookChapter) error {
+	if len(chapters) > 200 {
+		return fmt.Errorf("A book can have at most 200 chapter summaries")
+	}
+	for i := range chapters {
+		chapter := &chapters[i]
+		chapter.Title, chapter.Summary = strings.TrimSpace(chapter.Title), strings.TrimSpace(chapter.Summary)
+		if chapter.Title == "" || chapter.Summary == "" || utf8.RuneCountInString(chapter.Title) > 500 || utf8.RuneCountInString(chapter.Summary) > lib.MaxBookChapterSummaryRunes {
+			return fmt.Errorf("Each chapter needs a title (up to 500 characters) and summary (up to %d characters)", lib.MaxBookChapterSummaryRunes)
+		}
+	}
+	return nil
+}
+
+// LibraryBookChaptersHandler saves only chapter summaries, leaving other book fields untouched.
+func LibraryBookChaptersHandler(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if id <= 0 {
+		sendJobResponse(w, 404, nil, "Book not found")
+		return
+	}
+	var input struct {
+		Chapters *[]lib.BookChapter `json:"chapters"`
+	}
+	if !libraryJSONLimit(w, r, &input, 16<<20) {
+		return
+	}
+	if input.Chapters == nil {
+		sendJobResponse(w, 400, nil, "Chapter summaries are required")
+		return
+	}
+	if err := validateBookChapters(*input.Chapters); err != nil {
+		sendJobResponse(w, 400, nil, err.Error())
+		return
+	}
+	chapters, err := json.Marshal(input.Chapters)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not save chapter summaries")
+		return
+	}
+	tx, err := libraryTransaction(r)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not save chapter summaries")
+		return
+	}
+	defer tx.Rollback()
+	var found int64
+	if err = tx.QueryRowContext(r.Context(), "SELECT id FROM books WHERE id=? AND user_id=?", id, libraryUser(r)).Scan(&found); err == sql.ErrNoRows {
+		sendJobResponse(w, 404, nil, "Book not found")
+		return
+	} else if err != nil {
+		sendJobResponse(w, 500, nil, "Could not save chapter summaries")
+		return
+	}
+	if _, err = tx.ExecContext(r.Context(), "UPDATE books SET chapter_summaries=? WHERE id=? AND user_id=?", string(chapters), id, libraryUser(r)); err != nil {
+		sendJobResponse(w, 500, nil, "Could not save chapter summaries")
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		sendJobResponse(w, 500, nil, "Could not save chapter summaries")
+		return
+	}
+	sendJobResponse(w, 200, map[string]any{"id": id}, "")
+}
+
 func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 	user := libraryUser(r)
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -264,7 +333,7 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var book libraryBook
 	if r.Method != http.MethodDelete {
-		if !libraryJSON(w, r, &book) {
+		if !libraryJSONLimit(w, r, &book, 16<<20) {
 			return
 		}
 		book.Title, book.Author = strings.TrimSpace(book.Title), strings.TrimSpace(book.Author)
@@ -284,17 +353,9 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if book.Chapters != nil {
-			if len(*book.Chapters) > 200 {
-				sendJobResponse(w, 400, nil, "A book can have at most 200 chapter summaries")
+			if err := validateBookChapters(*book.Chapters); err != nil {
+				sendJobResponse(w, 400, nil, err.Error())
 				return
-			}
-			for i := range *book.Chapters {
-				chapter := &(*book.Chapters)[i]
-				chapter.Title, chapter.Summary = strings.TrimSpace(chapter.Title), strings.TrimSpace(chapter.Summary)
-				if chapter.Title == "" || chapter.Summary == "" || utf8.RuneCountInString(chapter.Title) > 500 || utf8.RuneCountInString(chapter.Summary) > 2000 {
-					sendJobResponse(w, 400, nil, "Each chapter needs a title (up to 500 characters) and summary (up to 2000 characters)")
-					return
-				}
 			}
 		}
 	}

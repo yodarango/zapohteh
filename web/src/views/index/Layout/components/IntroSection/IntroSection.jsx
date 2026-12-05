@@ -5,7 +5,7 @@ import { CategoryTree } from "@components/shared";
 import {
   API_COURSE_JOBS,
   API_GET_SUBJECTS,
-  ROUTE_LIBRARY,
+  ROUTE_LIBRARY_BOOKS,
   lessonPath,
   isVirtualSource,
 } from "@constants";
@@ -353,7 +353,7 @@ export const IntroSection = () => {
         ))}
       </div>
       <div className='lg:rounded-2xl lg:border lg:border-dr-border lg:bg-dr-surface-light lg:p-6'>
-        {books ? (libraryError ? <p role='alert' className='text-dr-danger'>{libraryError}</p> : libraryData ? <BookForm inline categories={libraryData.categories} lists={libraryData.lists} onClose={() => navigate(ROUTE_LIBRARY)} onSaved={() => navigate(ROUTE_LIBRARY)} /> : <Loading size={24} />) : <>
+        {books ? (libraryError ? <p role='alert' className='text-dr-danger'>{libraryError}</p> : libraryData ? <BookForm inline categories={libraryData.categories} lists={libraryData.lists} onClose={() => navigate(ROUTE_LIBRARY_BOOKS)} onSaved={() => navigate(ROUTE_LIBRARY_BOOKS)} /> : <Loading size={24} />) : <>
         <form onSubmit={handleSubmit} className='flex flex-col gap-4'>
           <fieldset disabled={loading} className='flex min-w-0 flex-col gap-3'>
             {/* Lesson source selector */}

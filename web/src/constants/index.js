@@ -6,6 +6,8 @@ export const ROUTE_AUTH_VERIFY = "/auth/verify";
 export const ROUTE_LEARN = "/learn";
 export const ROUTE_VIRTUALS = "/virtuals";
 export const ROUTE_LIBRARY = "/my-library";
+export const ROUTE_LIBRARY_BOOKS = `${ROUTE_LIBRARY}/books`;
+export const ROUTE_LIBRARY_LISTS = `${ROUTE_LIBRARY}/lists`;
 export const bookPath = (book) => `${ROUTE_LIBRARY}/${book.id}-${encodeURIComponent(Array.from(book.title.trim().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "")).slice(0, 80).join("") || "book")}`;
 export const API_LIBRARY = (import.meta.env.VITE_API_BASE || "/api") + "/library";
 export const ROUTE_VIRTUAL_READER = "/learn/virtual";

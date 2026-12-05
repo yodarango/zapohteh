@@ -1,12 +1,14 @@
 # My Library
 
-My Library (`/my-library`) catalogs physical books independently of courses and
+My Library catalogs physical books independently of courses and
 virtuals. Books have a required title and author, description, optional ISBN,
 optional publication date (year, year/month, or full date), optional cover, and
 optional free-text shelf location. Books share the subjects used by courses and
 Virtuals and may belong to multiple nested subjects and multiple flat lists.
 Manage subject hierarchy in Organization. Parent filters include descendants.
 List icons use the searchable Ionicons 7.1.0 catalog; subjects have colors and optional parents.
+The My Library navigation expands to Books (`/my-library/books`) and Lists
+(`/my-library/lists`); older `/my-library` links redirect to Books.
 Each book opens on its own `/my-library/{id}-{title}` page, with chapter summaries
 and a details panel. Book URLs use the ID for lookup, so duplicate or renamed titles
 do not collide. Chapter summaries can be edited or added manually; no chapter reading
@@ -83,6 +85,15 @@ can generate, edit, or add chapters for existing and manually created books. Cha
 research sends the catalog metadata to the AI provider and uses web search; it does
 not send the cover photo or book text for that step.
 
+Newly generated summaries request an in-depth explanation, a main idea, and two
+clearly identified real-life examples per chapter. Each summary can contain up to
+8,000 characters. On an existing book page, generated summaries appear immediately
+and are saved automatically; unrelated changes in the details editor still require
+saving. If automatic saving fails, retry from the summary section before leaving.
+New book drafts must still be saved. Existing summaries are unchanged unless regenerated.
+Depth depends on reliable information
+available for the edition, and generation may take longer for books with many chapters.
+
 Use the existing `OPEN_AI`, `OPENAI_MODEL`, `OPENAI_IMAGE_MODEL`,
 `OPENAI_RESPONSES_URL`, and `OPENAI_IMAGE_URL` configuration. The configured text
 model must support image input, web search and structured outputs; the image model must support
@@ -102,6 +113,7 @@ All routes are authenticated and owner-scoped:
 
 - `GET /api/library`: books, shared subjects (in `categories`), memberships, lists, allowed list icons.
 - `POST /api/library/books`; `PUT`/`DELETE /api/library/books/{id}`.
+- `PUT /api/library/books/{id}/chapters`: replace only that book's chapter summaries.
 - `GET`/`POST /api/library/books/{id}/excerpts`; `PUT`/`DELETE /api/library/books/{id}/excerpts/{excerptId}`. POST accepts JSON for manual entries or multipart `file`, `content`, and `pageReference` for a photo-backed entry.
 - `POST /api/library/books/{id}/excerpts/ocr`: multipart `file`, returns editable OCR text without saving an excerpt.
 - `POST /api/library/groups/lists` and `PUT`/`DELETE /api/library/groups/lists/{id}`.

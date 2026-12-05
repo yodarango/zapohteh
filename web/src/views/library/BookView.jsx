@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ROUTE_LIBRARY } from "@constants";
+import { ROUTE_LIBRARY_BOOKS } from "@constants";
 import { Button } from "@ds";
 import { BookDetailsPanel } from "./BookDetailsPanel";
 import { BookExcerpts } from "./BookExcerpts";
@@ -19,6 +19,9 @@ export function LibraryBookView() {
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [tab, setTab] = useState("summary");
+  const [chapterStatus, setChapterStatus] = useState("");
+  const [chapterSaving, setChapterSaving] = useState(false);
+  const [unsavedChapters, setUnsavedChapters] = useState(null);
   const excerptsRef = useRef(null);
   const detailsRef = useRef(null);
 
@@ -43,12 +46,31 @@ export function LibraryBookView() {
   }, [location.key, location.state]);
 
   const book = data?.books.find((item) => String(item.id) === id);
+  const saveChapters = async (chapters, warning = "") => {
+    setChapterSaving(true);
+    setChapterStatus("Saving chapter summaries…");
+    try {
+      await libraryRequest(`/books/${book.id}/chapters`, { method: "PUT", body: JSON.stringify({ chapters }) });
+      setUnsavedChapters(null);
+      setChapterStatus(`Chapter summaries saved.${warning ? ` ${warning}` : ""}`);
+    } catch (err) {
+      setUnsavedChapters({ chapters, warning });
+      setChapterStatus(`Chapter summaries could not be saved: ${err.message} They are displayed but will be lost if you leave this page.`);
+    } finally {
+      setChapterSaving(false);
+    }
+  };
+  const showGeneratedChapters = async (chapters, warning) => {
+    setData((current) => ({ ...current, books: current.books.map((item) => item.id === book.id ? { ...item, chapters } : item) }));
+    setTab("summary");
+    await saveChapters(chapters, warning);
+  };
   const remove = async () => {
     setBusy(true);
     setDeleteError("");
     try {
       await libraryRequest(`/books/${book.id}`, { method: "DELETE" });
-      navigate(ROUTE_LIBRARY);
+      navigate(ROUTE_LIBRARY_BOOKS);
     } catch (err) {
       setDeleteError(err.message);
     } finally {
@@ -75,7 +97,7 @@ export function LibraryBookView() {
     return (
       <div className='space-y-4'>
         <p>Book not found in your library.</p>
-        <Link to={ROUTE_LIBRARY} className='text-dr-accent'>
+        <Link to={ROUTE_LIBRARY_BOOKS} className='text-dr-accent'>
           Back to My Library
         </Link>
       </div>
@@ -181,6 +203,10 @@ export function LibraryBookView() {
                     Verify them against your edition.
                   </p>
                 </div>
+                {chapterStatus && <div role='status' className='rounded-xl border border-dr-border p-3 text-sm text-dr-text-muted'>
+                  <p>{chapterStatus}</p>
+                  {unsavedChapters && <button type='button' disabled={chapterSaving || chapterStatus === "Researching chapter summaries…"} onClick={() => saveChapters(unsavedChapters.chapters, unsavedChapters.warning)} className='mt-2 font-semibold text-dr-accent disabled:opacity-40'>Retry saving</button>}
+                </div>}
                 {book.chapters?.length ? (
                   <ol className='space-y-4'>
                     {book.chapters.map((chapter, index) => (
@@ -203,7 +229,7 @@ export function LibraryBookView() {
                 ) : (
                   <div className='rounded-xl border border-dashed border-dr-border p-5 text-sm text-dr-text-muted'>
                     <p>No chapter summaries yet.</p>
-                    <Button primary type='button' onClick={() => detailsRef.current?.createSummary()} className='mt-4'>Create summary</Button>
+                    <Button primary type='button' disabled={chapterSaving || chapterStatus === "Researching chapter summaries…"} onClick={() => detailsRef.current?.createSummary()} className='mt-4'>Create summary</Button>
                   </div>
                 )}
               </section>
@@ -230,7 +256,10 @@ export function LibraryBookView() {
         book={book}
         categories={data.categories}
         lists={data.lists}
-        onSaved={(updated) => setData((current) => ({ ...current, books: current.books.map((item) => item.id === updated.id ? updated : item) }))}
+        onSaved={(updated) => { setUnsavedChapters(null); setChapterStatus(""); setData((current) => ({ ...current, books: current.books.map((item) => item.id === updated.id ? updated : item) })); }}
+        onChaptersGenerated={showGeneratedChapters}
+        onChapterStatus={setChapterStatus}
+        chapterSaving={chapterSaving}
         onDelete={() => { setDeleteError(""); setDeleting(true); }}
       />
       {deleting && (

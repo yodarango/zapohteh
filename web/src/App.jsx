@@ -20,6 +20,7 @@ import {
   RouterProvider,
   Route,
   Outlet,
+  Navigate,
 } from "react-router-dom";
 import {
   ROUTE_AUTH_VERIFY,
@@ -35,6 +36,8 @@ import {
   ROUTE_SHARE,
   ROUTE_NOTIFICATIONS,
   ROUTE_LIBRARY,
+  ROUTE_LIBRARY_BOOKS,
+  ROUTE_LIBRARY_LISTS,
 } from "@constants";
 
 const router = createBrowserRouter(
@@ -45,7 +48,9 @@ const router = createBrowserRouter(
         <Route element={<MainLayout />} errorElement={<></>}>
           <Route path={ROUTE_HOME} element={<CoursesView key='courses' />} />
           <Route path={ROUTE_VIRTUALS} element={<CoursesView key='virtuals' virtuals />} />
-          <Route path={ROUTE_LIBRARY} element={<LibraryView />} />
+          <Route path={ROUTE_LIBRARY} element={<Navigate to={ROUTE_LIBRARY_BOOKS} replace />} />
+          <Route path={ROUTE_LIBRARY_BOOKS} element={<LibraryView />} />
+          <Route path={ROUTE_LIBRARY_LISTS} element={<LibraryView />} />
           <Route path={`${ROUTE_LIBRARY}/:bookName`} element={<LibraryBookView />} />
           <Route path={ROUTE_CREATE} element={<IndexView />} />
           <Route path={ROUTE_NOTIFICATIONS} element={<NotificationsView />} />

@@ -30,6 +30,7 @@ func Router() http.Handler {
 	mux.HandleFunc("POST /api/library/books", models.Authenticate(LibraryBookHandler))
 	mux.HandleFunc("PUT /api/library/books/{id}", models.Authenticate(LibraryBookHandler))
 	mux.HandleFunc("DELETE /api/library/books/{id}", models.Authenticate(LibraryBookHandler))
+	mux.HandleFunc("PUT /api/library/books/{id}/chapters", models.Authenticate(LibraryBookChaptersHandler))
 	mux.HandleFunc("GET /api/library/books/{id}/excerpts", models.Authenticate(LibraryExcerptsHandler))
 	mux.HandleFunc("POST /api/library/books/{id}/excerpts", models.Authenticate(LibraryExcerptsHandler))
 	mux.HandleFunc("PUT /api/library/books/{id}/excerpts/{excerptId}", models.Authenticate(LibraryExcerptsHandler))

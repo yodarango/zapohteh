@@ -72,7 +72,8 @@ export const MainLayout = () => {
   const { pathname, state: locationState, key: locationKey } = useLocation();
   const studyMatch = useMatch(`${ROUTE_LEARN}/:topic`);
   const virtualMatch = useMatch(`${ROUTE_VIRTUAL_READER}/:topic`);
-  const libraryBookMatch = useMatch(`${ROUTE_LIBRARY}/:bookName`);
+  const libraryMatch = useMatch(`${ROUTE_LIBRARY}/:bookName`);
+  const libraryBookMatch = libraryMatch && /^[1-9]\d*-/.test(libraryMatch.params.bookName);
   const isStudyPage = !!(studyMatch || virtualMatch || libraryBookMatch);
   const isLessonPage = !!(studyMatch || virtualMatch);
 

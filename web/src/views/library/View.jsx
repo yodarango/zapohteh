@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import { ROUTE_CREATE, bookPath } from "@constants";
+import { Link, useMatch, useNavigate, useSearchParams } from "react-router-dom";
+import { ROUTE_CREATE, ROUTE_LIBRARY_BOOKS, ROUTE_LIBRARY_LISTS, bookPath } from "@constants";
 import { Button, Select } from "@ds";
 import { CompletionButton } from "@components/shared";
 import { GroupForm } from "./GroupForm";
@@ -11,16 +11,24 @@ import { categoryPath, descendantIds, libraryRequest } from "./libraryApi";
 const empty = { books: [], categories: [], lists: [], icons: [] };
 
 export function LibraryView() {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = useMatch(ROUTE_LIBRARY_LISTS) ? "lists" : "books";
+  const list = searchParams.get("list") || "";
+  const setList = (value) => setSearchParams((current) => {
+    const next = new URLSearchParams(current);
+    if (value) next.set("list", value);
+    else next.delete("list");
+    return next;
+  });
   const [data, setData] = useState(empty);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
-  const [list, setList] = useState("");
   const [location, setLocation] = useState("");
   const [sort, setSort] = useState("recent");
-  const [tab, setTab] = useState("books");
   const [editor, setEditor] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -141,23 +149,6 @@ export function LibraryView() {
           </p>
         </div>
       </header>
-      <div className='flex flex-wrap gap-2 border-b border-dr-border pb-3'>
-        {[
-          { id: "books", label: "Books", icon: "book-outline" },
-          { id: "lists", label: "Lists", icon: "list-outline" },
-        ].map((item) => (
-          <button
-            key={item.id}
-            type='button'
-            aria-pressed={tab === item.id}
-            onClick={() => setTab(item.id)}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${tab === item.id ? "bg-dr-accent-light text-dr-accent" : "text-dr-text-muted hover:bg-dr-surface-light"}`}
-          >
-            <ion-icon name={item.icon} aria-hidden='true' />
-            {item.label}
-          </button>
-        ))}
-      </div>
       {error && (
         <div
           role='alert'
@@ -396,9 +387,8 @@ export function LibraryView() {
                     <button
                       type='button'
                       onClick={() => {
-                        setList(String(item.id));
                         setCategory("");
-                        setTab("books");
+                        navigate(`${ROUTE_LIBRARY_BOOKS}?list=${encodeURIComponent(item.id)}`);
                       }}
                       className='rounded-lg px-3 py-2 text-sm text-dr-accent'
                     >
