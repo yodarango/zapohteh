@@ -1,3 +1,4 @@
+/* eslint-disable react/prop-types */
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Modal, Input, Loading } from "@ds";
 import { API_USERS_SEARCH, API_COURSE_COLLABORATORS } from "@constants";
@@ -30,7 +31,7 @@ const UserAvatar = ({ avatar, name }) => {
  * Below, the current collaborators are listed with their status and a remove action.
  * *************************************************************************************************
  */
-export const CollaborateModal = ({ open, onClose, topic }) => {
+export const CollaborateModal = ({ open, onClose, topic, initialSearch = "" }) => {
   const { showToast } = useAppContext();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
@@ -60,11 +61,11 @@ export const CollaborateModal = ({ open, onClose, topic }) => {
 
   useEffect(() => {
     if (open) {
-      setQuery("");
+      setQuery(initialSearch);
       setResults([]);
       loadCollaborators();
     }
-  }, [open, loadCollaborators]);
+  }, [open, loadCollaborators, initialSearch]);
 
   // debounced user search
   useEffect(() => {

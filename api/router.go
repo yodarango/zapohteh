@@ -78,6 +78,7 @@ func Router() http.Handler {
 	mux.HandleFunc(constants.ROUTE_DELETE_COURSE_SHARE, models.Authenticate(UnshareCourse))
 	// public shared-lesson route (no authentication required)
 	mux.HandleFunc(constants.ROUTE_GET_SHARED_LESSON, GetSharedLesson)
+	mux.HandleFunc("POST /api/share/{token}/collaboration-request", models.Authenticate(RequestCollaboration))
 
 	// lesson collaboration
 	mux.HandleFunc(constants.ROUTE_GET_USERS_SEARCH, models.Authenticate(SearchUsers))

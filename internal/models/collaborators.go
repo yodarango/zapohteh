@@ -110,7 +110,25 @@ func InviteCollaborator(ownerId uint, courseTitle, username string) error {
 		return fmt.Errorf("you cannot invite yourself")
 	}
 
-	_, err = ModelsRepo.DB.Conn.Exec(`
+	tx, err := ModelsRepo.DB.Conn.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to send invitation: %w", err)
+	}
+	defer tx.Rollback()
+	// Serialize invitations with requests for this course.
+	var lockedID int
+	if err := tx.QueryRow(`SELECT id FROM courses WHERE id=? AND user_id=? FOR UPDATE`, courseId, ownerId).Scan(&lockedID); err != nil {
+		return fmt.Errorf("course not found")
+	}
+	var existing string
+	err = tx.QueryRow(`SELECT status FROM course_collaborators WHERE course_id=? AND user_id=?`, courseId, inviteeId).Scan(&existing)
+	if err != nil && err != sql.ErrNoRows {
+		return fmt.Errorf("failed to check invitation: %w", err)
+	}
+	if existing == "pending" || existing == "accepted" {
+		return fmt.Errorf("user is already invited or collaborating")
+	}
+	_, err = tx.Exec(`
 		INSERT INTO course_collaborators (course_id, user_id, invited_by, status)
 		VALUES (?, ?, ?, 'pending')
 		ON DUPLICATE KEY UPDATE
@@ -121,7 +139,19 @@ func InviteCollaborator(ownerId uint, courseTitle, username string) error {
 	if err != nil {
 		return fmt.Errorf("failed to send invitation: %w", err)
 	}
-	return nil
+	result, err := tx.Exec(`UPDATE collaboration_requests SET status='invited' WHERE course_id=? AND user_id=? AND status='pending'`, courseId, inviteeId)
+	if err != nil {
+		return fmt.Errorf("failed to update request: %w", err)
+	}
+	if count, err := result.RowsAffected(); err != nil {
+		return err
+	} else if count > 0 {
+		if _, err := tx.Exec(`INSERT INTO collaboration_emails(user_id,kind,actor_username,course_title)
+			SELECT ?, 'invitation', username, ? FROM users WHERE id=?`, inviteeId, courseTitle, ownerId); err != nil {
+			return fmt.Errorf("failed to queue invitation email: %w", err)
+		}
+	}
+	return tx.Commit()
 }
 
 /**************************************************************************************

@@ -4,6 +4,7 @@ import { Checkbox } from "@ds";
 import { API_NOTIFICATIONS, ROUTE_CREATE, lessonPath, isVirtualSource } from "@constants";
 import { authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
+import { CollaborateModal } from "../learn/CollaborateModal";
 
 const buttonStyle =
   "rounded-lg border border-dr-border px-3 py-1.5 text-xs font-semibold text-dr-text transition-colors hover:bg-dr-surface-light disabled:cursor-not-allowed disabled:opacity-50";
@@ -18,6 +19,8 @@ function labelFor(item) {
       return `Creation of “${item.courseTitle}” was interrupted.`;
     case "invitation":
       return `@${item.actorUsername} invited you to collaborate on “${item.courseTitle}”.`;
+    case "collaboration_request":
+      return `@${item.actorUsername} requested to collaborate on “${item.courseTitle}”.`;
     default:
       return "Notification";
   }
@@ -42,6 +45,7 @@ export const NotificationsView = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [requestLesson, setRequestLesson] = useState(null);
   const requestVersion = useRef(0);
   const markReadOnOpen = useRef(null);
   const markReadErrorReported = useRef(false);
@@ -196,7 +200,7 @@ export const NotificationsView = () => {
 
   const openItem = async (item) => {
     if (!item.read && !(await action("read", [item.id]))) return;
-    if (item.type === "course_succeeded")
+    if (item.type === "course_succeeded" || item.type === "collaboration_request")
       navigate(lessonPath(item.courseTitle, item.source));
     else navigate(`${ROUTE_CREATE}?type=${isVirtualSource(item.source) ? "virtuals" : "courses"}`);
   };
@@ -212,7 +216,7 @@ export const NotificationsView = () => {
         <div>
           <h1 className='text-2xl font-bold text-dr-text'>Notifications</h1>
           <p className='mt-1 text-sm text-dr-text-muted'>
-            Course updates and collaboration invitations.
+            Course updates, collaboration requests and invitations.
           </p>
         </div>
         <button
@@ -249,7 +253,7 @@ export const NotificationsView = () => {
           >
             <option value='all'>All types</option>
             <option value='course'>Course creation</option>
-            <option value='invitation'>Invitations</option>
+            <option value='invitation'>Collaboration</option>
           </select>
         </label>
       </div>
@@ -398,19 +402,24 @@ export const NotificationsView = () => {
                       </button>
                     </>
                   )}
+                  {item.type === "collaboration_request" && item.courseAvailable && (
+                    <button type='button' className={buttonStyle} disabled={busy} onClick={() => setRequestLesson({ title: item.courseTitle, username: item.actorUsername })}>
+                      Invite @{item.actorUsername}
+                    </button>
+                  )}
                   {item.type !== "invitation" && (
                     <button
                       type='button'
                       className={buttonStyle}
                       disabled={
                         busy ||
-                        (item.type === "course_succeeded" &&
+                        ((item.type === "course_succeeded" || item.type === "collaboration_request") &&
                           !item.courseAvailable)
                       }
                       onClick={() => openItem(item)}
                     >
-                      {item.type === "course_succeeded"
-                        ? "Open course"
+                      {item.type === "course_succeeded" || item.type === "collaboration_request"
+                        ? "Open lesson"
                         : "View creation"}
                     </button>
                   )}
@@ -462,6 +471,7 @@ export const NotificationsView = () => {
           Load more
         </button>
       )}
+      {requestLesson && <CollaborateModal open onClose={() => setRequestLesson(null)} topic={requestLesson.title} initialSearch={requestLesson.username} />}
     </section>
   );
 };

@@ -65,7 +65,7 @@ func ListNotifications(w http.ResponseWriter, r *http.Request) {
 	if kind == "course" {
 		query += ` AND n.type IN ('course_succeeded','course_failed','course_interrupted')`
 	} else if kind == "invitation" {
-		query += ` AND n.type='invitation'`
+		query += ` AND n.type IN ('invitation','collaboration_request')`
 	}
 	if before > 0 {
 		query += ` AND n.id < ?`
@@ -139,8 +139,24 @@ func RespondToNotificationInvitation(w http.ResponseWriter, r *http.Request) {
 	if body.Action == "accept" {
 		status = "accepted"
 	}
-	result, err := RouterConfig.DB.Conn.Exec(`UPDATE course_collaborators SET status=?,updated_at=CURRENT_TIMESTAMP
-		WHERE user_id=? AND status='pending' AND id=(SELECT invitation_id FROM notifications WHERE id=? AND user_id=? AND type='invitation' AND invitation_status='pending')`, status, user.Id, id, user.Id)
+	tx, err := RouterConfig.DB.Conn.BeginTx(r.Context(), nil)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not respond to invitation")
+		return
+	}
+	defer tx.Rollback()
+	var invitationID int64
+	err = tx.QueryRowContext(r.Context(), `SELECT invitation_id FROM notifications WHERE id=? AND user_id=? AND type='invitation' AND invitation_status='pending' FOR UPDATE`, id, user.Id).Scan(&invitationID)
+	if err == sql.ErrNoRows {
+		sendJobResponse(w, 409, nil, "This invitation is no longer available")
+		return
+	}
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not respond to invitation")
+		return
+	}
+	result, err := tx.ExecContext(r.Context(), `UPDATE course_collaborators SET status=?,updated_at=CURRENT_TIMESTAMP
+		WHERE user_id=? AND status='pending' AND id=?`, status, user.Id, invitationID)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not respond to invitation")
 		return
@@ -152,6 +168,10 @@ func RespondToNotificationInvitation(w http.ResponseWriter, r *http.Request) {
 	}
 	if affected == 0 {
 		sendJobResponse(w, 409, nil, "This invitation is no longer available")
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		sendJobResponse(w, 500, nil, "Could not respond to invitation")
 		return
 	}
 	sendJobResponse(w, 200, map[string]string{"message": "Invitation " + status}, "")

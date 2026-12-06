@@ -285,6 +285,9 @@ func StartCourseJobWorkers() error {
 	if err != nil {
 		return err
 	}
+	if _, err = db.Exec(`UPDATE collaboration_emails SET status='pending' WHERE status='sending'`); err != nil {
+		return err
+	}
 	go func() {
 		for {
 			if err := processCourseJob(); err != nil {
@@ -305,6 +308,9 @@ func StartCourseJobWorkers() error {
 		for {
 			if err := processCourseNotification(); err != nil {
 				log.Printf("course notification worker: %v", err)
+			}
+			if err := processCollaborationEmail(); err != nil {
+				log.Printf("collaboration email worker: %v", err)
 			}
 			time.Sleep(5 * time.Second)
 		}

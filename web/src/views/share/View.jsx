@@ -165,6 +165,8 @@ export const ShareView = () => {
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState("login");
   const [permissionsOpen, setPermissionsOpen] = useState(false);
+  const [requesting, setRequesting] = useState(false);
+  const [requestSent, setRequestSent] = useState(false);
   const [collaboratorsOpen, setCollaboratorsOpen] = useState(false);
   const [viewingHighlight, setViewingHighlight] = useState(null);
   const contentRef = useRef(null);
@@ -175,6 +177,7 @@ export const ShareView = () => {
     setError("");
     setLesson(null);
     setViewingHighlight(null);
+    setRequestSent(false);
     fetch(`${API_GET_SHARED_LESSON}/${encodeURIComponent(token)}`, { headers: authHeaders(null), signal: controller.signal })
       .then(async (response) => {
         const result = await response.json();
@@ -222,6 +225,23 @@ export const ShareView = () => {
     else if (lesson.access === "owner") setCollaboratorsOpen(true);
     else if (lesson.access === "collaborator") navigate(lessonPath(lesson.title, lesson.source));
     else setPermissionsOpen(true);
+  };
+
+  const requestCollaboration = async () => {
+    setRequesting(true);
+    try {
+      const response = await fetch(`${API_GET_SHARED_LESSON}/${encodeURIComponent(token)}/collaboration-request`, {
+        method: "POST", headers: authHeaders(),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.errors || result.error || "Could not send request");
+      setRequestSent(true);
+      showToast({ type: "success", message: result.data?.message || "Request sent" });
+    } catch (err) {
+      showToast({ type: "danger", message: err.message || "Could not send request" });
+    } finally {
+      setRequesting(false);
+    }
   };
 
   const download = () => {
@@ -287,7 +307,12 @@ export const ShareView = () => {
         <div className='flex flex-col gap-4'><p className='text-sm text-dr-text-muted'>Sign in to collaborate on this lesson. The owner must invite you first.</p>{authMode === "login" ? <LoginForm /> : <SignupForm />}<Button secondary onClick={() => setAuthMode(authMode === "login" ? "signup" : "login")}>{authMode === "login" ? "Sign Up Instead" : "Sign In Instead"}</Button></div>
       </Modal>
       <Modal open={permissionsOpen} onClose={() => setPermissionsOpen(false)} title='Collaboration access'>
-        <p className='text-sm text-dr-text'>Ask @{lesson?.owner} to invite you as a collaborator, then accept the invitation to edit this lesson.</p>
+        <div className='flex flex-col gap-4'>
+          <p className='text-sm text-dr-text'>Ask @{lesson?.owner} to invite you as a collaborator, then accept the invitation to edit this lesson.</p>
+          <Button primary type='button' disabled={requesting || requestSent} isLoading={requesting} onClick={requestCollaboration} className='disabled:opacity-50 disabled:cursor-not-allowed'>
+            {requestSent ? "Request sent" : "Request collaboration"}
+          </Button>
+        </div>
       </Modal>
       <Modal open={viewingHighlight != null} onClose={() => setViewingHighlight(null)} title={viewingHighlight?.label ? `Note: ${viewingHighlight.label}` : "Note"} zIndex={30}>
         <div className='flex flex-col gap-4'>

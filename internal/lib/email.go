@@ -45,6 +45,36 @@ func (es *EmailService) SendCourseReadyEmail(toEmail, firstName, title string, v
 	return smtp.SendMail(es.SMTPHost+":"+es.SMTPPort, auth, es.FromEmail, []string{toEmail}, []byte(message))
 }
 
+// SendCollaborationEmail links to the in-app inbox, where the owner can see
+// the requester or the invitee can accept the invitation.
+func (es *EmailService) SendCollaborationEmail(toEmail, firstName, kind, actor, title string) error {
+	if es.SMTPHost == "" || es.SMTPPort == "" || es.SMTPUsername == "" || es.SMTPPassword == "" || es.FromEmail == "" {
+		return fmt.Errorf("SMTP configuration is incomplete")
+	}
+	baseURL := strings.TrimRight(os.Getenv("BASE_URL"), "/")
+	parsed, err := url.Parse(baseURL)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return fmt.Errorf("BASE_URL must be an absolute HTTP or HTTPS URL")
+	}
+	messageText, subject := "requested to collaborate on", "Collaboration request"
+	if kind == "invitation" {
+		messageText, subject = "invited you to collaborate on", "Collaboration invitation"
+	} else if kind != "request" {
+		return fmt.Errorf("invalid collaboration email kind")
+	}
+	tmpl, err := template.New("collaboration").Parse(`<p>Hi {{.Name}},</p><p>@{{.Actor}} {{.Message}} “{{.Title}}”.</p><p><a href="{{.URL}}">View your notifications</a></p>`)
+	if err != nil {
+		return err
+	}
+	var body bytes.Buffer
+	if err := tmpl.Execute(&body, struct{ Name, Actor, Message, Title, URL string }{firstName, actor, messageText, title, baseURL + "/notifications"}); err != nil {
+		return err
+	}
+	message := fmt.Sprintf("To: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n%s", toEmail, subject, body.String())
+	auth := smtp.PlainAuth("", es.SMTPUsername, es.SMTPPassword, es.SMTPHost)
+	return smtp.SendMail(es.SMTPHost+":"+es.SMTPPort, auth, es.FromEmail, []string{toEmail}, []byte(message))
+}
+
 type VerificationEmailData struct {
 	FirstName        string
 	VerificationCode string
