@@ -1,13 +1,13 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useId, useRef, useState } from "react";
 
-export const Tooltip = ({ children, label = "More information", hoverTrigger, className = "" }) => {
+export const Tooltip = ({ children, label = "More information", hoverTrigger, className = "", interactive = false }) => {
   const [open, setOpen] = useState(false);
   const containerRef = useRef(null);
   const id = useId();
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || interactive) return;
     const closeOnOutsideClick = (event) => {
       if (!containerRef.current?.contains(event.target)) setOpen(false);
     };
@@ -20,7 +20,11 @@ export const Tooltip = ({ children, label = "More information", hoverTrigger, cl
       document.removeEventListener("pointerdown", closeOnOutsideClick);
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [open]);
+  }, [open, interactive]);
+
+  if (interactive) {
+    return <span role='group' aria-label={label} className={`inline-flex items-center gap-1 rounded-lg border border-dr-border bg-dr-surface p-1 text-dr-text shadow-lg ${className}`}>{children}</span>;
+  }
 
   return (
     <span

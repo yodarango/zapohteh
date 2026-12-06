@@ -32,6 +32,12 @@ export function indexVirtualWords(root) {
 
   return {
     count: words.length,
+    wordAt(node, offset) {
+      const start = offsets.get(node);
+      if (start == null) return -1;
+      const position = start + offset;
+      return words.findIndex((word) => word.start <= position && position <= word.end);
+    },
     selectedWord(selection) {
       if (!selection?.rangeCount || selection.isCollapsed) return -1;
       const range = selection.getRangeAt(0);

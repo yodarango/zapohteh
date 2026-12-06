@@ -14,12 +14,16 @@ import { findHighlightMatches } from "../learn/highlightMatches";
 import logo from "../../../public/logo.webp";
 import "./share.css";
 
+const highlightColor = (highlight, lesson) =>
+  highlight?.color || lesson?.userHighlights?.find((item) => item.id === highlight?.highlightId)?.color || "#ffeb3b";
+
 // Build the outline from the rendered document, so Setext headings, inline
 // formatting, repeated titles and headings inside imported lessons all work.
 function renderLesson(lesson) {
   const doc = new DOMParser().parseFromString(marked.parse(lesson?.content || "", { async: false }), "text/html");
   if (lesson?.bibliography) {
     const section = doc.createElement("section");
+    section.dataset.sharedBibliography = "";
     section.innerHTML = `<h2>Bibliography</h2>${marked.parse(lesson.bibliography, { async: false })}`;
     doc.body.appendChild(section);
   }
@@ -28,52 +32,84 @@ function renderLesson(lesson) {
     heading.id = id;
     return { id, title: heading.textContent.trim() || "Untitled", level: Number(heading.tagName.slice(1)) };
   });
-  const groups = new Map();
-  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
-  let chapter = "";
-  let nextTitle = 0;
-  let node;
-  while ((node = walker.nextNode())) {
-    const heading = node.parentElement?.closest("h1,h2,h3,h4,h5,h6");
-    if (heading && !heading.dataset.sharedVisited) {
-      heading.dataset.sharedVisited = "true";
-      const title = heading.textContent.trim();
-      if (lesson?.imported && Array.isArray(lesson.chapters)) {
-        if (title === lesson.chapters[nextTitle]) { chapter = title; nextTitle++; }
-      } else if (heading.tagName === "H2") chapter = title;
+  // Re-index after each highlight, just as in the main reader. This preserves
+  // offsets for multiple highlights and avoids nesting overlapping marks.
+  (lesson?.highlights || []).forEach((highlight, highlightIndex) => {
+    if (!highlight.text) return;
+    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+    const visitedHeadings = new WeakSet();
+    const chapterHeadings = new WeakSet();
+    const nodes = [];
+    let chapter = "";
+    let nextTitle = 0;
+    let text = "";
+    let previousBlock = null;
+    let node;
+    while ((node = walker.nextNode())) {
+      const parent = node.parentElement;
+      if (parent?.closest("[data-shared-bibliography],script,style")) continue;
+      const heading = parent?.closest("h1,h2,h3,h4,h5,h6");
+      if (heading && !visitedHeadings.has(heading)) {
+        visitedHeadings.add(heading);
+        const title = heading.textContent.trim();
+        if (lesson.imported && Array.isArray(lesson.chapters)) {
+          if (title === lesson.chapters[nextTitle]) {
+            chapter = title;
+            nextTitle++;
+            chapterHeadings.add(heading);
+          }
+        } else if (heading.tagName === "H2") {
+          chapter = title;
+          chapterHeadings.add(heading);
+        }
+      }
+      if (chapter !== (highlight.chapter || "") || (heading && chapterHeadings.has(heading))) continue;
+      if (parent?.closest("mark.highlight,button")) { text += "\0"; continue; }
+      const block = parent?.closest("p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td,th");
+      if (previousBlock && block !== previousBlock) text += "\n";
+      const start = text.length;
+      text += node.textContent;
+      nodes.push({ node, start, end: text.length });
+      previousBlock = block;
     }
-    if (heading || node.parentElement?.closest("script,style")) continue;
-    if (!groups.has(chapter)) groups.set(chapter, { text: "", nodes: [], previousBlock: null });
-    const group = groups.get(chapter);
-    const block = node.parentElement?.closest("p,li,blockquote,pre,td,th");
-    if (group.previousBlock && block !== group.previousBlock) group.text += "\n";
-    const start = group.text.length;
-    group.text += node.textContent;
-    group.nodes.push({ node, start, end: group.text.length });
-    group.previousBlock = block;
-  }
-  doc.body.querySelectorAll("[data-shared-visited]").forEach((heading) => heading.removeAttribute("data-shared-visited"));
-  // Work backwards so splitting text nodes does not invalidate later offsets.
-  const pieces = [];
-  (lesson?.highlights || []).forEach((highlight) => {
-    const group = groups.get(highlight.chapter || "");
-    if (!group || !highlight.text) return;
-    findHighlightMatches(group.text, highlight.text).flat().forEach(({ start, end }) => {
-      group.nodes.forEach((entry) => {
-        if (entry.start < end && entry.end > start) pieces.push({ ...entry, start: Math.max(start, entry.start) - entry.start, end: Math.min(end, entry.end) - entry.start, highlight });
-      });
+
+    const pieces = [];
+    findHighlightMatches(text, highlight.text).forEach((ranges) => {
+      const matchPieces = [];
+      ranges.forEach(({ start, end }) => nodes.forEach((entry) => {
+        if (entry.start < end && entry.end > start) matchPieces.push({
+          node: entry.node,
+          start: Math.max(start, entry.start) - entry.start,
+          end: Math.min(end, entry.end) - entry.start,
+        });
+      }));
+      if (matchPieces.length) matchPieces[matchPieces.length - 1].showAction = true;
+      pieces.push(...matchPieces);
     });
-  });
-  pieces.reverse().forEach(({ node: textNode, start, end, highlight }) => {
-    if (!textNode.parentNode || end > textNode.length) return;
-    textNode.splitText(end);
-    const selected = textNode.splitText(start);
-    const mark = doc.createElement("mark");
-    mark.className = "highlight rounded-md px-1 py-0.5 box-decoration-clone font-normal";
-    mark.style.backgroundColor = highlight.color || "#ffeb3b";
-    if (highlight.note) mark.title = highlight.note;
-    selected.replaceWith(mark);
-    mark.appendChild(selected);
+    pieces.reverse().forEach(({ node: textNode, start, end, showAction }) => {
+      textNode.splitText(end);
+      const selected = textNode.splitText(start);
+      const mark = doc.createElement("mark");
+      mark.className = "highlight rounded-md px-1 py-0.5 box-decoration-clone font-normal";
+      const color = highlightColor(highlight, lesson);
+      mark.style.backgroundColor = color;
+      selected.replaceWith(mark);
+      mark.appendChild(selected);
+      if (showAction) {
+        const button = doc.createElement("button");
+        button.type = "button";
+        button.className = "shared-highlight-note ml-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-dr-text/40 text-dr-text text-[10px] leading-none align-middle";
+        button.style.backgroundColor = color;
+        button.dataset.highlightIndex = String(highlightIndex);
+        button.setAttribute("aria-label", "View highlight note");
+        button.title = "View highlight note";
+        const icon = doc.createElement("ion-icon");
+        icon.setAttribute("name", "document-outline");
+        icon.style.filter = "drop-shadow(0 0 1px white)";
+        button.appendChild(icon);
+        mark.appendChild(button);
+      }
+    });
   });
   return { html: doc.body.innerHTML, headings };
 }
@@ -111,7 +147,7 @@ function NoteCard({ note }) {
         {note.updatedAt && <time className='ml-auto shrink-0 text-xs text-dr-text-muted' dateTime={note.updatedAt}>{new Date(note.updatedAt).toLocaleDateString()}</time>}
       </div>
       {note.chapter && <p className='mb-1 text-xs text-dr-text-muted'>{note.chapter}</p>}
-      {note.text && <blockquote className='mb-2 border-l-2 border-dr-accent pl-2 text-xs italic text-dr-text-muted'>{note.text}</blockquote>}
+      {note.text && <blockquote className='mb-2 border-l-2 border-dr-accent pl-2 text-xs italic text-dr-text-muted' style={{ borderLeftColor: note.color }}>{note.text}</blockquote>}
       <div className='research-content text-sm text-dr-text' dangerouslySetInnerHTML={{ __html: marked.parse(note.body || "", { async: false }) }} />
     </article>
   );
@@ -130,6 +166,7 @@ export const ShareView = () => {
   const [authMode, setAuthMode] = useState("login");
   const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [collaboratorsOpen, setCollaboratorsOpen] = useState(false);
+  const [viewingHighlight, setViewingHighlight] = useState(null);
   const contentRef = useRef(null);
 
   useEffect(() => {
@@ -137,6 +174,7 @@ export const ShareView = () => {
     setLoading(true);
     setError("");
     setLesson(null);
+    setViewingHighlight(null);
     fetch(`${API_GET_SHARED_LESSON}/${encodeURIComponent(token)}`, { headers: authHeaders(null), signal: controller.signal })
       .then(async (response) => {
         const result = await response.json();
@@ -162,7 +200,7 @@ export const ShareView = () => {
   const notes = useMemo(() => [
     ...(lesson?.notes || []).filter((note) => (note.body || "").trim()),
     ...(lesson?.highlights || []).filter((highlight) => (highlight.note || "").trim()).map((highlight) => ({
-      author: lesson.owner, body: highlight.note, text: highlight.text, chapter: highlight.chapter,
+      author: lesson.owner, body: highlight.note, text: highlight.text, chapter: highlight.chapter, color: highlightColor(highlight, lesson),
     })),
   ], [lesson]);
 
@@ -170,6 +208,13 @@ export const ShareView = () => {
     event.preventDefault();
     contentRef.current?.querySelector(`#${id}`)?.scrollIntoView({ block: "start" });
     if (window.matchMedia("(max-width: 999px)").matches) setOutlineOpen(false);
+  };
+
+  const handleContentClick = (event) => {
+    const button = event.target.closest("button.shared-highlight-note");
+    if (!button || !event.currentTarget.contains(button)) return;
+    const highlight = lesson?.highlights?.[Number(button.dataset.highlightIndex)];
+    if (highlight) setViewingHighlight(highlight);
   };
 
   const collaborate = () => {
@@ -195,6 +240,7 @@ export const ShareView = () => {
     }
     const body = doc.createElement("div");
     body.innerHTML = rendered.html;
+    body.querySelectorAll("button.shared-highlight-note").forEach((button) => button.remove());
     body.querySelectorAll('img[src^="/data/"]').forEach((image) => { image.src = new URL(image.getAttribute("src"), API_BASE.startsWith("http") ? new URL(API_BASE).origin : window.location.origin).href; });
     doc.body.appendChild(body);
     win.focus();
@@ -223,7 +269,7 @@ export const ShareView = () => {
           <main ref={contentRef} className='share-reader'>
             <div className='share-reader-content'>
               {lesson.coverImagePath && <Thumbnail src={lesson.coverImagePath} alt={lesson.title} className='mb-6 h-48 w-full rounded-2xl' />}
-              <div className='research-content' dangerouslySetInnerHTML={{ __html: rendered.html }} />
+              <div className='research-content' onClick={handleContentClick} dangerouslySetInnerHTML={{ __html: rendered.html }} />
             </div>
           </main>
           <nav className={`share-outline ${outlineOpen ? "is-open" : "is-closed"}`} aria-label='Lesson headings'>
@@ -242,6 +288,14 @@ export const ShareView = () => {
       </Modal>
       <Modal open={permissionsOpen} onClose={() => setPermissionsOpen(false)} title='Collaboration access'>
         <p className='text-sm text-dr-text'>Ask @{lesson?.owner} to invite you as a collaborator, then accept the invitation to edit this lesson.</p>
+      </Modal>
+      <Modal open={viewingHighlight != null} onClose={() => setViewingHighlight(null)} title={viewingHighlight?.label ? `Note: ${viewingHighlight.label}` : "Note"} zIndex={30}>
+        <div className='flex flex-col gap-4'>
+          {viewingHighlight?.chapter && <p className='text-xs font-medium text-dr-text-muted'>{viewingHighlight.chapter}</p>}
+          {viewingHighlight?.text && <div className='rounded-xl border-l-4 bg-dr-surface-light p-3' style={{ borderLeftColor: highlightColor(viewingHighlight, lesson) }}><p className='text-sm italic text-dr-text'>&quot;{viewingHighlight.text}&quot;</p></div>}
+          <div className='rounded-xl bg-dr-surface-light p-3'><p className='text-sm text-dr-text'>{viewingHighlight?.note || "No note"}</p></div>
+          <div className='flex justify-end'><Button secondary onClick={() => setViewingHighlight(null)}>Close</Button></div>
+        </div>
       </Modal>
       {lesson?.access === "owner" && <CollaborateModal open={collaboratorsOpen} onClose={() => setCollaboratorsOpen(false)} topic={lesson.title} />}
     </div>

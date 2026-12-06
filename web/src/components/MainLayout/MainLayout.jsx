@@ -69,6 +69,10 @@ export const MainLayout = () => {
   const [desktopNavWidth, setDesktopNavWidth] = useState(MIN_SIDEBAR_WIDTH);
   const [mobileNavWidth, setMobileNavWidth] = useState(MIN_SIDEBAR_WIDTH);
   const [readingProgress, setReadingProgress] = useState(null);
+  const [touchDevice, setTouchDevice] = useState(() => window.matchMedia("(any-pointer: coarse)").matches);
+  const [touchPanelOpen, setTouchPanelOpen] = useState(false);
+  const [touchHighlightActive, setTouchHighlightActive] = useState(false);
+  const [touchHighlightData, setTouchHighlightData] = useState({ highlights: [], selectedId: null });
   const { pathname, state: locationState, key: locationKey } = useLocation();
   const studyMatch = useMatch(`${ROUTE_LEARN}/:topic`);
   const virtualMatch = useMatch(`${ROUTE_VIRTUAL_READER}/:topic`);
@@ -76,6 +80,19 @@ export const MainLayout = () => {
   const libraryBookMatch = libraryMatch && /^[1-9]\d*-/.test(libraryMatch.params.bookName);
   const isStudyPage = !!(studyMatch || virtualMatch || libraryBookMatch);
   const isLessonPage = !!(studyMatch || virtualMatch);
+
+  useEffect(() => {
+    const media = window.matchMedia("(any-pointer: coarse)");
+    const change = (event) => setTouchDevice(event.matches);
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
+  }, []);
+
+  useEffect(() => {
+    setTouchPanelOpen(false);
+    setTouchHighlightActive(false);
+    setTouchHighlightData({ highlights: [], selectedId: null });
+  }, [pathname]);
 
   useEffect(() => {
     if (!isStudyPage) {
@@ -96,7 +113,17 @@ export const MainLayout = () => {
     setMobileMenuOpen(false);
     setMobileNotesOpen(false);
     setMobileNavExpanded(false);
+    setTouchPanelOpen(false);
   };
+
+  const touchHighlight = isLessonPage && touchDevice ? {
+    ...touchHighlightData,
+    open: touchPanelOpen,
+    onToggle: () => { setTouchPanelOpen((open) => !open); setDesktopNotesOpen(false); setMobileNotesOpen(false); },
+    onReady: () => { setTouchHighlightActive(true); setTouchPanelOpen(false); setMobileMenuOpen(false); },
+  } : null;
+  const desktopPanelOpen = desktopNotesOpen || touchPanelOpen;
+  const mobilePanelOpen = mobileNotesOpen || touchPanelOpen;
 
   return (
     <div className='min-h-screen bg-dr-bg'>
@@ -104,15 +131,15 @@ export const MainLayout = () => {
         {/* Desktop sidebar */}
         <div
           className='sticky top-0 z-20 hidden h-screen shrink-0 self-start lg:block'
-          style={{ width: isStudyPage ? (desktopNotesOpen ? desktopNotesWidth : desktopNavExpanded ? desktopNavWidth : 64) : 280 }}
+          style={{ width: isStudyPage ? (desktopPanelOpen ? desktopNotesWidth : desktopNavExpanded ? desktopNavWidth : 64) : 280 }}
         >
-          <Sidebar compact={isStudyPage && !desktopNavExpanded} notesOpen={desktopNotesOpen} searchNoteId={locationState?.searchNoteId} onNotesToggle={() => setDesktopNotesOpen((open) => !open)} onExpandToggle={() => { setDesktopNavExpanded((expanded) => !expanded); if (desktopNavExpanded) setDesktopNotesOpen(false); }} />
+          <Sidebar compact={isStudyPage && !desktopNavExpanded} notesOpen={desktopNotesOpen} searchNoteId={locationState?.searchNoteId} onNotesToggle={() => { setTouchPanelOpen(false); setDesktopNotesOpen((open) => !open); }} onExpandToggle={() => { setDesktopNavExpanded((expanded) => !expanded); if (desktopNavExpanded) setDesktopNotesOpen(false); }} touchHighlight={touchHighlight} />
           {isStudyPage && (
             <ResizeHandle
-              compact={!desktopNotesOpen && !desktopNavExpanded}
-              width={desktopNotesOpen ? desktopNotesWidth : desktopNavExpanded ? desktopNavWidth : 64}
+              compact={!desktopPanelOpen && !desktopNavExpanded}
+              width={desktopPanelOpen ? desktopNotesWidth : desktopNavExpanded ? desktopNavWidth : 64}
               onResize={(width) => {
-                if (desktopNotesOpen) setDesktopNotesWidth(width);
+                if (desktopPanelOpen) setDesktopNotesWidth(width);
                 else { setDesktopNavWidth(width); setDesktopNavExpanded(true); }
               }}
             />
@@ -129,16 +156,16 @@ export const MainLayout = () => {
             <div
               id='main-navigation'
               className='fixed left-0 top-0 z-40 h-full max-w-[calc(100vw-1rem)] lg:hidden'
-              style={{ width: isStudyPage ? (mobileNotesOpen ? mobileNotesWidth : mobileNavExpanded ? mobileNavWidth : 64) : 256 }}
+              style={{ width: isStudyPage ? (mobilePanelOpen ? mobileNotesWidth : mobileNavExpanded ? mobileNavWidth : 64) : 256 }}
             >
-              <Sidebar onClose={closeMobileMenu} compact={isStudyPage && !mobileNavExpanded} notesOpen={mobileNotesOpen} searchNoteId={locationState?.searchNoteId} onNotesToggle={() => setMobileNotesOpen((open) => !open)} onExpandToggle={() => { setMobileNavExpanded((expanded) => !expanded); if (mobileNavExpanded) setMobileNotesOpen(false); }} />
+              <Sidebar onClose={closeMobileMenu} compact={isStudyPage && !mobileNavExpanded} notesOpen={mobileNotesOpen} searchNoteId={locationState?.searchNoteId} onNotesToggle={() => { setTouchPanelOpen(false); setMobileNotesOpen((open) => !open); }} onExpandToggle={() => { setMobileNavExpanded((expanded) => !expanded); if (mobileNavExpanded) setMobileNotesOpen(false); }} touchHighlight={touchHighlight} />
               {isStudyPage && (
                 <ResizeHandle
                   mobile
-                  compact={!mobileNotesOpen && !mobileNavExpanded}
-                  width={mobileNotesOpen ? mobileNotesWidth : mobileNavExpanded ? mobileNavWidth : 64}
+                  compact={!mobilePanelOpen && !mobileNavExpanded}
+                  width={mobilePanelOpen ? mobileNotesWidth : mobileNavExpanded ? mobileNavWidth : 64}
                   onResize={(width) => {
-                    if (mobileNotesOpen) setMobileNotesWidth(width);
+                    if (mobilePanelOpen) setMobileNotesWidth(width);
                     else { setMobileNavWidth(width); setMobileNavExpanded(true); }
                   }}
                 />
@@ -156,7 +183,7 @@ export const MainLayout = () => {
             />
           </div>
           <main className={isStudyPage ? 'w-full min-w-0 flex-1' : 'mx-auto w-full max-w-[100rem] min-w-0 flex-1 px-4 py-6 lg:px-8'}>
-            <Outlet context={{ setReadingProgress }} />
+            <Outlet context={{ setReadingProgress, touchHighlightActive: touchDevice && touchHighlightActive, setTouchHighlightActive, setTouchHighlightData }} />
           </main>
         </div>
       </div>

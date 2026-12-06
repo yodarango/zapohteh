@@ -15,6 +15,7 @@ import {
 } from "@constants";
 import { useAppContext } from "@views/context/appContextProvider";
 import { NotesPanel } from "@views/learn/NotesPanel";
+import { TouchHighlightPanel } from "@views/learn/TouchHighlightPanel";
 import { avatars } from "@images";
 import zapohtehLogo from "../../../../public/logo.webp";
 
@@ -72,7 +73,7 @@ const SectionLabel = ({ children }) => (
   </p>
 );
 
-export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, notesOpen = false, onNotesToggle, onExpandToggle }) => {
+export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, notesOpen = false, onNotesToggle, onExpandToggle, touchHighlight }) => {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [libraryMenu, setLibraryMenu] = useState({ pathname, open: pathname === ROUTE_LIBRARY || pathname.startsWith(`${ROUTE_LIBRARY}/`) });
@@ -164,6 +165,10 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
               <ion-icon name='document-text-outline' className='text-lg'></ion-icon>
               <span className={compact ? "sr-only" : "flex-1"}>Course notes</span>
             </button>
+            {touchHighlight && <button type='button' onClick={touchHighlight.onToggle} aria-label='Touch highlighter' aria-expanded={touchHighlight.open} title='Touch highlighter' className={`flex w-full items-center gap-3 rounded-xl py-2 text-left text-sm font-medium text-dr-text-muted transition-colors hover:bg-dr-surface-light ${compact ? "justify-center px-0" : "px-3"}`}>
+              <ion-icon name='color-wand-outline' className='text-lg' />
+              <span className={compact ? "sr-only" : "flex-1"}>Touch highlighter</span>
+            </button>}
           </div>
         )}
       </nav>
@@ -231,7 +236,7 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
   );
 };
 
-export const Sidebar = ({ onClose, compact = false, notesOpen = false, searchNoteId, onNotesToggle, onExpandToggle }) => {
+export const Sidebar = ({ onClose, compact = false, notesOpen = false, searchNoteId, onNotesToggle, onExpandToggle, touchHighlight }) => {
   const courseMatch = useMatch(`${ROUTE_LEARN}/:topic`);
   const virtualMatch = useMatch(`${ROUTE_VIRTUAL_READER}/:topic`);
   const libraryMatch = useMatch(`${ROUTE_LIBRARY}/:bookName`);
@@ -241,19 +246,19 @@ export const Sidebar = ({ onClose, compact = false, notesOpen = false, searchNot
 
   return (
     <aside className='flex h-full w-full shrink-0 flex-col overflow-hidden border-r border-dr-border bg-dr-surface'>
-      {notesMatch && notesOpen ? (
+      {notesMatch && (notesOpen || touchHighlight?.open) ? (
         <>
           <div className='flex shrink-0 items-center gap-2 border-b border-dr-border px-4 py-4'>
             <button
               type='button'
-              onClick={onNotesToggle}
+              onClick={touchHighlight?.open ? touchHighlight.onToggle : onNotesToggle}
               aria-label='Back to navigation'
               title='Back to navigation'
               className='flex h-9 w-9 items-center justify-center rounded-lg text-dr-text-muted transition-colors hover:bg-dr-surface-light hover:text-dr-text'
             >
               <ion-icon name='chevron-back-outline' className='text-xl'></ion-icon>
             </button>
-            <h2 className='flex-1 font-semibold text-dr-text'>Course notes</h2>
+            <h2 className='flex-1 font-semibold text-dr-text'>{touchHighlight?.open ? "Touch highlighter" : "Course notes"}</h2>
             {onClose && (
               <button
                 type='button'
@@ -266,11 +271,11 @@ export const Sidebar = ({ onClose, compact = false, notesOpen = false, searchNot
             )}
           </div>
           <div className='min-h-0 flex-1 overflow-y-auto px-3 pt-3'>
-            <NotesPanel key={studyMatch.params.topic} topic={studyMatch.params.topic} searchNoteId={searchNoteId} />
+            {touchHighlight?.open ? <TouchHighlightPanel highlights={touchHighlight.highlights} selectedId={touchHighlight.selectedId} onSelect={touchHighlight.onSelect} onCreated={touchHighlight.onCreated} onReady={touchHighlight.onReady} /> : <NotesPanel key={studyMatch.params.topic} topic={studyMatch.params.topic} searchNoteId={searchNoteId} />}
           </div>
         </>
       ) : (
-        <SidebarNav onClose={onClose} showCloseButton compact={compact} notesOpen={notesOpen} onNotesToggle={onNotesToggle} onExpandToggle={onExpandToggle} />
+        <SidebarNav onClose={onClose} showCloseButton compact={compact} notesOpen={notesOpen} onNotesToggle={onNotesToggle} onExpandToggle={onExpandToggle} touchHighlight={touchHighlight} />
       )}
     </aside>
   );

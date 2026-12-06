@@ -50,6 +50,7 @@ import { ChatWidget } from "./ChatWidget";
 import { CollaborateModal } from "./CollaborateModal";
 import { NarrationSettingsModal } from "./NarrationSettingsModal";
 import { LessonAssets } from "./LessonAssets";
+import { TouchHighlighter } from "./TouchHighlighter";
 import { authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 
@@ -180,6 +181,7 @@ export const LearnView = () => {
   const { pathname, state: locationState, key: locationKey } = useLocation();
   const outletContext = useOutletContext();
   const setReadingProgress = outletContext?.setReadingProgress;
+  const { touchHighlightActive, setTouchHighlightActive, setTouchHighlightData } = outletContext || {};
   const { showToast, state, closeLearnMenu } = useAppContext();
 
   // tracks whether the "x" key is currently held down, so the user can
@@ -240,7 +242,11 @@ export const LearnView = () => {
   const [selectedCoverImage, setSelectedCoverImage] = useState("");
   const [highlights, setHighlights] = useState([]);
   const [userHighlights, setUserHighlights] = useState([]);
+  const [touchHighlightId, setTouchHighlightId] = useState(null);
+  const [savingTouchHighlight, setSavingTouchHighlight] = useState(false);
+  const touchSaveInFlight = useRef(false);
   const [showHighlightPopup, setShowHighlightPopup] = useState(false);
+  const [highlightValidationAttempted, setHighlightValidationAttempted] = useState(false);
   const [pendingHighlight, setPendingHighlight] = useState(null);
   const [highlightNote, setHighlightNote] = useState("");
   const [editingHighlight, setEditingHighlight] = useState(null);
@@ -250,6 +256,18 @@ export const LearnView = () => {
   const topic = routeTopic || "";
   const isAuthenticated = state.isAuthenticated;
   const isVirtual = isVirtualSource(source) || (!source && isImportedLesson);
+
+  useEffect(() => { setTouchHighlightId(null); }, [routeTopic]);
+
+  useEffect(() => {
+    if (!setTouchHighlightData) return;
+    setTouchHighlightData({
+      highlights: userHighlights,
+      selectedId: touchHighlightId,
+      onSelect: setTouchHighlightId,
+      onCreated: (highlight) => { setUserHighlights((current) => [...current, highlight]); setTouchHighlightId(highlight.id); },
+    });
+  }, [setTouchHighlightData, userHighlights, touchHighlightId]);
 
   useEffect(() => {
     setShowCompletionConfetti(false);
@@ -905,21 +923,24 @@ export const LearnView = () => {
         }),
       });
       const result = await res.json();
-      if (!res.ok || result.error) {
-        throw new Error(result.error || "Failed to save highlights");
+      if (!res.ok || !result.success || result.error || result.errors) {
+        throw new Error(result.error || result.errors || "Failed to save highlights");
       }
       setHighlights(newHighlights);
       showToast({ type: "success", message });
+      return true;
     } catch (err) {
       showToast({
         type: "danger",
         message: err.message || "Failed to save highlights",
       });
+      return false;
     }
   };
 
   const savePendingHighlight = (withNote) => {
-    if (!pendingHighlight?.highlightId) return;
+    setHighlightValidationAttempted(true);
+    if (!pendingHighlight?.text?.trim() || !pendingHighlight?.highlightId) return;
     const newHighlight = {
       ...pendingHighlight,
       note: withNote ? highlightNote.trim() : "",
@@ -950,6 +971,7 @@ export const LearnView = () => {
     setEditingHighlight(null);
     setPendingHighlight(null);
     setHighlightNote("");
+    setHighlightValidationAttempted(false);
   };
 
   const cancelPendingHighlight = () => {
@@ -958,6 +980,7 @@ export const LearnView = () => {
     setEditingHighlight(null);
     setPendingHighlight(null);
     setHighlightNote("");
+    setHighlightValidationAttempted(false);
   };
 
   useEffect(() => {
@@ -1370,6 +1393,7 @@ export const LearnView = () => {
   };
 
   const handleTextSelection = (e) => {
+    if (touchHighlightActive) return;
     // hold x while selecting to copy text without opening the note modal
     if (xKeyHeld.current) return;
 
@@ -1397,6 +1421,7 @@ export const LearnView = () => {
     setPendingHighlight({ text, chapter, highlightId: null });
     setHighlightNote("");
     setEditingHighlight(null);
+    setHighlightValidationAttempted(false);
     setShowHighlightPopup(true);
   };
 
@@ -1436,6 +1461,7 @@ export const LearnView = () => {
         note,
       });
       setHighlightNote(note);
+      setHighlightValidationAttempted(false);
       setShowHighlightPopup(true);
       return;
     }
@@ -1551,6 +1577,25 @@ export const LearnView = () => {
         </div>
       </div>
 
+      <TouchHighlighter
+        readerRef={readingRef}
+        active={!!touchHighlightActive && !!touchHighlightId && !loading}
+        color={userHighlights.find((item) => item.id === touchHighlightId)?.color || "#ffeb3b"}
+        saving={savingTouchHighlight}
+        onCancel={() => setTouchHighlightActive?.(false)}
+        onSave={async (text, chapterIndex) => {
+          if (touchSaveInFlight.current || !touchHighlightId) return false;
+          touchSaveInFlight.current = true;
+          setSavingTouchHighlight(true);
+          try {
+            return await saveHighlights([...highlights, { text, chapter: chapterIndex == null ? "" : chapters[Number(chapterIndex)]?.title || "", highlightId: touchHighlightId, note: "" }]);
+          } finally {
+            touchSaveInFlight.current = false;
+            setSavingTouchHighlight(false);
+          }
+        }}
+      />
+
       {showHighlightPopup && (
         <div className='fixed inset-0 z-30 flex items-center justify-center'>
           <div
@@ -1590,11 +1635,15 @@ export const LearnView = () => {
                       }))
                     }
                     placeholder='Highlighted text...'
+                    aria-label='Highlighted text'
+                    aria-invalid={highlightValidationAttempted && !pendingHighlight?.text?.trim()}
+                    aria-describedby={highlightValidationAttempted && !pendingHighlight?.text?.trim() ? "highlight-text-error" : undefined}
                     minHeight={56}
                     maxHeight={160}
                     className='w-full text-sm'
                   />
-                  <div className='flex flex-wrap items-center gap-2'>
+                  {highlightValidationAttempted && !pendingHighlight?.text?.trim() && <p id='highlight-text-error' role='alert' className='text-sm text-dr-danger'>Highlighted text is required.</p>}
+                  <div role='group' aria-label='Highlight color' aria-describedby={highlightValidationAttempted && !pendingHighlight?.highlightId ? "highlight-color-error" : undefined} className='flex flex-wrap items-center gap-2'>
                     {userHighlights.map((highlight) => {
                       const selected =
                         pendingHighlight?.highlightId === highlight.id;
@@ -1614,6 +1663,7 @@ export const LearnView = () => {
                           style={{ backgroundColor: highlight.color }}
                           title={highlight.label}
                           aria-label={highlight.label}
+                          aria-pressed={selected}
                         >
                           {selected && (
                             <span className='text-xs text-white'>✓</span>
@@ -1633,6 +1683,7 @@ export const LearnView = () => {
                   />
                 </>
               )}
+              {highlightValidationAttempted && !pendingHighlight?.highlightId && <p id='highlight-color-error' role='alert' className='text-sm text-dr-danger'>{userHighlights.length === 0 ? "Create a highlight color in the Highlights page before saving." : "Please select a highlight color."}</p>}
               <div className='flex flex-wrap justify-end gap-2'>
                 {selectedCheckpoint && (
                   <Button type='button' secondary disabled={savingCheckpoint} onClick={saveCheckpoint}>
@@ -1650,7 +1701,6 @@ export const LearnView = () => {
                 <Button
                   primary
                   className='px-3 py-1.5 text-xs'
-                  disabled={!pendingHighlight?.highlightId}
                   onClick={() => savePendingHighlight(!!highlightNote.trim())}
                 >
                   Save
