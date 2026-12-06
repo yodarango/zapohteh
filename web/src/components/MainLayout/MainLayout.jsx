@@ -130,7 +130,7 @@ export const MainLayout = () => {
       <div className='flex min-h-screen'>
         {/* Desktop sidebar */}
         <div
-          className='sticky top-0 z-20 hidden h-screen shrink-0 self-start lg:block'
+          className='sticky top-0 z-20 hidden h-screen shrink-0 self-start nav:block'
           style={{ width: isStudyPage ? (desktopPanelOpen ? desktopNotesWidth : desktopNavExpanded ? desktopNavWidth : 64) : 280 }}
         >
           <Sidebar compact={isStudyPage && !desktopNavExpanded} notesOpen={desktopNotesOpen} searchNoteId={locationState?.searchNoteId} onNotesToggle={() => { setTouchPanelOpen(false); setDesktopNotesOpen((open) => !open); }} onExpandToggle={() => { setDesktopNavExpanded((expanded) => !expanded); if (desktopNavExpanded) setDesktopNotesOpen(false); }} touchHighlight={touchHighlight} />
@@ -150,12 +150,12 @@ export const MainLayout = () => {
         {mobileMenuOpen && (
           <>
             <div
-              className='fixed inset-0 z-30 bg-dr-text/50 backdrop-blur-sm lg:hidden'
+              className='fixed inset-0 z-30 bg-dr-text/50 backdrop-blur-sm nav:hidden'
               onClick={closeMobileMenu}
             />
             <div
               id='main-navigation'
-              className='fixed left-0 top-0 z-40 h-full max-w-[calc(100vw-1rem)] lg:hidden'
+              className='fixed left-0 top-0 z-40 h-full max-w-[calc(100vw-1rem)] nav:hidden'
               style={{ width: isStudyPage ? (mobilePanelOpen ? mobileNotesWidth : mobileNavExpanded ? mobileNavWidth : 64) : 256 }}
             >
               <Sidebar onClose={closeMobileMenu} compact={isStudyPage && !mobileNavExpanded} notesOpen={mobileNotesOpen} searchNoteId={locationState?.searchNoteId} onNotesToggle={() => { setTouchPanelOpen(false); setMobileNotesOpen((open) => !open); }} onExpandToggle={() => { setMobileNavExpanded((expanded) => !expanded); if (mobileNavExpanded) setMobileNotesOpen(false); }} touchHighlight={touchHighlight} />
@@ -177,7 +177,10 @@ export const MainLayout = () => {
         <div className='flex min-w-0 flex-1 flex-col'>
           <div className='sticky top-0 z-10'>
             <Topbar
-              onMenuToggle={() => setMobileMenuOpen((v) => !v)}
+              onMenuToggle={() => {
+                if (!mobileMenuOpen) setMobileNavExpanded(true);
+                setMobileMenuOpen((open) => !open);
+              }}
               isMenuOpen={mobileMenuOpen}
               readingProgress={isStudyPage && readingProgress?.pathname === pathname ? readingProgress : null}
             />

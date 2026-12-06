@@ -95,9 +95,9 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) =>
   };
 
   return (
-    <header className='relative flex h-[72px] items-center justify-between gap-4 border-b border-dr-border bg-dr-surface px-4 lg:px-6'>
+    <header className='relative flex h-[72px] items-center justify-between gap-4 border-b border-dr-border bg-dr-surface px-4 nav:px-6'>
       {/* Mobile hamburger */}
-      <div className='flex items-center gap-2 lg:hidden'>
+      <div className='flex items-center gap-2 nav:hidden'>
         <button
           type='button'
           onClick={onMenuToggle}
@@ -121,7 +121,7 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) =>
       </div>
 
       {/* Desktop search + notifications */}
-      <div className='hidden items-center gap-4 lg:flex'>
+      <div className='hidden items-center gap-4 nav:flex'>
         <div ref={containerRef} className='relative w-full max-w-xs'>
           <ion-icon
             name='search-outline'
@@ -173,7 +173,7 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) =>
       </div>
 
       <div className='flex items-center gap-3'>
-        <div className='flex items-center gap-2 lg:hidden'>
+        <div className='flex items-center gap-2 nav:hidden'>
           <img src={zapohtehLogo} alt='Logo' className='h-8 w-8 rounded-lg object-contain' />
           <span className='hidden text-lg font-bold text-dr-text sm:inline'>Zapohteh</span>
         </div>
@@ -187,7 +187,7 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) =>
             <ion-icon name='notifications-outline' className='text-xl'></ion-icon>
             {unreadNotifications > 0 && <span className='absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-dr-danger' />}
           </span>
-          <span className='hidden text-sm font-medium lg:inline'>Notifications</span>
+          <span className='hidden text-sm font-medium nav:inline'>Notifications</span>
         </button>
       </div>
       {readingProgress && (

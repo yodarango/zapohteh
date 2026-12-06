@@ -9,6 +9,8 @@
 }
 
 @theme {
+  --breakpoint-nav: 800px;
+
   /* Light dashboard palette */
   --color-dr-bg: #f4f2fb;
   --color-dr-surface: #ffffff;

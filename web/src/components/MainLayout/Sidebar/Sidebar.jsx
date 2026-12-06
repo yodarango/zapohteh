@@ -22,8 +22,8 @@ import zapohtehLogo from "../../../../public/logo.webp";
 // Primary navigation, grouped the same way as the reference dashboard.
 const GENERAL = [
   { label: "Courses", icon: "book-outline", to: ROUTE_HOME },
-  { label: "Virtuals", icon: "library-outline", to: ROUTE_VIRTUALS },
-  { label: "My Library", icon: "albums-outline", children: [
+  { label: "Virtuals", icon: "albums-outline", to: ROUTE_VIRTUALS },
+  { label: "My Library", icon: "library-outline", children: [
     { label: "Books", icon: "book-outline", to: ROUTE_LIBRARY_BOOKS },
     { label: "Lists", icon: "list-outline", to: ROUTE_LIBRARY_LISTS },
   ] },
