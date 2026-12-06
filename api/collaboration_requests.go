@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"zapohteh/constants"
@@ -23,14 +24,33 @@ func RequestCollaboration(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	var courseID, ownerID int64
-	var title, username string
-	err = tx.QueryRowContext(r.Context(), `SELECT c.id,c.user_id,c.title,u.username FROM courses c JOIN users u ON u.id=? AND u.status='active' WHERE c.share_token=? FOR UPDATE`, user.Id, r.PathValue("token")).Scan(&courseID, &ownerID, &title, &username)
+	var title, username, accountStatus string
+	err = tx.QueryRowContext(r.Context(), `SELECT id,user_id,title FROM courses WHERE share_token=? FOR UPDATE`, strings.TrimSpace(r.PathValue("token"))).Scan(&courseID, &ownerID, &title)
 	if err == sql.ErrNoRows {
 		sendJobResponse(w, 404, nil, "This share link is invalid or has been disabled")
 		return
 	}
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not send request")
+		return
+	}
+	// Signup and login can issue tokens for unverified users. Check the current
+	// database status separately so an account problem is not reported as a bad link.
+	err = tx.QueryRowContext(r.Context(), `SELECT username,status FROM users WHERE id=?`, user.Id).Scan(&username, &accountStatus)
+	if err == sql.ErrNoRows {
+		sendJobResponse(w, 401, nil, "Your account is no longer available. Please sign in again.")
+		return
+	}
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not send request")
+		return
+	}
+	if accountStatus == string(models.StatusPending) {
+		sendJobResponse(w, 403, nil, "Please verify your email before requesting collaboration.")
+		return
+	}
+	if accountStatus != string(models.StatusActive) {
+		sendJobResponse(w, 403, nil, "Your account is not active and cannot request collaboration.")
 		return
 	}
 	if ownerID == int64(user.Id) {

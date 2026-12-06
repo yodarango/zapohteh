@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { marked } from "marked";
 import { Button, Loading, Modal, Thumbnail } from "@ds";
-import { API_BASE, API_GET_SHARED_LESSON, lessonPath } from "@constants";
+import { API_BASE, API_GET_SHARED_LESSON, ROUTE_AUTH_VERIFY, lessonPath } from "@constants";
 import { authHeaders } from "@utils";
 import { avatars } from "@images";
 import { useAppContext } from "@views/context/appContextProvider";
@@ -167,6 +167,7 @@ export const ShareView = () => {
   const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [requesting, setRequesting] = useState(false);
   const [requestSent, setRequestSent] = useState(false);
+  const [verificationRequired, setVerificationRequired] = useState(false);
   const [collaboratorsOpen, setCollaboratorsOpen] = useState(false);
   const [viewingHighlight, setViewingHighlight] = useState(null);
   const contentRef = useRef(null);
@@ -178,10 +179,11 @@ export const ShareView = () => {
     setLesson(null);
     setViewingHighlight(null);
     setRequestSent(false);
+    setVerificationRequired(false);
     fetch(`${API_GET_SHARED_LESSON}/${encodeURIComponent(token)}`, { headers: authHeaders(null), signal: controller.signal })
       .then(async (response) => {
         const result = await response.json();
-        if (!response.ok || !result.success || !result.data) throw new Error(String(result.error || "This share link is invalid or has been disabled."));
+        if (!response.ok || !result.success || !result.data) throw new Error(String(result.errors || result.error || "Could not load this shared lesson."));
         setLesson(result.data);
       })
       .catch((err) => { if (err.name !== "AbortError") setError(err.message || "Could not load this shared lesson."); })
@@ -234,7 +236,9 @@ export const ShareView = () => {
         method: "POST", headers: authHeaders(),
       });
       const result = await response.json();
+      if (response.status === 403 && result.errors === "Please verify your email before requesting collaboration.") setVerificationRequired(true);
       if (!response.ok || !result.success) throw new Error(result.errors || result.error || "Could not send request");
+      setVerificationRequired(false);
       setRequestSent(true);
       showToast({ type: "success", message: result.data?.message || "Request sent" });
     } catch (err) {
@@ -309,6 +313,7 @@ export const ShareView = () => {
       <Modal open={permissionsOpen} onClose={() => setPermissionsOpen(false)} title='Collaboration access'>
         <div className='flex flex-col gap-4'>
           <p className='text-sm text-dr-text'>Ask @{lesson?.owner} to invite you as a collaborator, then accept the invitation to edit this lesson.</p>
+          {verificationRequired && <p className='text-sm text-dr-text' role='alert'>Verify your email before requesting collaboration. <a className='text-dr-accent underline' href={ROUTE_AUTH_VERIFY} target='_blank' rel='noopener noreferrer'>Verify email</a>, then return here and try again.</p>}
           <Button primary type='button' disabled={requesting || requestSent} isLoading={requesting} onClick={requestCollaboration} className='disabled:opacity-50 disabled:cursor-not-allowed'>
             {requestSent ? "Request sent" : "Request collaboration"}
           </Button>
