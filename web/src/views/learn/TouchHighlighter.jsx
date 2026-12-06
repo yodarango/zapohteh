@@ -1,6 +1,6 @@
 /* eslint-disable react/prop-types */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Tooltip } from "@ds";
+import { Button, Modal, TextArea, Tooltip } from "@ds";
 import { indexVirtualWords } from "./virtualWords";
 
 function wordAtPoint(index, x, y) {
@@ -25,12 +25,14 @@ export function TouchHighlighter({ readerRef, active, color, saving, onSave, onC
   const [selection, setSelection] = useState(null);
   const [geometry, setGeometry] = useState(null);
   const [message, setMessage] = useState("");
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [note, setNote] = useState("");
   const drag = useRef(null);
   const pointerDown = useRef(null);
   const selectionRef = useRef(null);
   selectionRef.current = selection;
 
-  useEffect(() => { setSelection(null); setGeometry(null); setMessage(""); }, [active, color]);
+  useEffect(() => { setSelection(null); setGeometry(null); setMessage(""); setNoteOpen(false); setNote(""); }, [active, color]);
 
   const updateGeometry = useCallback(() => {
     const current = selectionRef.current;
@@ -45,7 +47,7 @@ export function TouchHighlighter({ readerRef, active, color, saving, onSave, onC
     const rects = [...range.getClientRects()].filter((rect) => rect.width && rect.height).map((rect) => ({ left: rect.left, top: rect.top, width: rect.width, height: rect.height }));
     const startRect = first.getBoundingClientRect();
     const endRect = last.getBoundingClientRect();
-    setGeometry({ rects, start: { x: startRect.left, y: startRect.bottom }, end: { x: endRect.right, y: endRect.bottom }, action: { x: Math.max(52, Math.min(window.innerWidth - 52, endRect.right)), y: Math.max(48, endRect.top) } });
+    setGeometry({ rects, start: { x: startRect.left, y: startRect.bottom }, end: { x: endRect.right, y: endRect.bottom }, action: { x: Math.max(70, Math.min(window.innerWidth - 70, endRect.right)), y: Math.max(48, endRect.top) } });
   }, []);
 
   useLayoutEffect(() => { updateGeometry(); }, [selection, updateGeometry]);
@@ -125,7 +127,7 @@ export function TouchHighlighter({ readerRef, active, color, saving, onSave, onC
     }
     text = text.trim();
     if (!text) { setMessage("Please select text to highlight."); return; }
-    if (await onSave(text, selection.chapterIndex)) { setSelection(null); setGeometry(null); setMessage(""); }
+    if (await onSave(text, selection.chapterIndex, note.trim())) { setSelection(null); setGeometry(null); setMessage(""); setNoteOpen(false); setNote(""); }
     else setMessage("Could not save the highlight. Please try again.");
   };
 
@@ -137,10 +139,21 @@ export function TouchHighlighter({ readerRef, active, color, saving, onSave, onC
       <div className='pointer-events-auto absolute -translate-x-1/2 -translate-y-full' style={{ left: geometry.action.x, top: geometry.action.y - 8 }}>
         <Tooltip interactive label='Highlight actions'>
           <button type='button' onClick={save} disabled={saving} aria-label={saving ? "Saving highlight" : "Save highlight"} aria-busy={saving} className='flex h-9 w-9 items-center justify-center rounded-lg text-xl text-dr-success'>{saving ? <ion-icon name='sync-outline' className='animate-spin' /> : <ion-icon name='checkmark-outline' />}</button>
-          <button type='button' onClick={() => { setSelection(null); setGeometry(null); setMessage(""); }} disabled={saving} aria-label='Cancel highlight' className='flex h-9 w-9 items-center justify-center rounded-lg text-xl text-dr-danger'><ion-icon name='close-outline' /></button>
+          <button type='button' onClick={() => { setSelection(null); setGeometry(null); setMessage(""); setNote(""); }} disabled={saving} aria-label='Cancel highlight' className='flex h-9 w-9 items-center justify-center rounded-lg text-xl text-dr-danger'><ion-icon name='close-outline' /></button>
+          <button type='button' onClick={() => { setMessage(""); setNoteOpen(true); }} disabled={saving} aria-label='Add highlight note' className='flex h-9 w-9 items-center justify-center rounded-lg text-xl text-dr-accent'><ion-icon name='pencil-outline' /></button>
         </Tooltip>
         {message && <p role='alert' className='mt-1 w-56 rounded-lg bg-dr-surface p-2 text-xs text-dr-danger shadow-lg'>{message}</p>}
       </div>
     </div>}
+    <Modal open={noteOpen} onClose={() => { if (!saving) { setNoteOpen(false); setMessage(""); } }} title='Highlight note' zIndex={60} closeOnBackdropClick={!saving} showCloseButton={!saving}>
+      <div className='flex flex-col gap-4'>
+        <TextArea value={note} onChange={(event) => setNote(event.target.value)} aria-label='Highlight note' placeholder='Add a note (optional)...' minHeight={150} maxHeight={400} autoFocus />
+        {message && <p role='alert' className='text-sm text-dr-danger'>{message}</p>}
+        <div className='flex justify-end gap-2'>
+          <Button type='button' secondary disabled={saving} onClick={() => { setNoteOpen(false); setMessage(""); }}>Cancel</Button>
+          <Button type='button' primary disabled={saving} onClick={save} aria-busy={saving}>{saving ? <ion-icon name='sync-outline' className='animate-spin text-xl' /> : "Save highlight"}</Button>
+        </div>
+      </div>
+    </Modal>
   </>;
 }

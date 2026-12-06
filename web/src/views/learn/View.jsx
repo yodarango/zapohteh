@@ -1583,12 +1583,12 @@ export const LearnView = () => {
         color={userHighlights.find((item) => item.id === touchHighlightId)?.color || "#ffeb3b"}
         saving={savingTouchHighlight}
         onCancel={() => setTouchHighlightActive?.(false)}
-        onSave={async (text, chapterIndex) => {
+        onSave={async (text, chapterIndex, note) => {
           if (touchSaveInFlight.current || !touchHighlightId) return false;
           touchSaveInFlight.current = true;
           setSavingTouchHighlight(true);
           try {
-            return await saveHighlights([...highlights, { text, chapter: chapterIndex == null ? "" : chapters[Number(chapterIndex)]?.title || "", highlightId: touchHighlightId, note: "" }]);
+            return await saveHighlights([...highlights, { text, chapter: chapterIndex == null ? "" : chapters[Number(chapterIndex)]?.title || "", highlightId: touchHighlightId, note }], note ? "Highlight and note saved" : "Highlight saved");
           } finally {
             touchSaveInFlight.current = false;
             setSavingTouchHighlight(false);
