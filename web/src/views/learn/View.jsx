@@ -14,7 +14,6 @@ import {
   Select,
   TextArea,
   Tooltip,
-  IfElse,
 } from "@ds";
 import {
   API_GET_TOPIC,
@@ -33,9 +32,6 @@ import {
   API_PUT_COURSE_HIGHLIGHTS,
   API_GET_HIGHLIGHTS,
   API_POST_COURSE_SHARE,
-  API_GET_SHARED_LESSON,
-  API_POST_COURSE_LEAVE,
-  API_POST_NOTES,
   API_BASE,
   ROUTE_VIRTUAL_READER,
   ROUTE_HOME,
@@ -56,10 +52,6 @@ import { NarrationSettingsModal } from "./NarrationSettingsModal";
 import { LessonAssets } from "./LessonAssets";
 import { authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
-import { LoginForm } from "../auth/components/LoginForm/LoginForm";
-import { SignupForm } from "../auth/components/SignupForm/SignupForm";
-import { avatars } from "@images";
-import zapohtehLogo from "../../../public/logo.webp";
 
 // turns a chapter title into a DOM id that can be used as an anchor target
 const chapterSlug = (title) =>
@@ -67,49 +59,6 @@ const chapterSlug = (title) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
-
-const SharedNoteCard = ({ note }) => {
-  const chosenAvatar = avatars.find((a) => a.pathName === note.authorAvatar);
-  return (
-    <div className='rounded-xl border border-dr-border bg-dr-surface p-3 shadow-sm transition-shadow hover:shadow-md'>
-      <div className='mb-2 flex items-center justify-between'>
-        <div className='flex min-w-0 items-center gap-2'>
-          <div className='flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full bg-dr-accent-light text-[10px] font-semibold text-dr-accent'>
-            {chosenAvatar?.image ? (
-              <img
-                src={chosenAvatar.image}
-                alt={note.author}
-                className='h-full w-full object-cover'
-              />
-            ) : (
-              (note.author || "?").charAt(0).toUpperCase()
-            )}
-          </div>
-          {note.author && (
-            <span className='truncate text-xs font-medium text-dr-text'>
-              @{note.author}
-            </span>
-          )}
-          <span className='shrink-0 text-xs text-dr-text-muted'>
-            {new Date(note.updatedAt).toLocaleDateString()}
-          </span>
-        </div>
-      </div>
-      <div>
-        {note.body ? (
-          <div
-            className='research-content text-sm text-dr-text'
-            dangerouslySetInnerHTML={{
-              __html: marked.parse(note.body || "", { async: false }),
-            }}
-          />
-        ) : (
-          <span className='text-sm text-dr-text-muted'>Empty note</span>
-        )}
-      </div>
-    </div>
-  );
-};
 
 // Keep the reading DOM in place when unrelated state (such as a toast) changes.
 const ReadingMarkdown = memo(function ReadingMarkdown({ html }) {
@@ -226,14 +175,12 @@ const CourseNavigation = ({ chapters, readChapters, onChapterClick, actions, isO
  * *************************************************************************************************
  */
 export const LearnView = () => {
-  const { topic: routeTopic, token } = useParams();
+  const { topic: routeTopic } = useParams();
   const navigate = useNavigate();
   const { pathname, state: locationState, key: locationKey } = useLocation();
   const outletContext = useOutletContext();
   const setReadingProgress = outletContext?.setReadingProgress;
   const { showToast, state, closeLearnMenu } = useAppContext();
-
-  const isShared = Boolean(token);
 
   // tracks whether the "x" key is currently held down, so the user can
   // press x while selecting text to copy it without opening the note modal
@@ -298,29 +245,16 @@ export const LearnView = () => {
   const [highlightNote, setHighlightNote] = useState("");
   const [editingHighlight, setEditingHighlight] = useState(null);
   const [viewingNote, setViewingNote] = useState(null);
-
-  // Shared-view specific states
-  const [sharedData, setSharedData] = useState(null);
-  const [sharedNotes, setSharedNotes] = useState([]);
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [authMode, setAuthMode] = useState("login");
-  const [authPromptMessage, setAuthPromptMessage] = useState("");
-  const [showNoPermissionsModal, setShowNoPermissionsModal] = useState(false);
-  const [showAbandonModal, setShowAbandonModal] = useState(false);
-  const [isLeaving, setIsLeaving] = useState(false);
-  const sharedContentRef = useRef(null);
   const chapterRefs = useRef([]);
 
-  const topic = isShared ? sharedData?.title || "" : routeTopic || "";
-  const access = isShared ? sharedData?.access || "anonymous" : role;
-  const canOpenInApp = access === "owner" || access === "collaborator";
+  const topic = routeTopic || "";
   const isAuthenticated = state.isAuthenticated;
   const isVirtual = isVirtualSource(source) || (!source && isImportedLesson);
 
   useEffect(() => {
     setShowCompletionConfetti(false);
     setAssetCompleted(false);
-  }, [routeTopic, token]);
+  }, [routeTopic]);
 
   useEffect(() => {
     if (!showCompletionConfetti) return;
@@ -329,11 +263,11 @@ export const LearnView = () => {
   }, [showCompletionConfetti]);
 
   useEffect(() => {
-    if (!loading && !isShared && routeTopic && isVirtualSource(source) && !pathname.startsWith(`${ROUTE_VIRTUAL_READER}/`)) {
+    if (!loading && routeTopic && isVirtualSource(source) && !pathname.startsWith(`${ROUTE_VIRTUAL_READER}/`)) {
       navigate(lessonPath(routeTopic, source), { replace: true });
     }
-  }, [loading, isShared, routeTopic, source, pathname, navigate]);
-  const canCheckpoint = isVirtual && !isShared && !!revision;
+  }, [loading, routeTopic, source, pathname, navigate]);
+  const canCheckpoint = isVirtual && !!revision;
   const currentCheckpoint = canCheckpoint && checkpoint?.revision === revision ? checkpoint : null;
   const checkpointPercent = currentCheckpoint
     ? Math.floor((currentCheckpoint.wordIndex + 1) * 100 / currentCheckpoint.wordCount)
@@ -356,7 +290,7 @@ export const LearnView = () => {
     setCleanupJob(null);
     setStartingCleanup(false);
     observedCleanup.current = null;
-    if (!isVirtual || isShared || role !== "owner") return;
+    if (!isVirtual || role !== "owner") return;
     const controller = new AbortController();
     let timer;
     const poll = async () => {
@@ -393,7 +327,7 @@ export const LearnView = () => {
     };
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [cleanupUrl, isVirtual, isShared, role, topic, showToast]);
+  }, [cleanupUrl, isVirtual, role, topic, showToast]);
 
   const cleanUpVirtual = async () => {
     if (cleanupRunning) return;
@@ -435,7 +369,7 @@ export const LearnView = () => {
     setShowNarrationSettings(false);
     narrationSubmitting.current = false;
     observedNarration.current = null;
-    if (!isVirtual || isShared) return;
+    if (!isVirtual) return;
     const controller = new AbortController();
     let timer;
     const poll = async () => {
@@ -466,7 +400,7 @@ export const LearnView = () => {
     };
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [narrationUrl, isVirtual, isShared, showToast]);
+  }, [narrationUrl, isVirtual, showToast]);
 
   const narrateVirtual = async (settings) => {
     if (narrationSubmitting.current || observedNarration.current?.status === "running" || narrationRunning || cleanupRunning) return;
@@ -490,7 +424,7 @@ export const LearnView = () => {
 
   useEffect(() => {
     setIsChaptersOpen(false);
-  }, [routeTopic, token]);
+  }, [routeTopic]);
 
   const renderMarkdownWithHighlights = useCallback((markdown, chapter = "") => {
     if (!markdown) return "";
@@ -584,7 +518,7 @@ export const LearnView = () => {
             actions.className =
               "ml-1 inline-flex whitespace-nowrap align-middle items-center gap-1";
 
-            if (!isShared) {
+            {
               const editBtn = doc.createElement("button");
               editBtn.className =
                 "highlight-edit inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full bg-dr-accent text-white text-[10px] leading-none";
@@ -613,7 +547,7 @@ export const LearnView = () => {
               actions.appendChild(noteBtn);
             }
 
-            if (!isShared) {
+            {
               const deleteBtn = doc.createElement("button");
               deleteBtn.className =
                 "highlight-delete inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full bg-dr-text text-dr-surface text-[10px] leading-none";
@@ -635,7 +569,7 @@ export const LearnView = () => {
     );
 
     return body.innerHTML;
-  }, [highlights, userHighlights, isShared]);
+  }, [highlights, userHighlights]);
 
   const { intro, chapters } = useMemo(
     () => splitChapters(content, isImportedLesson ? chapterTitles : null),
@@ -782,61 +716,7 @@ export const LearnView = () => {
     };
   }, []);
 
-  const loadSharedLesson = useCallback(async () => {
-    if (!token) return;
-    setLoading(true);
-    try {
-      const res = await fetch(
-        `${API_GET_SHARED_LESSON}/${encodeURIComponent(token)}`,
-        { headers: authHeaders(null) },
-      );
-      const result = await res.json();
-      if (!result.success || !result.data) {
-        showToast({
-          type: "danger",
-          message: String(
-            result.error || "This share link is invalid or has been disabled.",
-          ),
-        });
-        setSharedData(null);
-        return;
-      }
-      const d = result.data;
-      setSharedData(d);
-      setContent(d.content || "");
-      setBibliography(d.bibliography || "");
-      setCoverImagePath(d.coverImagePath || "");
-      setCourseLanguage(d.language || "");
-      setChapterTitles(d.chapters || null);
-      setIsImportedLesson(!!d.imported);
-      setSource(d.source || "");
-      setRole(
-        d.access === "owner"
-          ? "owner"
-          : d.access === "collaborator"
-            ? "collaborator"
-            : "viewer",
-      );
-      setHighlights(d.highlights || []);
-      setUserHighlights(d.userHighlights || []);
-      setSharedNotes(d.notes || []);
-    } catch {
-      showToast({
-        type: "danger",
-        message: "Could not load this shared lesson.",
-      });
-      setSharedData(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [token, showToast]);
-
   useEffect(() => {
-    if (isShared) {
-      loadSharedLesson();
-      return;
-    }
-
     if (!routeTopic) return;
 
     const controller = new AbortController();
@@ -943,100 +823,7 @@ export const LearnView = () => {
       }
     })();
     return () => controller.abort();
-  }, [isShared, loadSharedLesson, routeTopic, showToast, isAuthenticated]);
-
-  const openAuthPrompt = (mode = "login", message = "") => {
-    setAuthMode(mode);
-    setAuthPromptMessage(message);
-    setIsAuthModalOpen(true);
-  };
-
-  const closeAuthPrompt = () => {
-    setIsAuthModalOpen(false);
-  };
-
-  const requireAuth = (actionType = "note") => {
-    if (!isAuthenticated) {
-      const msg =
-        actionType === "note"
-          ? "Log in or create an account to add notes to this lesson."
-          : "Log in or create an account to highlight text.";
-      openAuthPrompt("signup", msg);
-      return false;
-    }
-    return true;
-  };
-
-  const handleAddNote = async () => {
-    if (!requireAuth("note")) return;
-    if (!canOpenInApp) {
-      setShowNoPermissionsModal(true);
-      return;
-    }
-
-    try {
-      const res = await fetch(
-        `${API_POST_NOTES}?course=${encodeURIComponent(topic)}`,
-        {
-          method: "POST",
-          headers: authHeaders(),
-          body: JSON.stringify({ body: "" }),
-        },
-      );
-      const result = await res.json();
-      if (!res.ok || !result.success || result.error || result.errors) {
-        throw new Error(
-          result.error || result.errors || "Failed to create note",
-        );
-      }
-      showToast({
-        type: "success",
-        message: "Note added. Open the lesson in your account to edit it.",
-      });
-      if (isShared) {
-        await loadSharedLesson();
-      }
-    } catch (err) {
-      showToast({
-        type: "danger",
-        message: err.message || "Failed to create note",
-      });
-    }
-  };
-
-  const handleAbandonPiece = async () => {
-    if (!isAuthenticated || access !== "collaborator") return;
-
-    setIsLeaving(true);
-    try {
-      const res = await fetch(
-        `${API_POST_COURSE_LEAVE}/${encodeURIComponent(topic)}/leave`,
-        {
-          method: "POST",
-          headers: authHeaders(null),
-        },
-      );
-      const result = await res.json();
-      if (!res.ok || !result.success) {
-        throw new Error(
-          result.errors || result.error || "Failed to leave lesson",
-        );
-      }
-      showToast({
-        type: "success",
-        message: "You abandoned this piece.",
-      });
-      setShowAbandonModal(false);
-      await loadSharedLesson();
-    } catch (err) {
-      showToast({
-        type: "danger",
-        message: err.message || "Failed to leave lesson",
-      });
-    } finally {
-      setIsLeaving(false);
-    }
-  };
+  }, [routeTopic, showToast, isAuthenticated]);
 
   const createImage = async (chapter) => {
     setGenerating((prev) => new Set(prev).add(chapter));
@@ -1195,7 +982,7 @@ export const LearnView = () => {
     : 0;
 
   useEffect(() => {
-    if (!setReadingProgress || isShared || loading || (!assetCompleted && !isVirtual && chapters.length === 0)) return;
+    if (!setReadingProgress || loading || (!assetCompleted && !isVirtual && chapters.length === 0)) return;
     const description = assetCompleted ? "Marked as read (100%)" : isVirtual
       ? checkpoint && !currentCheckpoint
         ? "This document changed. Select a word to set a new checkpoint."
@@ -1205,7 +992,7 @@ export const LearnView = () => {
       : `${visibleReadCount} of ${chapters.length} chapters read (${progress}%)`;
     setReadingProgress({ pathname, value: assetCompleted ? 100 : isVirtual ? checkpointPercent : progress, label: isVirtual ? "Virtual reading progress" : "Reading progress", description });
     return () => setReadingProgress(null);
-  }, [setReadingProgress, isShared, loading, isVirtual, assetCompleted, chapters.length, checkpoint, currentCheckpoint, checkpointPercent, visibleReadCount, progress, pathname]);
+  }, [setReadingProgress, loading, isVirtual, assetCompleted, chapters.length, checkpoint, currentCheckpoint, checkpointPercent, visibleReadCount, progress, pathname]);
 
   if (loading) {
     return (
@@ -1215,7 +1002,7 @@ export const LearnView = () => {
     );
   }
 
-  if (!isShared && lessonError) {
+  if (lessonError) {
     return (
       <div role='alert' className='m-6 rounded-2xl border border-dr-border bg-dr-surface p-6'>
         <h1 className='text-xl font-bold'>Unable to load lesson</h1>
@@ -1245,11 +1032,6 @@ export const LearnView = () => {
       return next;
     });
 
-    if (isShared && !canOpenInApp) {
-      // Allow reading progress locally for anonymous / non-collaborator readers
-      return;
-    }
-
     try {
       const response = await fetch(API_POST_READING_PROGRESS, {
         method: "POST",
@@ -1264,8 +1046,8 @@ export const LearnView = () => {
       if (!response.ok || !result.success) {
         throw new Error(result.errors || "Failed to save reading progress");
       }
-      if (!isShared && result.data?.firstCompletion) window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { kind: "course", topic: routeTopic, completed: true } }));
-      if (!isShared && result.data?.firstCompletion && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) setShowCompletionConfetti(true);
+      if (result.data?.firstCompletion) window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { kind: "course", topic: routeTopic, completed: true } }));
+      if (result.data?.firstCompletion && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) setShowCompletionConfetti(true);
       showToast({
         type: "success",
         message: nextRead ? "Marked as read" : "Marked as unread",
@@ -1591,20 +1373,6 @@ export const LearnView = () => {
     // hold x while selecting to copy text without opening the note modal
     if (xKeyHeld.current) return;
 
-    if (isShared) {
-      const selection = window.getSelection();
-      const text = selection?.toString().trim();
-      if (!text) return;
-      if (!isAuthenticated) {
-        requireAuth("highlight");
-        return;
-      }
-      if (!canOpenInApp) {
-        setShowNoPermissionsModal(true);
-        return;
-      }
-    }
-
     const target =
       e.target.nodeType === Node.TEXT_NODE ? e.target.parentElement : e.target;
     if (target.closest(".highlight-delete")) return;
@@ -1682,297 +1450,6 @@ export const LearnView = () => {
     }
   };
 
-  if (isShared) {
-    const courseNotes = Array.isArray(sharedNotes)
-      ? sharedNotes.filter((n) => (n.body || "").trim())
-      : [];
-    const highlightNotes = (highlights || []).filter((h) =>
-      (h.note || "").trim(),
-    );
-
-    return (
-      <div className='min-h-screen bg-dr-bg p-3 lg:p-6'>
-        <div className='mx-auto flex min-h-[calc(100vh-1.5rem)] max-w-[100rem] gap-3 lg:gap-4 lg:min-h-[calc(100vh-3rem)]'>
-          {/* LEFT SIDEBAR: Notes Panel */}
-          <aside className='sticky top-3 hidden h-[90vh] w-[350px] shrink-0 self-start lg:top-6 lg:block'>
-            <div className='flex h-full flex-col gap-4 overflow-y-auto rounded-3xl [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden'>
-              {/* Branding */}
-              <div className='flex items-center gap-3 rounded-xl border border-dr-border bg-dr-surface p-3 shadow-sm'>
-                <img
-                  src={zapohtehLogo}
-                  alt='Logo'
-                  className='h-8 w-8 rounded-lg object-contain'
-                />
-                <span className='text-lg font-bold text-dr-text'>Zapohteh</span>
-                <span className='ml-auto rounded-md bg-dr-accent-light px-2 py-0.5 text-xs font-semibold text-dr-accent'>
-                  Shared
-                </span>
-              </div>
-
-              {/* Add note button */}
-              <button
-                type='button'
-                onClick={handleAddNote}
-                className='flex w-full items-center justify-end gap-2 text-dr-accent hover:opacity-80 transition-opacity font-medium'
-              >
-                <span className='text-lg'>+</span>
-                Add note
-              </button>
-
-              {/* Notes list */}
-              <div className='flex flex-1 flex-col gap-4 overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden'>
-                {/* Course Notes */}
-                {courseNotes.length > 0 && (
-                  <div className='flex flex-col gap-3'>
-                    <div className='flex items-center justify-between px-1'>
-                      <span className='text-xs font-semibold uppercase tracking-wide text-dr-text-muted'>
-                        Course Notes
-                      </span>
-                      <span className='text-xs text-dr-text-muted'>
-                        {courseNotes.length}
-                      </span>
-                    </div>
-                    {courseNotes.map((note, idx) => (
-                      <SharedNoteCard
-                        key={note.id || `${note.updatedAt}-${idx}`}
-                        note={note}
-                      />
-                    ))}
-                  </div>
-                )}
-
-                {courseNotes.length === 0 && highlightNotes.length === 0 && (
-                  <p className='py-8 text-center text-xs text-dr-text-muted'>
-                    No notes yet.
-                  </p>
-                )}
-              </div>
-            </div>
-          </aside>
-
-          {/* MAIN BODY AREA */}
-          <div className='flex min-w-0 flex-1 flex-col gap-3 lg:gap-4'>
-            {/* Topbar header */}
-            <header className='flex items-center justify-between gap-4 rounded-3xl border border-dr-border bg-dr-surface px-6 py-4 shadow-sm'>
-              <div className='flex items-center gap-3 min-w-0'>
-                <h2 className='truncate text-lg font-bold text-dr-text'>
-                  {topic}
-                </h2>
-                {sharedData?.owner && (
-                  <span className='shrink-0 rounded-full bg-dr-surface-light px-2.5 py-0.5 text-xs font-medium text-dr-text-muted'>
-                    by @{sharedData.owner}
-                  </span>
-                )}
-              </div>
-              <span className='text-xs text-dr-text-muted shrink-0'>
-                Shared lesson
-              </span>
-            </header>
-
-            {/* Reading view matching LearnView */}
-            <main className='flex-1 overflow-y-auto lg:rounded-3xl lg:border lg:border-dr-border lg:bg-dr-surface lg:px-8 lg:py-6 lg:shadow-sm'>
-              <div className='flex h-full overflow-x-hidden flex-col md:flex-row'>
-                {/* Content column */}
-                <div
-                  ref={sharedContentRef}
-                  onMouseUp={handleTextSelection}
-                  onClick={handleContentClick}
-                  className='min-w-0 flex-1 overflow-y-auto md:pr-6'
-                >
-                  {coverImagePath && (
-                    <Thumbnail
-                      src={coverImagePath}
-                      alt={topic}
-                      className='mb-6 h-48 w-full rounded-2xl'
-                    />
-                  )}
-
-                  {intro && (
-                    <div
-                      className='research-content'
-                      dangerouslySetInnerHTML={{
-                        __html: renderedIntro,
-                      }}
-                    />
-                  )}
-
-                  {chapters.map((chapter, chapterIndex) => (
-                    <section
-                      key={chapterIndex}
-                      id={chapterIds[chapterIndex]}
-                      data-chapter-index={chapterIndex}
-                      ref={(element) => { chapterRefs.current[chapterIndex] = element; }}
-                      className='mt-8 scroll-mt-6'
-                    >
-                      <h4 className='mb-2 text-xl font-bold text-blue-500/80'>
-                        {chapter.title}
-                      </h4>
-                      <div
-                        className='research-content'
-                        dangerouslySetInnerHTML={{
-                          __html: renderedChapters[chapterIndex],
-                        }}
-                      />
-                      {!isVirtual && <div className='mb-3 flex items-start justify-between gap-4'>
-                        <div className='flex shrink-0 items-center gap-2'>
-                          <button
-                            type='button'
-                            onClick={() => toggleRead(chapterIndex)}
-                            className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors ${
-                              readChapters.has(chapterIndex)
-                                ? "border-dr-success bg-dr-success/10 text-dr-success"
-                                : "border-dr-border bg-dr-surface text-dr-text-muted hover:bg-dr-surface-light hover:text-dr-text"
-                            }`}
-                          >
-                            <ion-icon
-                              name={
-                                readChapters.has(chapterIndex)
-                                  ? "checkmark-circle"
-                                  : "ellipse-outline"
-                              }
-                            ></ion-icon>
-                            <span>Mark read</span>
-                          </button>
-                        </div>
-                      </div>}
-                    </section>
-                  ))}
-                  {bibliography && (
-                    <section className='mt-8'>
-                      <h4 className='mb-2 text-xl font-bold text-blue-500/80'>Bibliography</h4>
-                      <div className='research-content' dangerouslySetInnerHTML={{ __html: marked.parse(bibliography) }} />
-                    </section>
-                  )}
-                </div>
-
-                {/* Right column: Actions & Chapters */}
-                <div className={`flex h-[min(70vh,600px)] shrink-0 flex-col overflow-hidden border-l border-dr-border bg-dr-surface md:sticky md:top-0 md:h-[calc(100vh-6rem)] md:self-start ${isChaptersOpen ? "w-full p-3 md:w-[min(30%,400px)]" : "w-14 p-1"}`}>
-                  <CourseNavigation
-                    key={token}
-                    virtual={isVirtual}
-                    chapters={chapters}
-                    readChapters={readChapters}
-                    onChapterClick={scrollToChapter}
-                    isOpen={isChaptersOpen}
-                    onToggle={() => setIsChaptersOpen((open) => !open)}
-                    actions={[
-                      { label: "Download PDF", icon: "download-outline", onClick: downloadPDF },
-                      ...(isVirtual && canOpenInApp ? [{ label: "Open Virtual reader", icon: "bookmark-outline", onClick: () => navigate(lessonPath(topic, source)) }] : []),
-                      ...(access === "collaborator" ? [{ label: "Abandon piece", icon: "exit-outline", onClick: () => setShowAbandonModal(true), danger: true, disabled: isLeaving }] : []),
-                    ]}
-                  />
-                </div>
-              </div>
-            </main>
-          </div>
-        </div>
-
-        {/* Closable Auth Modal (shown when an anonymous user attempts an action) */}
-        <Modal
-          open={isAuthModalOpen}
-          onClose={closeAuthPrompt}
-          title={authMode === "login" ? "Sign In" : "Create Account"}
-          closeOnBackdropClick={true}
-          showCloseButton={true}
-        >
-          <div className='flex flex-col gap-4'>
-            {authPromptMessage && (
-              <p className='text-center text-sm text-dr-text-muted'>
-                {authPromptMessage}
-              </p>
-            )}
-            <IfElse condition={authMode === "login"}>
-              <LoginForm />
-              <SignupForm />
-            </IfElse>
-            <Button
-              secondary
-              onClick={() =>
-                setAuthMode((prev) => (prev === "login" ? "signup" : "login"))
-              }
-              className='w-full'
-            >
-              {authMode === "login" ? "Sign Up Instead" : "Sign In Instead"}
-            </Button>
-          </div>
-        </Modal>
-
-        {/* No permissions modal for logged-in users who are not collaborators */}
-        <Modal
-          open={showNoPermissionsModal}
-          onClose={() => setShowNoPermissionsModal(false)}
-          title='No permissions'
-          closeOnBackdropClick={true}
-          showCloseButton={true}
-        >
-          <div className='flex flex-col items-center gap-4 text-center p-2'>
-            <ion-icon
-              name='lock-closed-outline'
-              className='text-4xl text-dr-accent'
-            ></ion-icon>
-            <p className='text-sm text-dr-text'>
-              You are logged in, but you do not have permissions to modify this
-              lesson. Ask the owner to add you as a collaborator.
-            </p>
-            <Button
-              secondary
-              onClick={() => setShowNoPermissionsModal(false)}
-              className='w-full'
-            >
-              Close
-            </Button>
-          </div>
-        </Modal>
-
-        {/* Abandon piece confirmation */}
-        <ConfirmationModal
-          open={showAbandonModal}
-          onClose={() => setShowAbandonModal(false)}
-          onConfirm={handleAbandonPiece}
-          title='Abandon piece'
-          message='Are you sure you want to abandon collaboration on this lesson? It will no longer appear in your shared courses.'
-          confirmText='Abandon piece'
-          cancelText='Cancel'
-          confirmVariant='danger'
-          isLoading={isLeaving}
-        />
-
-        {/* Highlight note detail modal (available to everyone on shared links) */}
-        <Modal
-          open={viewingNote != null}
-          onClose={() => setViewingNote(null)}
-          title={viewingNote?.label ? `Note: ${viewingNote.label}` : "Note"}
-          zIndex={30}
-        >
-          <div className='flex flex-col gap-4'>
-            {viewingNote?.chapter && (
-              <p className='text-xs font-medium text-dr-text-muted'>
-                {viewingNote.chapter}
-              </p>
-            )}
-            {viewingNote?.text && (
-              <div className='rounded-xl border-l-4 border-dr-accent bg-dr-surface-light p-3'>
-                <p className='text-sm italic text-dr-text'>
-                  &quot;{viewingNote.text}&quot;
-                </p>
-              </div>
-            )}
-            <div className='rounded-xl bg-dr-surface-light p-3'>
-              <p className='text-sm text-dr-text'>
-                {viewingNote?.note || "No note"}
-              </p>
-            </div>
-            <div className='flex justify-end'>
-              <Button secondary onClick={() => setViewingNote(null)}>
-                Close
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      </div>
-    );
-  }
-
   return (
     <div className='flex h-full min-w-0 overflow-x-hidden'>
       {showCompletionConfetti && <Confetti />}
@@ -2003,7 +1480,7 @@ export const LearnView = () => {
           )}
         </div>
 
-        {!isShared && <div className='mb-6'><ContentRating contentType={isVirtual ? "virtual" : "course"} contentId={routeTopic} byTitle label={`Your rating for ${topic}`} /></div>}
+        <div className='mb-6'><ContentRating contentType={isVirtual ? "virtual" : "course"} contentId={routeTopic} byTitle label={`Your rating for ${topic}`} /></div>
 
         {intro && (
           <ReadingMarkdown html={renderedIntro} />
@@ -2389,7 +1866,7 @@ export const LearnView = () => {
         </Modal>
       </div>
 
-      {!isShared && <ChatWidget topic={topic} chapters={chapters} />}
+      <ChatWidget topic={topic} chapters={chapters} />
 
       {role === "owner" && (
         <CollaborateModal
