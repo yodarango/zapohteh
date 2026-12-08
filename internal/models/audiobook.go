@@ -15,16 +15,17 @@ import (
 	"unicode/utf8"
 
 	"github.com/ledongthuc/pdf"
+	"zapohteh/internal/imagecompression"
 	"zapohteh/internal/lib"
 	"zapohteh/internal/utils"
 )
 
 const (
-	apiRequestsDir  = "src/content/api_requests"
-	maxTTSInputLen  = 4096
-	pendingDirName  = "pending"
-	workingDirName  = "working"
-	doneDirName     = "done"
+	apiRequestsDir = "src/content/api_requests"
+	maxTTSInputLen = 4096
+	pendingDirName = "pending"
+	workingDirName = "working"
+	doneDirName    = "done"
 )
 
 var (
@@ -122,10 +123,21 @@ func NewAudiobookRequestFromHTTP(r *http.Request) (*AudiobookRequest, error) {
 			if err != nil {
 				return nil, fmt.Errorf("failed to read uploaded file %s: %w", header.Filename, err)
 			}
+			name, mime := header.Filename, header.Header.Get("Content-Type")
+			ext := strings.ToLower(filepath.Ext(name))
+			if ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" {
+				processed, newExt, preserved, err := imagecompression.Process(r.Context(), data, ext, "attachment")
+				if err != nil {
+					return nil, fmt.Errorf("failed to compress uploaded image %s: %w", name, err)
+				}
+				if !preserved {
+					data, name, mime = processed, strings.TrimSuffix(name, filepath.Ext(name))+newExt, "image/webp"
+				}
+			}
 			files = append(files, AudiobookFile{
-				Name:     header.Filename,
+				Name:     name,
 				Data:     data,
-				MIMEType: header.Header.Get("Content-Type"),
+				MIMEType: mime,
 			})
 		}
 	}
@@ -327,7 +339,6 @@ func containsString(list []string, s string) bool {
 	return false
 }
 
-
 // saveFiles writes the uploaded files to the pending directory.
 func (r *AudiobookRequest) saveFiles() error {
 	for i, file := range r.Files {
@@ -438,7 +449,6 @@ func sanitizeFileName(name string) string {
 		return r
 	}, name)
 }
-
 
 // cleanText uses OpenAI to sanitize and format the input text for speech.
 func (r *AudiobookRequest) cleanText() error {

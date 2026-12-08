@@ -1,6 +1,7 @@
 package models
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	"zapohteh/internal/imagecompression"
 	"zapohteh/internal/lib"
 	"zapohteh/internal/utils"
 )
@@ -1394,6 +1396,9 @@ func sanitizeImagePrompt(text string, maxLen int) string {
 * reference is inserted into the chapter file right below its title.
 **************************************************************************************/
 func (r *Research) GenerateChapterImage(chapter string) error {
+	if _, _, err := imagecompression.Config(); err != nil {
+		return err
+	}
 	folder := r.folderPath()
 	chapterFile := chapterFileByTitle(folder, chapter)
 
@@ -1412,6 +1417,13 @@ func (r *Research) GenerateChapterImage(chapter string) error {
 	if err != nil {
 		return err
 	}
+	imageBytes, _, preserved, err := imagecompression.Process(context.Background(), imageBytes, ".png", "attachment")
+	if err != nil {
+		return fmt.Errorf("generated image could not be compressed: %w", err)
+	}
+	if preserved {
+		return fmt.Errorf("generated image cannot be compressed without losing animation")
+	}
 
 	imagesDir := filepath.Join(folder, imagesDirName)
 	err = os.MkdirAll(imagesDir, 0755)
@@ -1420,7 +1432,7 @@ func (r *Research) GenerateChapterImage(chapter string) error {
 	}
 
 	prefix := nextImagePrefix(imagesDir)
-	fileName := fmt.Sprintf("%d-%s.png", prefix, utils.ToSlug(chapter))
+	fileName := fmt.Sprintf("%d-%s.webp", prefix, utils.ToSlug(chapter))
 	err = os.WriteFile(filepath.Join(imagesDir, fileName), imageBytes, 0644)
 	if err != nil {
 		return fmt.Errorf("failed to write image file: %w", err)
@@ -1443,6 +1455,9 @@ func (r *Research) GenerateChapterImage(chapter string) error {
 func (r *Research) GenerateCoverImage() error {
 	if len(r.Chapters) == 0 {
 		return nil
+	}
+	if _, _, err := imagecompression.Config(); err != nil {
+		return err
 	}
 
 	folder := r.folderPath()
@@ -1477,6 +1492,13 @@ func (r *Research) GenerateCoverImage() error {
 	if err != nil {
 		return err
 	}
+	imageBytes, _, preserved, err := imagecompression.Process(context.Background(), imageBytes, ".png", "cover")
+	if err != nil {
+		return fmt.Errorf("generated cover could not be compressed: %w", err)
+	}
+	if preserved {
+		return fmt.Errorf("generated cover cannot be compressed without losing animation")
+	}
 
 	imagesDir := filepath.Join(folder, imagesDirName)
 	if err := os.MkdirAll(imagesDir, 0755); err != nil {
@@ -1485,7 +1507,7 @@ func (r *Research) GenerateCoverImage() error {
 
 	// Use a unique prefix so regenerating the cover image keeps the previous file.
 	prefix := nextImagePrefix(imagesDir)
-	fileName := fmt.Sprintf("%d-cover.png", prefix)
+	fileName := fmt.Sprintf("%d-cover.webp", prefix)
 	imagePath := filepath.Join(imagesDir, fileName)
 	if err := os.WriteFile(imagePath, imageBytes, 0644); err != nil {
 		return fmt.Errorf("failed to write cover image file: %w", err)

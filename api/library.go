@@ -24,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"zapohteh/constants"
+	"zapohteh/internal/imagecompression"
 	"zapohteh/internal/lib"
 	"zapohteh/internal/models"
 	"zapohteh/internal/utils"
@@ -580,7 +581,7 @@ func LibraryGroupHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // Decode, bound pixel count, and re-encode uploads rather than trusting MIME or
-// extensions. All stored library images are private, verified PNGs.
+// extensions. This PNG is also used by the local OCR pipeline.
 func libraryPNG(data []byte) ([]byte, error) {
 	if len(data) == 0 || len(data) > 10<<20 {
 		return nil, fmt.Errorf("Choose a nonempty JPEG or PNG image up to 10 MB")
@@ -588,6 +589,12 @@ func libraryPNG(data []byte) ([]byte, error) {
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || (format != "jpeg" && format != "png") || config.Width <= 0 || config.Height <= 0 || int64(config.Width)*int64(config.Height) > 20_000_000 {
 		return nil, fmt.Errorf("Use a valid JPEG or PNG image, at most 20 megapixels")
+	}
+	if format == "png" {
+		animated, err := imagecompression.AnimationPresent(data, ".png")
+		if err != nil || animated {
+			return nil, fmt.Errorf("Use a valid, non-animated JPEG or PNG image")
+		}
 	}
 	decoded, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
@@ -604,6 +611,11 @@ func libraryPNG(data []byte) ([]byte, error) {
 }
 
 func storeLibraryImage(r *http.Request, data []byte, kind string) (string, error) {
+	// Keep the existing 10 MiB limit, including after re-encoding; MySQL's
+	// MEDIUMBLOB and server packet limits may be smaller than Morah's response cap.
+	if len(data) == 0 || len(data) > 10<<20 {
+		return "", fmt.Errorf("compressed image exceeds the 10 MiB library limit")
+	}
 	var random [16]byte
 	if _, err := rand.Read(random[:]); err != nil {
 		return "", err
@@ -642,7 +654,12 @@ func LibraryImageHandler(w http.ResponseWriter, r *http.Request) {
 			sendJobResponse(w, 404, nil, "Image not found")
 			return
 		}
-		w.Header().Set("Content-Type", "image/png")
+		contentType := http.DetectContentType(data)
+		if contentType != "image/png" && contentType != "image/webp" {
+			sendJobResponse(w, 500, nil, "Stored image has an unsupported format")
+			return
+		}
+		w.Header().Set("Content-Type", contentType)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Write(data)
 		return
@@ -670,6 +687,11 @@ func LibraryImageHandler(w http.ResponseWriter, r *http.Request) {
 	data, err = libraryPNG(data)
 	if err != nil {
 		sendJobResponse(w, 400, nil, err.Error())
+		return
+	}
+	data, _, _, err = imagecompression.Process(r.Context(), data, ".png", "attachment")
+	if err != nil {
+		sendJobResponse(w, 502, nil, "Could not compress cover photograph: "+err.Error())
 		return
 	}
 	id, err := storeLibraryImage(r, data, "photo")
@@ -747,6 +769,10 @@ func LibraryAIHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 400, nil, "Enter the title and author before generating a cover")
 		return
 	}
+	if _, _, err := imagecompression.Config(); err != nil {
+		sendJobResponse(w, 502, nil, err.Error())
+		return
+	}
 	generated, err := service.ReconstructBookCover(r.Context(), data, input.Title, input.Author, input.Artistic)
 	if err != nil {
 		sendJobResponse(w, 502, nil, err.Error())
@@ -755,6 +781,11 @@ func LibraryAIHandler(w http.ResponseWriter, r *http.Request) {
 	generated, err = libraryPNG(generated)
 	if err != nil {
 		sendJobResponse(w, 502, nil, "Generated cover was not a usable PNG; your metadata and photograph are still available")
+		return
+	}
+	generated, _, _, err = imagecompression.Process(r.Context(), generated, ".png", "cover")
+	if err != nil {
+		sendJobResponse(w, 502, nil, "Generated cover could not be compressed: "+err.Error())
 		return
 	}
 	kind := "reconstructed"

@@ -22,6 +22,8 @@ services:
       - BASE_URL=${BASE_URL:-}
       - TANJREEN_API_KEY=${TANJREEN_API_KEY:-}
       - TANJREEN_API_URL=${TANJREEN_API_URL:-https://tanjreen.shrood.app}
+      - MORAH_URL=${MORAH_URL:-}
+      - MORAH_API_KEY=${MORAH_API_KEY:-}
     depends_on:
       zapohteh_mysql:
         condition: service_healthy

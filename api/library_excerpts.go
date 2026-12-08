@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"zapohteh/internal/imagecompression"
 	"zapohteh/internal/utils"
 )
 
@@ -132,6 +133,11 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 				sendJobResponse(w, 400, nil, fileErr.Error())
 				return
 			}
+			photo, _, _, fileErr = imagecompression.Process(r.Context(), photo, ".png", "attachment")
+			if fileErr != nil {
+				sendJobResponse(w, 502, nil, "Could not compress excerpt photo: "+fileErr.Error())
+				return
+			}
 		} else if !libraryJSON(w, r, &input) {
 			return
 		}
@@ -168,7 +174,11 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodDelete {
 		dir, dirErr := utils.BookExcerptDir(user, bookID)
 		if dirErr == nil {
-			dirErr = os.Remove(filepath.Join(dir, fmt.Sprintf("%d.png", excerptID)))
+			for _, ext := range []string{".png", ".webp"} {
+				if err := os.Remove(filepath.Join(dir, fmt.Sprintf("%d%s", excerptID, ext))); err != nil && !os.IsNotExist(err) {
+					dirErr = err
+				}
+			}
 		}
 		if dirErr != nil && !os.IsNotExist(dirErr) {
 			log.Printf("could not remove excerpt photo for book %d excerpt %d: %v", bookID, excerptID, dirErr)
@@ -214,7 +224,7 @@ func librarySaveExcerptPhoto(w http.ResponseWriter, r *http.Request, bookID int6
 		sendJobResponse(w, 500, nil, "Could not prepare private photo storage")
 		return
 	}
-	path := filepath.Join(dir, fmt.Sprintf("%d.png", id))
+	path := filepath.Join(dir, fmt.Sprintf("%d.webp", id))
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not store excerpt photo")

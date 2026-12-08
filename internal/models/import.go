@@ -1,6 +1,7 @@
 package models
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"zapohteh/internal/imagecompression"
 	"zapohteh/internal/lib"
 	"zapohteh/internal/utils"
 )
@@ -250,16 +252,21 @@ func chapterContentHasOwnHeading(content, title string) bool {
 * images folder and registers it in SourceImages with the next [IMAGE_N] token.
 **************************************************************************************/
 func (r *Research) saveSourceImage(data []byte, ext, alt string) (SourceImage, error) {
+	ext = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(ext)), ".")
+	if ext == "" {
+		ext = "png"
+	}
+	processed, newExt, _, err := imagecompression.Process(context.Background(), data, "."+ext, "attachment")
+	if err != nil {
+		return SourceImage{}, fmt.Errorf("failed to compress imported image: %w", err)
+	}
+	data, ext = processed, strings.TrimPrefix(newExt, ".")
 	imagesDir := r.imagesDir()
 	if err := os.MkdirAll(imagesDir, 0755); err != nil {
 		return SourceImage{}, fmt.Errorf("failed to create images folder: %w", err)
 	}
 
 	n := len(r.SourceImages) + 1
-	ext = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(ext)), ".")
-	if ext == "" {
-		ext = "png"
-	}
 	fileName := fmt.Sprintf("%d-imported-%d.%s", nextImagePrefix(imagesDir), n, ext)
 	imagePath := filepath.Join(imagesDir, fileName)
 	if err := os.WriteFile(imagePath, data, 0644); err != nil {

@@ -31,6 +31,9 @@ export function LessonAssets({ topic, canManage }) {
     if (!extensions.includes(`.${file.name.split(".").pop().toLowerCase()}`) || !file.size || file.size > 50 * 1024 * 1024) {
       setError("Choose a supported, nonempty file up to 50 MB."); return;
     }
+    if (["png", "webp", "jpeg", "jpg"].includes(file.name.split(".").pop().toLowerCase()) && file.size > 10 * 1024 * 1024) {
+      setError("Images must be 10 MiB or smaller."); return;
+    }
     setBusy(true); setError("");
     try {
       const body = new FormData(); body.append("file", file);
@@ -71,7 +74,7 @@ export function LessonAssets({ topic, canManage }) {
   return <div className='min-h-0 overflow-y-auto'>
     {canManage && <div onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); upload(event.dataTransfer.files?.[0]); }} className='mb-3'>
       <input ref={input} type='file' accept={extensions.join(",")} className='sr-only' aria-label='Upload asset' disabled={busy} onChange={(event) => { upload(event.target.files?.[0]); event.target.value = ""; }} />
-      <button type='button' disabled={busy} onClick={() => input.current?.click()} className='flex h-[150px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-dr-border bg-dr-surface-light text-sm text-dr-text-muted disabled:opacity-50'><ion-icon name='cloud-upload-outline' className='text-2xl' />{busy ? "Working…" : "Click or drop an asset"}<span className='text-xs'>Up to 50 MB</span></button>
+      <button type='button' disabled={busy} onClick={() => input.current?.click()} className='flex h-[150px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-dr-border bg-dr-surface-light text-sm text-dr-text-muted disabled:opacity-50'><ion-icon name='cloud-upload-outline' className='text-2xl' />{busy ? "Working…" : "Click or drop an asset"}<span className='text-xs'>Images up to 10 MiB; other files up to 50 MiB</span></button>
     </div>}
     {error && <p role='alert' className='mb-3 text-sm text-dr-danger'>{error}</p>}
     {!files.length && <p className='text-sm text-dr-text-muted'>No assets attached.</p>}

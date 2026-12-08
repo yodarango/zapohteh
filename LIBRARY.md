@@ -42,15 +42,15 @@ volume (`ATTACHMENT_DIR`); back it up along with MySQL.
 On a book page, the Excerpts tab supports manual entry, editing, deletion, and an
 optional page reference. A JPEG/PNG photo (up to 10 MB and 20 megapixels) can fill
 the draft using local English OCR; review and correct the text before saving. The
-photo is processed locally on the application server, not sent to an AI provider.
-When the excerpt is saved, the photo is verified and re-encoded as PNG under
-`ATTACHMENT_DIR/user_<id>/book_<id>/excerpts/<excerpt id>.png`, outside the public
+photo is processed locally for OCR, not sent to an AI provider. When saved, the
+photo is verified and sent to the configured Morah service for WebP compression under
+`ATTACHMENT_DIR/user_<id>/book_<id>/excerpts/<excerpt id>.webp`, outside the public
 content directory. Cancelling the draft does not save the photo. Removing an excerpt
 or book removes its photo files on a best-effort basis; storage errors are logged.
 Photos discarded before this feature cannot be recovered. Other languages are not
 supported by this OCR configuration. If OCR is unavailable, manual entry still works.
 
-Library covers are verified, re-encoded PNGs stored in MySQL's `library_images`
+Library cover photographs and AI-generated covers are verified, compressed WebP images stored in MySQL's `library_images`
 table, not the publicly served content directory. Database backups therefore
 include book records and covers. Fetching images requires the same bearer
 authentication and owner checks as editing a book; credentials never appear in
@@ -75,7 +75,7 @@ The default creation tab accepts a cover photo, then performs three separate ste
 The user reviews and edits the result before saving. ISBN checksums and date
 formats are validated; unknown or invalid AI edition data stays blank. Edition
 identity and generated artwork are not guaranteed correct. The UI labels AI
-reconstructions/artistic covers and preserves the uploaded photograph. A separate,
+reconstructions/artistic covers and retains a compressed copy of the uploaded photograph. A separate,
 explicit checkbox permits original artistic cover artwork for old books without
 an illustrated cover. Generation failures do not discard identified metadata.
 Chapter summaries are AI suggestions, not verified book text: they may be inaccurate

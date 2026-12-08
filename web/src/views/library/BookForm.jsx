@@ -77,7 +77,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
         }
       }
     } catch (err) {
-      if (err.name !== "AbortError") setError(`${identified ? "Book information is ready, but the cover could not be generated. " : ""}${err.message} ${identified ? "Expand the book details to review them or use the original photo." : "Try another photo or switch to manual entry."}`);
+      if (err.name !== "AbortError") setError(`${identified ? "Book information is ready, but the cover could not be generated. " : ""}${err.message} ${identified ? "Expand the book details to review them or use the source photo." : "Try another photo or switch to manual entry."}`);
     } finally {
       activeRequest.current = null;
       setBusy("");
@@ -139,7 +139,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
       <div id='book-entry-panel' role={book ? undefined : "tabpanel"} aria-labelledby={book ? undefined : `book-tab-${tab}`}>
         {tab === "ai" && !busy && <section className='mb-5 rounded-xl border border-dashed border-dr-border bg-dr-bg p-4'>
           <h3 className='font-semibold'>Start with a cover photograph</h3>
-          <p className='my-2 text-sm text-dr-text-muted'>Photograph the front cover clearly. AI proposes the book details and a flat PNG reconstruction of this edition. Verify all results; an exact replica is not guaranteed. Your original photo is retained.</p>
+          <p className='my-2 text-sm text-dr-text-muted'>Photograph the front cover clearly. AI proposes the book details and a flat reconstruction of this edition. Verify all results; an exact replica is not guaranteed. A compressed copy of your photo is retained.</p>
           <div className='my-3 flex items-center gap-3 text-sm'>
             <Switch id='book-artistic-cover' size='small' checked={artistic} disabled={!!busy} onChange={setArtistic} />
             <label htmlFor='book-artistic-cover'>This old book has no illustrated cover; allow original artistic artwork instead.</label>
@@ -149,7 +149,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
             <button type='button' disabled={!!busy} onClick={() => coverInput.current?.click()} className='flex h-[150px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-dr-border bg-dr-surface-light text-sm text-dr-text-muted transition-colors hover:border-dr-accent hover:text-dr-text disabled:opacity-50'>
               <ion-icon name='cloud-upload-outline' className='text-2xl' />
               {aiDetailsReady ? "Click or drop another cover photo" : "Click or drop a cover photo"}
-              <span className='text-xs'>JPEG or PNG · Up to 10 MB · Photos are sent to the configured AI provider</span>
+              <span className='text-xs'>JPEG or PNG · Up to 10 MB · Photos are sent to the compression service and configured AI provider</span>
             </button>
           </div>
         </section>}
@@ -170,10 +170,10 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
             <div className='space-y-3'>
               <LibraryImage id={form.coverImageId} alt={form.title || "Book cover preview"} className='h-56 w-full rounded-xl bg-dr-bg' />
               {form.coverImageId && <p className='text-xs text-dr-text-muted'>{kindLabels[coverKind]}</p>}
-              {form.originalImageId && <button type='button' className='block text-sm font-medium text-dr-accent' onClick={() => { update("coverImageId", form.originalImageId); setCoverKind("photo"); }}>Use original photo</button>}
+              {form.originalImageId && <button type='button' className='block text-sm font-medium text-dr-accent' onClick={() => { update("coverImageId", form.originalImageId); setCoverKind("photo"); }}>Use source photo</button>}
               {generated && <button type='button' className='block text-sm font-medium text-dr-accent' onClick={() => { update("coverImageId", generated.id); setCoverKind(generated.kind); }}>Use AI cover</button>}
               {form.coverImageId && <button type='button' className='block text-sm text-dr-text-muted' onClick={() => update("coverImageId", "")}>No thumbnail</button>}
-              {form.originalImageId && <button type='button' disabled={!form.title.trim() || !form.author.trim()} className='block text-left text-sm font-medium text-dr-accent disabled:opacity-40' onClick={retryCover}>{generated ? "Regenerate" : "Generate"} PNG cover</button>}
+              {form.originalImageId && <button type='button' disabled={!form.title.trim() || !form.author.trim()} className='block text-left text-sm font-medium text-dr-accent disabled:opacity-40' onClick={retryCover}>{generated ? "Regenerate" : "Generate"} cover</button>}
               <LibraryField label='Upload thumbnail (optional)' hint='JPEG or PNG, up to 10 MB.'><input type='file' accept='image/jpeg,image/png' onChange={(event) => { upload(event.target.files?.[0], false); event.target.value = ""; }} className='w-full text-xs' /></LibraryField>
             </div>
             <div className='min-w-0 space-y-4'>

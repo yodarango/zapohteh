@@ -65,8 +65,10 @@ export const LessonFilesModal = ({ topic, canManage, onClose }) => {
     event.target.value = "";
     if (!file || uploadRequest.current) return;
     setError(""); setMessage("");
-    if (!allowed.includes(file.name.split(".").pop().toLowerCase())) { setError("This file type is not supported."); return; }
+    const extension = file.name.split(".").pop().toLowerCase();
+    if (!allowed.includes(extension)) { setError("This file type is not supported."); return; }
     if (!file.size || file.size > 50 * 1024 * 1024) { setError("Choose a nonempty file up to 50 MB."); return; }
+    if (["png", "webp", "jpeg", "jpg"].includes(extension) && file.size > 10 * 1024 * 1024) { setError("Images must be 10 MiB or smaller."); return; }
     const request = new XMLHttpRequest();
     const body = new FormData(); body.append("file", file);
     request.open("POST", `${API_BASE}/lesson-files?${query}`);
@@ -135,9 +137,9 @@ export const LessonFilesModal = ({ topic, canManage, onClose }) => {
               <input ref={input} type='file' accept={allowed.map((extension) => `.${extension}`).join(",")} onChange={upload} className='sr-only' aria-label='Upload lesson file' disabled={uploadProgress !== null} />
               <Button type='button' secondary disabled={uploadProgress !== null || loading} onClick={() => input.current?.click()} className='min-h-12 w-full'><ion-icon name='cloud-upload-outline' className='mr-2 text-xl' />{uploadProgress !== null ? uploadProgress === 100 ? "Processing upload…" : `Uploading ${uploadProgress}%` : "Upload file"}</Button>
               {uploadProgress !== null && <progress max={100} value={uploadProgress} aria-label='File upload progress' className='mt-3 h-2 w-full accent-dr-accent' />}
-              <p className='mt-3 text-xs leading-relaxed text-dr-text-muted'>PDF, TXT, MD, PNG, WebP, JPEG, SVG, MP3, MP4, MOV and HTML. Up to 50 MB per file; 100 files / 500 MB per lesson.</p>
+              <p className='mt-3 text-xs leading-relaxed text-dr-text-muted'>PDF, TXT, MD, PNG, WebP, JPEG, SVG, MP3, MP4, MOV and HTML. Raster images: up to 10 MiB; other files: up to 50 MiB. 100 files / 500 MiB per lesson.</p>
             </div>}
-            <p className='mt-4 text-xs leading-relaxed text-dr-text-muted'>Files are available to the lesson owner and accepted collaborators, not public share links. HTML previews run isolated scripts with external resources, navigation, forms and popups restricted. Downloads are original files: only open files you trust.</p>
+            <p className='mt-4 text-xs leading-relaxed text-dr-text-muted'>Files are available to the lesson owner and accepted collaborators, not public share links. Static raster images are compressed; other downloads are unchanged. HTML previews run isolated scripts with external resources, navigation, forms and popups restricted. Only open files you trust.</p>
             {error && <p role='alert' className='mt-4 rounded-xl bg-dr-danger/10 p-3 text-sm text-dr-danger'>{error}</p>}
             {message && <p role='status' className='mt-4 rounded-xl bg-dr-accent-light p-3 text-sm'>{message}</p>}
             {loading ? <p role='status' className='py-10 text-center text-dr-text-muted'>Loading files…</p> : files.length === 0 ? <p className='py-10 text-center text-sm text-dr-text-muted'>No files attached to this lesson yet.</p> : <ul className='mt-4 divide-y divide-dr-border'>

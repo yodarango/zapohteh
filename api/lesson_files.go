@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -19,6 +20,7 @@ import (
 
 	"golang.org/x/net/html"
 	"zapohteh/constants"
+	"zapohteh/internal/imagecompression"
 	"zapohteh/internal/models"
 	"zapohteh/internal/utils"
 )
@@ -157,6 +159,38 @@ func LessonFilesHandler(w http.ResponseWriter, r *http.Request) {
 	if err := validateLessonFile(path, ext); err != nil {
 		sendJobResponse(w, 400, nil, err.Error())
 		return
+	}
+	if ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" {
+		if size > imagecompression.MaxInputSize {
+			sendJobResponse(w, 413, nil, "Images must be 10 MiB or smaller")
+			return
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			sendJobResponse(w, 500, nil, "Could not read uploaded image")
+			return
+		}
+		processed, newExt, preserved, err := imagecompression.Process(r.Context(), data, ext, "attachment")
+		if err != nil {
+			if errors.Is(err, imagecompression.ErrInvalidImage) {
+				sendJobResponse(w, 400, nil, "Invalid image or image exceeds the pixel limit")
+			} else {
+				sendJobResponse(w, 502, nil, "Could not compress image: "+err.Error())
+			}
+			return
+		}
+		if !preserved {
+			if err := os.WriteFile(path, processed, 0600); err != nil {
+				sendJobResponse(w, 500, nil, "Could not store compressed image")
+				return
+			}
+			base := []rune(strings.TrimSuffix(name, filepath.Ext(name)))
+			if maxBase := 255 - utf8.RuneCountInString(newExt); len(base) > maxBase {
+				base = base[:maxBase]
+			}
+			name = string(base) + newExt
+			ext, size = newExt, int64(len(processed))
+		}
 	}
 	// Serialize quota checks for this lesson; avoid simultaneous uploads exceeding it.
 	tx, err := conn.BeginTx(r.Context(), nil)

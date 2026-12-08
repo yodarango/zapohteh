@@ -163,7 +163,7 @@ export function BookExcerpts({ bookId, ref, searchExcerptId }) {
             <button type='button' disabled={!!busy} onClick={() => input.current?.click()} className='flex h-[150px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-dr-border bg-dr-surface-light text-sm text-dr-text-muted transition-colors hover:border-dr-accent hover:text-dr-text disabled:opacity-50'>
               <ion-icon name='cloud-upload-outline' className='text-2xl' />
               {busy || "Click or drop a photo of the quote"}
-              <span className='text-xs'>JPEG or PNG, up to 10 MB · Text is extracted locally; the photo is stored privately when you save</span>
+              <span className='text-xs'>JPEG or PNG, up to 10 MB · Text is extracted locally; when saved, the photo is compressed by Morah and stored privately</span>
             </button>
           </div>
         ) : (

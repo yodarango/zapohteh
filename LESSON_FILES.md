@@ -8,7 +8,9 @@ Owner-only means the owner of each lesson, not an application-wide administrator
 Supported extensions: PDF, TXT, MD, PNG, WebP, JPG/JPEG, SVG, MP3, MP4, MOV,
 HTML/HTM (case insensitive). The server checks basic format signatures and requires
 UTF-8 for text formats. These checks are not antivirus scanning or full format
-validation. Limits: 50 MB per file, 100 files / 500 MB per lesson, 5 MB per HTML
+validation. Static JPEG, PNG and WebP uploads are limited to 10 MiB and compressed
+to WebP; animated PNG/WebP and SVG are preserved unchanged. Other files are limited
+to 50 MiB. Limits: 100 files / 500 MB per lesson, 5 MB per HTML
 preview. Nginx's request-body limit must exceed 51 MB. Uploads are one at a time,
 with a busy indicator, and original filenames are metadata, never disk paths.
 
@@ -65,6 +67,6 @@ origin and additional controls rather than treating this preview as a full sandb
 
 HTML with external assets or companion relative files may not work. This feature
 supports self-contained documents like the historical peoples tree. SVG is displayed
-as an image rather than an interactive document. All original downloads use attachment disposition, octet-stream MIME type,
+as an image rather than an interactive document. All downloads use attachment disposition, octet-stream MIME type,
 no-store caching, nosniff and a restrictive CSP. Opening a downloaded HTML/SVG file
 outside the application is outside this sandbox: only open files you trust.
