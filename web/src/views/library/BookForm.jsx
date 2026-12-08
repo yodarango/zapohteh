@@ -4,6 +4,7 @@ import { Button, Switch } from "@ds";
 import { CategoryTree } from "@components/shared";
 import { LibraryDialog, LibraryField, libraryControl } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
+import { BookBatch } from "./BookBatch";
 import { libraryRequest } from "./libraryApi";
 
 const blank = { title: "", author: "", description: "", isbn: "", publicationDate: "", location: "", coverImageId: "", originalImageId: "", categoryIds: [], listIds: [], chapters: [] };
@@ -16,13 +17,24 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
   const [error, setError] = useState("");
   const [warning, setWarning] = useState("");
   const [artistic, setArtistic] = useState(false);
+  const [batch, setBatch] = useState(false);
+  const [batchPending, setBatchPending] = useState(false);
   const [aiDetailsReady, setAiDetailsReady] = useState(false);
   const [aiDetailsOpen, setAiDetailsOpen] = useState(false);
+  const [coverPhoto, setCoverPhoto] = useState(null);
+  const [coverPhotoUrl, setCoverPhotoUrl] = useState("");
+  const [photoRetry, setPhotoRetry] = useState(null);
   const [generated, setGenerated] = useState(book?.coverKind && book.coverKind !== "photo" ? { id: book.coverImageId, kind: book.coverKind } : null);
   const [coverKind, setCoverKind] = useState(book?.coverKind || "photo");
   const activeRequest = useRef(null);
   const coverInput = useRef(null);
   useEffect(() => () => activeRequest.current?.abort(), []);
+  useEffect(() => {
+    if (!coverPhoto) return;
+    const url = URL.createObjectURL(coverPhoto);
+    setCoverPhotoUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [coverPhoto]);
 
   const update = (field, value) => setForm((current) => ({ ...current, [field]: value }));
   const toggle = (field, id) => setForm((current) => ({ ...current, [field]: current[field].includes(id) ? current[field].filter((value) => value !== id) : [...current[field], id] }));
@@ -42,42 +54,55 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
     if (result.warning || !result.chapters.length) setWarning(result.warning || "AI could not reliably identify chapters for this edition.");
   };
 
-  const upload = async (file, identify) => {
+  const upload = async (file, identify, retry = null) => {
     if (!file || busy) return;
+    setPhotoRetry(null);
     if (!["image/jpeg", "image/png"].includes(file.type) || !file.size || file.size > 10 * 1024 * 1024) {
       setError("Choose a JPEG or PNG photograph up to 10 MB. Export HEIC photographs as JPEG first."); return;
     }
-    if (identify) {
+    if (identify && !retry) {
+      setCoverPhoto(file);
       setAiDetailsReady(false);
       setAiDetailsOpen(false);
     }
     const controller = new AbortController(); activeRequest.current = controller;
-    setBusy("Uploading cover…"); setError(""); setWarning("");
-    let identified = false;
+    setBusy("Uploading cover…"); setError("");
+    if (!retry) setWarning("");
+    let imageId = retry?.imageId;
+    let metadata = retry?.metadata;
+    let identified = !!metadata;
     try {
-      const body = new FormData(); body.append("file", file);
-      const image = await libraryRequest("/images", { method: "POST", body, signal: controller.signal });
-      setForm((current) => ({ ...current, coverImageId: image.id, originalImageId: identify ? image.id : current.originalImageId || image.id }));
-      if (identify) { setGenerated(null); update("chapters", []); }
-      setCoverKind("photo");
+      if (!imageId) {
+        const body = new FormData(); body.append("file", file);
+        const image = await libraryRequest("/images", { method: "POST", body, signal: controller.signal });
+        imageId = image.id;
+        setForm((current) => ({ ...current, coverImageId: imageId, originalImageId: identify ? imageId : current.originalImageId || imageId }));
+        if (identify) { setGenerated(null); update("chapters", []); }
+        setCoverKind("photo");
+      }
       if (identify) {
-        setBusy("Identifying book and edition…");
-        const result = await libraryRequest("/ai/identify", { method: "POST", body: JSON.stringify({ imageId: image.id }), signal: controller.signal });
-        const metadata = Object.fromEntries(Object.entries(result).filter(([key]) => key !== "warning"));
-        setForm((current) => ({ ...current, ...metadata }));
-        identified = true;
-        if (result.title && result.author) {
-          try {
-            await generateChapters(result, controller.signal);
-          } catch (err) {
-            if (err.name === "AbortError") throw err;
-            setWarning((current) => `${current} Chapter summaries could not be generated: ${err.message}`);
+        if (!identified) {
+          setBusy("Identifying book and edition…");
+          const result = await libraryRequest("/ai/identify", { method: "POST", body: JSON.stringify({ imageId }), signal: controller.signal });
+          metadata = Object.fromEntries(Object.entries(result).filter(([key]) => key !== "warning"));
+          setForm((current) => ({ ...current, ...metadata }));
+          identified = true;
+          if (result.title && result.author) {
+            try {
+              await generateChapters(result, controller.signal);
+            } catch (err) {
+              if (err.name === "AbortError") throw err;
+              setWarning((current) => `${current} Chapter summaries could not be generated: ${err.message}`);
+            }
           }
-          await generate(image.id, result.title, result.author, controller.signal);
         }
+        if (metadata.title && metadata.author) await generate(imageId, metadata.title, metadata.author, controller.signal);
       }
     } catch (err) {
-      if (err.name !== "AbortError") setError(`${identified ? "Book information is ready, but the cover could not be generated. " : ""}${err.message} ${identified ? "Expand the book details to review them or use the source photo." : "Try another photo or switch to manual entry."}`);
+      if (err.name !== "AbortError") {
+        if (identify) setPhotoRetry({ file, imageId, metadata });
+        setError(`${identified ? "Book information is ready, but the cover could not be generated. " : ""}${err.message} ${identified ? "Expand the book details to review them or use the source photo." : identify ? "Retry, choose another photo, or switch to manual entry." : "Try another photo or switch to manual entry."}`);
+      }
     } finally {
       activeRequest.current = null;
       setBusy("");
@@ -92,7 +117,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
     if (busy) return;
     if (form.chapters.length && !window.confirm("Replace the current chapter summaries with AI suggestions?")) return;
     const controller = new AbortController(); activeRequest.current = controller;
-    setError(""); setWarning("");
+    setError(""); setWarning(""); setPhotoRetry(null);
     try { await generateChapters(form, controller.signal); }
     catch (err) { if (err.name !== "AbortError") setError(err.message); }
     finally { activeRequest.current = null; setBusy(""); }
@@ -101,7 +126,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
   const retryCover = async () => {
     if (busy) return;
     const controller = new AbortController(); activeRequest.current = controller;
-    setError("");
+    setError(""); setPhotoRetry(null);
     try { await generate(form.originalImageId, form.title, form.author, controller.signal); }
     catch (err) { if (err.name !== "AbortError") setError(err.message); }
     finally { activeRequest.current = null; setBusy(""); }
@@ -109,6 +134,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
 
   const save = async (event) => {
     event.preventDefault(); if (busy) return;
+    setPhotoRetry(null);
     if (!form.title.trim() || !form.author.trim() || form.chapters.some((chapter) => !chapter.title.trim() || !chapter.summary.trim())) {
       setError("Enter a title and author, and make sure every chapter has a title and summary before saving.");
       if (tab === "ai") setAiDetailsOpen(true);
@@ -131,12 +157,15 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
     <LibraryDialog title={book ? "Edit book" : "Add to My Library"} onClose={onClose} busy={!!busy} inline={inline}>
       {!book && <div role='tablist' aria-label='Book entry method' className='mb-5 flex gap-2 border-b border-dr-border pb-3'>
         {[{ id: "manual", label: "Manual entry", icon: "create-outline" }, { id: "ai", label: "AI from cover", icon: "camera-outline" }].map((item) => (
-          <button key={item.id} id={`book-tab-${item.id}`} role='tab' aria-selected={tab === item.id} aria-controls='book-entry-panel' type='button' disabled={!!busy} onClick={() => setTab(item.id)} className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${tab === item.id ? "bg-dr-accent-light text-dr-accent" : "text-dr-text-muted"}`}>
+          <button key={item.id} id={`book-tab-${item.id}`} role='tab' aria-selected={tab === item.id} aria-controls='book-entry-panel' type='button' disabled={!!busy || batchPending} onClick={() => setTab(item.id)} className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${tab === item.id ? "bg-dr-accent-light text-dr-accent" : "text-dr-text-muted"}`}>
             <ion-icon name={item.icon} aria-hidden='true' />{item.label}
           </button>
         ))}
       </div>}
       <div id='book-entry-panel' role={book ? undefined : "tabpanel"} aria-labelledby={book ? undefined : `book-tab-${tab}`}>
+        {!book && tab === "ai" && <div className='mb-4 flex items-center gap-3 text-sm'><Switch id='book-batch-processing' size='small' checked={batch} disabled={!!busy || batchPending} onChange={setBatch} /><label htmlFor='book-batch-processing'>Batch processing</label></div>}
+        {batch && tab === "ai" && <BookBatch onPendingChange={setBatchPending} />}
+        {!batch && <>
         {tab === "ai" && !busy && <section className='mb-5 rounded-xl border border-dashed border-dr-border bg-dr-bg p-4'>
           <h3 className='font-semibold'>Start with a cover photograph</h3>
           <p className='my-2 text-sm text-dr-text-muted'>Photograph the front cover clearly. AI proposes the book details and a flat reconstruction of this edition. Verify all results; an exact replica is not guaranteed. A compressed copy of your photo is retained.</p>
@@ -144,6 +173,10 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
             <Switch id='book-artistic-cover' size='small' checked={artistic} disabled={!!busy} onChange={setArtistic} />
             <label htmlFor='book-artistic-cover'>This old book has no illustrated cover; allow original artistic artwork instead.</label>
           </div>
+          {coverPhoto && coverPhotoUrl && <div className='mb-3 flex items-center gap-3 text-sm text-dr-text-muted'>
+            <img src={coverPhotoUrl} alt='Selected book cover' className='h-20 w-16 rounded-lg bg-dr-surface-light object-contain' />
+            <span className='min-w-0 break-all'>{coverPhoto.name}</span>
+          </div>}
           <div onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); upload(event.dataTransfer.files?.[0], true); }}>
             <input ref={coverInput} type='file' accept='image/jpeg,image/png' className='sr-only' aria-label='Upload book cover photo' disabled={!!busy} onChange={(event) => { upload(event.target.files?.[0], true); event.target.value = ""; }} />
             <button type='button' disabled={!!busy} onClick={() => coverInput.current?.click()} className='flex h-[150px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-dr-border bg-dr-surface-light text-sm text-dr-text-muted transition-colors hover:border-dr-accent hover:text-dr-text disabled:opacity-50'>
@@ -155,7 +188,10 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
         </section>}
         {busy && <p role='status' className='mb-4 flex items-center gap-2 rounded-xl bg-dr-accent-light p-3 text-sm'><ion-icon name='hourglass-outline' aria-hidden='true' />{busy} Keep this window open until finished.</p>}
         {warning && !busy && <p role='status' className='mb-4 rounded-xl border border-dr-border p-3 text-sm'>{warning}</p>}
-        {error && <p role='alert' className='mb-4 rounded-xl bg-dr-danger/10 p-3 text-sm text-dr-danger'>{error}</p>}
+        {error && <div role='alert' className='mb-4 rounded-xl bg-dr-danger/10 p-3 text-sm text-dr-danger'>
+          <p>{error}</p>
+          {tab === "ai" && photoRetry && !busy && <button type='button' onClick={() => upload(photoRetry.file, true, photoRetry)} className='mt-2 font-semibold underline'>Retry</button>}
+        </div>}
         {(book || tab === "manual" || aiAccordion) && <form onSubmit={save} className='space-y-5'>
         {aiAccordion && <div className='overflow-hidden rounded-xl border border-dr-border bg-dr-surface'>
           <button type='button' aria-expanded={aiDetailsOpen} aria-controls='ai-book-details' onClick={() => setAiDetailsOpen((open) => !open)} className='flex w-full items-center gap-3 p-3 text-left transition-colors hover:bg-dr-surface-light'>
@@ -215,6 +251,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
             <Button primary type='submit' disabled={!!busy || !readyToSave}>{busy === "Saving book…" ? "Saving…" : book ? "Save changes" : "Save book"}</Button>
           </footer>
         </form>}
+        </>}
       </div>
     </LibraryDialog>
   );

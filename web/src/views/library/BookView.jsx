@@ -46,6 +46,7 @@ export function LibraryBookView() {
   }, [location.key, location.state]);
 
   const book = data?.books.find((item) => String(item.id) === id);
+  const activeTab = book?.reviewRequired ? "summary" : tab;
   const saveChapters = async (chapters, warning = "") => {
     setChapterSaving(true);
     setChapterStatus("Saving chapter summaries…");
@@ -76,6 +77,15 @@ export function LibraryBookView() {
     } finally {
       setBusy(false);
     }
+  };
+  const review = async () => {
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      await libraryRequest(`/books/${book.id}/review`, { method: "POST" });
+      setData((current) => ({ ...current, books: current.books.map((item) => item.id === book.id ? { ...item, reviewRequired: false } : item) }));
+    } catch (err) { window.alert(`Could not mark book reviewed: ${err.message}`); }
+    finally { setBusy(false); }
   };
 
   if (loading)
@@ -123,19 +133,19 @@ export function LibraryBookView() {
               >
                 {[
                   { id: "summary", label: "Summary" },
-                  { id: "excerpts", label: "Excerpts" },
+                  ...(!book.reviewRequired ? [{ id: "excerpts", label: "Excerpts" }] : []),
                 ].map((item) => (
                   <button
                     key={item.id}
                     id={`book-content-tab-${item.id}`}
                     type='button'
                     role='tab'
-                    aria-selected={tab === item.id}
+                    aria-selected={activeTab === item.id}
                     aria-controls={`book-content-panel-${item.id}`}
-                    tabIndex={tab === item.id ? 0 : -1}
+                    tabIndex={activeTab === item.id ? 0 : -1}
                     onClick={() => setTab(item.id)}
                     onKeyDown={(event) => {
-                      if (
+                      if (book.reviewRequired ||
                         !["ArrowUp", "ArrowDown", "Home", "End"].includes(
                           event.key,
                         )
@@ -161,7 +171,7 @@ export function LibraryBookView() {
                   </button>
                 ))}
               </div>
-              {tab === "excerpts" && (
+              {activeTab === "excerpts" && (
                 <div
                   aria-label='New excerpt'
                   className='flex flex-col gap-1 pb-1 pl-3'
@@ -188,7 +198,7 @@ export function LibraryBookView() {
                 id='book-content-panel-summary'
                 role='tabpanel'
                 aria-labelledby='book-content-tab-summary'
-                hidden={tab !== "summary"}
+                hidden={activeTab !== "summary"}
                 className='space-y-4'
               >
                 <div>
@@ -229,7 +239,7 @@ export function LibraryBookView() {
                 ) : (
                   <div className='rounded-xl border border-dashed border-dr-border p-5 text-sm text-dr-text-muted'>
                     <p>No chapter summaries yet.</p>
-                    <Button primary type='button' disabled={chapterSaving || chapterStatus === "Researching chapter summaries…"} onClick={() => detailsRef.current?.createSummary()} className='mt-4'>Create summary</Button>
+                    {!book.reviewRequired && <Button primary type='button' disabled={chapterSaving || chapterStatus === "Researching chapter summaries…"} onClick={() => detailsRef.current?.createSummary()} className='mt-4'>Create summary</Button>}
                   </div>
                 )}
               </section>
@@ -237,14 +247,14 @@ export function LibraryBookView() {
                 id='book-content-panel-excerpts'
                 role='tabpanel'
                 aria-labelledby='book-content-tab-excerpts'
-                hidden={tab !== "excerpts"}
+                hidden={activeTab !== "excerpts"}
               >
-                <BookExcerpts
+                {!book.reviewRequired && <BookExcerpts
                   key={book.id}
                   ref={excerptsRef}
                   bookId={book.id}
                   searchExcerptId={location.state?.searchExcerptId}
-                />
+                />}
               </div>
             </div>
           </div>
@@ -261,16 +271,16 @@ export function LibraryBookView() {
         onChapterStatus={setChapterStatus}
         chapterSaving={chapterSaving}
         onDelete={() => { setDeleteError(""); setDeleting(true); }}
+        onReview={review}
       />
       {deleting && (
         <LibraryDialog
-          title='Delete book?'
+          title={book.reviewRequired ? 'Discard book?' : 'Delete book?'}
           busy={busy}
           onClose={() => setDeleting(false)}
         >
           <p className='text-sm'>
-            Delete “{book.title}”? This removes the catalog record, not your
-            physical book.
+            {book.reviewRequired ? `Discard “${book.title}”? This permanently removes its catalog record and stored images.` : `Delete “${book.title}”? This removes the catalog record, not your physical book.`}
           </p>
           {deleteError && (
             <p role='alert' className='mt-4 text-sm text-dr-danger'>

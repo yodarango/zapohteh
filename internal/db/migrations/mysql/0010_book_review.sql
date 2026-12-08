@@ -1,0 +1,1 @@
+ALTER TABLE books ADD COLUMN review_required BOOLEAN NOT NULL DEFAULT FALSE, ADD COLUMN review_warning TEXT NULL, ADD COLUMN batch_key CHAR(36) NULL, ADD UNIQUE KEY books_batch_key (user_id, batch_key);

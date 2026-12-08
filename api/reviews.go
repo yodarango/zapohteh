@@ -67,7 +67,7 @@ func ContentReviewHandler(w http.ResponseWriter, r *http.Request) {
 	var found int64
 	if kind == "book" {
 		column = "book_id"
-		err = tx.QueryRowContext(r.Context(), "SELECT id FROM books WHERE id=? AND user_id=? FOR SHARE", id, user).Scan(&found)
+		err = tx.QueryRowContext(r.Context(), "SELECT id FROM books WHERE id=? AND user_id=? AND review_required=0 FOR SHARE", id, user).Scan(&found)
 	} else {
 		sourceCondition := "c.source NOT IN ('doc','web')"
 		if kind == "virtual" {

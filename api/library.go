@@ -44,6 +44,9 @@ type libraryBook struct {
 	CategoryIDs     []int64            `json:"categoryIds"`
 	ListIDs         []int64            `json:"listIds"`
 	Chapters        *[]lib.BookChapter `json:"chapters"`
+	ReviewRequired  bool               `json:"reviewRequired"`
+	ReviewWarning   string             `json:"reviewWarning"`
+	BatchKey        string             `json:"batchKey,omitempty"`
 }
 
 type libraryGroup struct {
@@ -98,7 +101,7 @@ func LibraryHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	user := libraryUser(r)
 	books := []libraryBook{}
-	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT b.id, b.title, b.author, b.description, b.isbn, b.publication_date, b.location, COALESCE(b.cover_image_id,''), COALESCE(b.original_image_id,''), COALESCE(i.kind,''), b.chapter_summaries FROM books b LEFT JOIN library_images i ON i.id=b.cover_image_id AND i.user_id=b.user_id WHERE b.user_id=? ORDER BY b.created_at DESC, b.id DESC`, user)
+	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT b.id, b.title, b.author, b.description, b.isbn, b.publication_date, b.location, COALESCE(b.cover_image_id,''), COALESCE(b.original_image_id,''), COALESCE(i.kind,''), b.chapter_summaries, b.review_required, COALESCE(b.review_warning,'') FROM books b LEFT JOIN library_images i ON i.id=b.cover_image_id AND i.user_id=b.user_id WHERE b.user_id=? ORDER BY b.created_at DESC, b.id DESC`, user)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not load library")
 		return
@@ -106,7 +109,7 @@ func LibraryHandler(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var book libraryBook
 		var chapters sql.NullString
-		if err = rows.Scan(&book.ID, &book.Title, &book.Author, &book.Description, &book.ISBN, &book.PublicationDate, &book.Location, &book.CoverImageID, &book.OriginalImageID, &book.CoverKind, &chapters); err != nil {
+		if err = rows.Scan(&book.ID, &book.Title, &book.Author, &book.Description, &book.ISBN, &book.PublicationDate, &book.Location, &book.CoverImageID, &book.OriginalImageID, &book.CoverKind, &chapters, &book.ReviewRequired, &book.ReviewWarning); err != nil {
 			break
 		}
 		items := []lib.BookChapter{}
@@ -307,7 +310,7 @@ func LibraryBookChaptersHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	var found int64
-	if err = tx.QueryRowContext(r.Context(), "SELECT id FROM books WHERE id=? AND user_id=?", id, libraryUser(r)).Scan(&found); err == sql.ErrNoRows {
+	if err = tx.QueryRowContext(r.Context(), "SELECT id FROM books WHERE id=? AND user_id=? AND review_required=0", id, libraryUser(r)).Scan(&found); err == sql.ErrNoRows {
 		sendJobResponse(w, 404, nil, "Book not found")
 		return
 	} else if err != nil {
@@ -341,7 +344,11 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 		book.Description, book.Location = strings.TrimSpace(book.Description), strings.TrimSpace(book.Location)
 		book.PublicationDate = strings.TrimSpace(book.PublicationDate)
 		book.ISBN = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(book.ISBN)))
-		if book.Title == "" || book.Author == "" || utf8.RuneCountInString(book.Title) > 500 || utf8.RuneCountInString(book.Author) > 500 || len(book.Description) > 60000 || utf8.RuneCountInString(book.Location) > 500 || len(book.CategoryIDs) > 500 || len(book.ListIDs) > 500 {
+		if book.BatchKey != "" && (r.Method != http.MethodPost || !book.ReviewRequired || !regexp.MustCompile(`^[a-f0-9-]{36}$`).MatchString(book.BatchKey)) {
+			sendJobResponse(w, 400, nil, "Invalid batch request")
+			return
+		}
+		if book.Title == "" || book.Author == "" || utf8.RuneCountInString(book.Title) > 500 || utf8.RuneCountInString(book.Author) > 500 || len(book.Description) > 60000 || len(book.ReviewWarning) > 60000 || utf8.RuneCountInString(book.Location) > 500 || len(book.CategoryIDs) > 500 || len(book.ListIDs) > 500 {
 			sendJobResponse(w, 400, nil, "Title and author are required (up to 500 characters); description up to 60 KB and location up to 500 characters")
 			return
 		}
@@ -366,15 +373,41 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	var oldCover, oldOriginal string
+	var needsReview bool
 	if id > 0 {
-		var found int64
-		if tx.QueryRowContext(r.Context(), "SELECT id FROM books WHERE id=? AND user_id=?", id, user).Scan(&found) != nil {
+		if tx.QueryRowContext(r.Context(), "SELECT COALESCE(cover_image_id,''), COALESCE(original_image_id,''), review_required FROM books WHERE id=? AND user_id=?", id, user).Scan(&oldCover, &oldOriginal, &needsReview) != nil {
 			sendJobResponse(w, 404, nil, "Book not found")
+			return
+		}
+		if needsReview && r.Method != http.MethodDelete {
+			sendJobResponse(w, 409, nil, "Review this book before changing it")
+			return
+		}
+	}
+	if id == 0 && book.BatchKey != "" {
+		var existing int64
+		if err = tx.QueryRowContext(r.Context(), "SELECT id FROM books WHERE user_id=? AND batch_key=?", user, book.BatchKey).Scan(&existing); err == nil {
+			sendJobResponse(w, 200, map[string]any{"id": existing}, "")
+			return
+		} else if err != sql.ErrNoRows {
+			sendJobResponse(w, 500, nil, "Could not save book")
 			return
 		}
 	}
 	if r.Method == http.MethodDelete {
 		_, err = tx.ExecContext(r.Context(), "DELETE FROM books WHERE id=? AND user_id=?", id, user)
+		if err == nil && needsReview {
+			for _, imageID := range []string{oldCover, oldOriginal} {
+				if imageID == "" {
+					continue
+				}
+				_, err = tx.ExecContext(r.Context(), `DELETE FROM library_images WHERE id=? AND user_id=? AND NOT EXISTS (SELECT 1 FROM books WHERE user_id=? AND (cover_image_id=? OR original_image_id=?))`, imageID, user, user, imageID, imageID)
+				if err != nil {
+					break
+				}
+			}
+		}
 	} else {
 		for _, imageID := range []string{book.CoverImageID, book.OriginalImageID} {
 			if imageID == "" {
@@ -389,7 +422,11 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 		args := []any{book.Title, book.Author, book.Description, book.ISBN, book.PublicationDate, book.Location, nullableLibraryImage(book.CoverImageID), nullableLibraryImage(book.OriginalImageID)}
 		if id == 0 {
 			var result sql.Result
-			result, err = tx.ExecContext(r.Context(), `INSERT INTO books(title,author,description,isbn,publication_date,location,cover_image_id,original_image_id,user_id) VALUES(?,?,?,?,?,?,?,?,?)`, append(args, user)...)
+			var key any
+			if book.BatchKey != "" {
+				key = book.BatchKey
+			}
+			result, err = tx.ExecContext(r.Context(), `INSERT INTO books(title,author,description,isbn,publication_date,location,cover_image_id,original_image_id,user_id,review_required,batch_key,review_warning) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, append(args, user, book.ReviewRequired, key, book.ReviewWarning)...)
 			if err == nil {
 				id, err = result.LastInsertId()
 			}
@@ -453,6 +490,25 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 		if cleanupErr != nil {
 			log.Printf("could not remove excerpt photos for deleted book %d: %v", id, cleanupErr)
 		}
+	}
+	sendJobResponse(w, 200, map[string]any{"id": id}, "")
+}
+
+func LibraryBookReviewHandler(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if id <= 0 {
+		sendJobResponse(w, 404, nil, "Book not found")
+		return
+	}
+	result, err := RouterConfig.DB.Conn.ExecContext(r.Context(), "UPDATE books SET review_required=0, review_warning=NULL WHERE id=? AND user_id=? AND review_required=1", id, libraryUser(r))
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not mark book reviewed")
+		return
+	}
+	count, err := result.RowsAffected()
+	if err != nil || count == 0 {
+		sendJobResponse(w, 404, nil, "Book not found or already reviewed")
+		return
 	}
 	sendJobResponse(w, 200, map[string]any{"id": id}, "")
 }

@@ -13,7 +13,7 @@ export function LibraryImage({ id, alt = "Book cover", className = "" }) {
     let url;
     fetch(`${API_LIBRARY}/images/${id}`, { headers: authHeaders(), signal: controller.signal })
       .then((response) => {
-        if (!response.ok || !response.headers.get("content-type")?.startsWith("image/png")) throw new Error("Image unavailable");
+        if (!response.ok || !["image/png", "image/webp"].some((type) => response.headers.get("content-type")?.startsWith(type))) throw new Error("Image unavailable");
         return response.blob();
       })
       .then((blob) => {

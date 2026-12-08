@@ -306,11 +306,11 @@ export function LibraryView() {
                         className='aspect-[2/3] w-full rounded-lg bg-dr-surface shadow-md'
                       />
                     </Link>
-                    <CompletionButton
+                    {book.reviewRequired ? <span className='absolute right-2 top-2 rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900'>Review</span> : <CompletionButton
                       kind='book'
                       id={book.id}
                       className='absolute right-2 top-2 z-10'
-                    />
+                    />}
                   </div>
                   <Link
                     to={bookPath(book)}

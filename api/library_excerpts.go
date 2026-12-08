@@ -39,7 +39,7 @@ func libraryExcerptBook(w http.ResponseWriter, r *http.Request) (int64, bool) {
 		return 0, false
 	}
 	var found int64
-	err = RouterConfig.DB.Conn.QueryRowContext(r.Context(), "SELECT id FROM books WHERE id=? AND user_id=?", id, libraryUser(r)).Scan(&found)
+	err = RouterConfig.DB.Conn.QueryRowContext(r.Context(), "SELECT id FROM books WHERE id=? AND user_id=? AND review_required=0", id, libraryUser(r)).Scan(&found)
 	if errors.Is(err, sql.ErrNoRows) {
 		sendJobResponse(w, 404, nil, "Book not found")
 		return 0, false

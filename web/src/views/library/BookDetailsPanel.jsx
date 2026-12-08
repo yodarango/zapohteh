@@ -1,7 +1,7 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import { CategoryTree, CompletionButton, ContentRating } from "@components/shared";
-import { Switch } from "@ds";
+import { Button, Switch } from "@ds";
 import { LibraryField, libraryControl } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
 import { categoryPath, libraryRequest } from "./libraryApi";
@@ -10,8 +10,8 @@ const fields = ["title", "author", "description", "isbn", "publicationDate", "lo
 const copyBook = (book) => ({ ...Object.fromEntries(fields.map((field) => [field, book[field]])), chapters: (book.chapters || []).map((chapter) => ({ ...chapter })), categoryIds: [...book.categoryIds], listIds: [...book.listIds], coverKind: book.coverKind });
 const iconButton = "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-dr-text-muted transition-colors hover:bg-dr-surface-light hover:text-dr-text disabled:opacity-40";
 
-export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersGenerated, onChapterStatus, chapterSaving, onDelete, ref }) {
-  const [open, setOpen] = useState(false);
+export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersGenerated, onChapterStatus, chapterSaving, onDelete, onReview, ref }) {
+  const [open, setOpen] = useState(book.reviewRequired);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(() => copyBook(book));
   const [width, setWidth] = useState(400);
@@ -112,12 +112,12 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersG
         <div className='min-w-0 flex-1 text-xs text-dr-text-muted' title={subjects.map((subject) => categoryPath(subject, categories)).join(", ") || "No subjects"}>
           <span className='block truncate'>{subjects.length ? subjects.map((subject) => categoryPath(subject, categories)).join(", ") : "No subjects"}</span>
         </div>
-        {!editing && <CompletionButton kind='book' id={book.id} action showLabel={false} />}
-        {editing ? <>
+        {!editing && !book.reviewRequired && <CompletionButton kind='book' id={book.id} action showLabel={false} />}
+        {!book.reviewRequired && (editing ? <>
           <button type='submit' form='book-details-editor' disabled={!!busy || chapterSaving} aria-label='Save book changes' title='Save changes' className={iconButton}><ion-icon name='checkmark-outline' className='text-xl' aria-hidden='true' /></button>
           <button type='button' onClick={cancelEdit} disabled={!!busy} aria-label='Cancel editing' title='Cancel editing' className={iconButton}><ion-icon name='close-outline' className='text-xl' aria-hidden='true' /></button>
-        </> : <button type='button' onClick={startEdit} aria-label='Edit book' title='Edit book' className={iconButton}><ion-icon name='create-outline' className='text-xl' aria-hidden='true' /></button>}
-        <button type='button' onClick={onDelete} disabled={!!busy || editing} aria-label='Delete book' title='Delete book' className={`${iconButton} hover:text-dr-danger`}><ion-icon name='trash-outline' className='text-xl' aria-hidden='true' /></button>
+        </> : <button type='button' onClick={startEdit} aria-label='Edit book' title='Edit book' className={iconButton}><ion-icon name='create-outline' className='text-xl' aria-hidden='true' /></button>)}
+        {!book.reviewRequired && <button type='button' onClick={onDelete} disabled={!!busy || editing} aria-label='Delete book' title='Delete book' className={`${iconButton} hover:text-dr-danger`}><ion-icon name='trash-outline' className='text-xl' aria-hidden='true' /></button>}
       </>}
       <button type='button' onClick={() => setOpen((value) => !value)} disabled={!!busy} aria-label={open ? "Collapse book details" : "Expand book details"} aria-expanded={open} title={open ? "Collapse book details" : "Expand book details"} className={iconButton}><ion-icon name={open ? "chevron-forward-outline" : "chevron-back-outline"} className='text-xl' aria-hidden='true' /></button>
     </header>
@@ -150,11 +150,13 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersG
           </div>
         </fieldset>
       </form> : <div className='space-y-5'>
+        {book.reviewRequired && <div className='space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900'><p>Review the book information and chapter summaries before continuing. Other actions are unavailable until you review this book.</p>{book.reviewWarning && <p>{book.reviewWarning}</p>}<div className='flex flex-wrap gap-2'><Button primary type='button' onClick={onReview}>Mark as reviewed</Button><Button danger type='button' onClick={onDelete}>Discard</Button></div></div>}
         <LibraryImage id={book.coverImageId} alt={`Cover of ${book.title}`} className='mx-auto aspect-[2/3] w-full max-w-48 rounded-lg bg-dr-bg shadow-md' />
+        {book.reviewRequired && book.originalImageId && book.originalImageId !== book.coverImageId && <div><h3 className='mb-2 text-sm font-semibold'>Original photo</h3><LibraryImage id={book.originalImageId} alt={`Original photo of ${book.title}`} className='mx-auto max-h-64 w-full max-w-48 rounded-lg bg-dr-bg' /></div>}
         <div><h2 className='text-lg font-bold'>About this book</h2><p className='mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-dr-text-muted'>{book.description || "No description."}</p></div>
         <dl className='space-y-3 text-sm'>{[["Title", book.title], ["Author", book.author], ["ISBN", book.isbn || "Not recorded"], ["Publication date", book.publicationDate || "Not recorded"], ["Location", book.location || "Not assigned"]].map(([label, value]) => <div key={label}><dt className='font-semibold'>{label}</dt><dd className='break-words text-dr-text-muted'>{value}</dd></div>)}</dl>
         <div><h3 className='text-sm font-semibold'>Lists</h3>{book.listIds.length ? book.listIds.map((id) => { const list = lists.find((item) => item.id === id); return list && <p key={id} className='mt-1 flex items-center gap-2 text-sm text-dr-text-muted'><ion-icon name={list.icon} aria-hidden='true' /><span className='break-words'>{list.name}</span></p>; }) : <p className='text-sm text-dr-text-muted'>None</p>}</div>
-        <ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} />
+        {!book.reviewRequired && <ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} />}
       </div>}
     </div>}
   </aside>;

@@ -33,6 +33,20 @@ books remain unchanged and can generate or add summaries from their edit form.
 Migration `0008_book_excerpts.sql` adds private, per-book excerpts; deleting a book
 also deletes its excerpts. Include MySQL in regular backups.
 
+Migration `0010_book_review.sql` adds the review state used by opt-in batch
+processing. Run `go run ./cmd/migrate` before starting the updated backend. On the
+book creation page, enable Batch processing to queue JPEG/PNG covers. Processing is
+sequential in the browser; keep the page open until all items finish. Failed items
+retain their photo and completed steps for retry while the page remains open. Leaving
+or refreshing loses unfinished queue entries. AI requests and image compression may
+incur costs even when an item is retried or discarded.
+
+Successfully processed books are saved automatically with a Review badge. Open a
+book to inspect its proposed metadata, cover, warnings and chapter summaries; mark
+it reviewed to unlock editing, excerpts, ratings and read status, or discard it to
+delete the book and its unshared stored cover and original image. Existing books and
+the default single-photo workflow are unchanged.
+
 Build the frontend with `npm run build` from the `web` directory. Photo-to-text uses
 the local `tesseract` executable and its English (`eng`) language data, the same OCR
 engine as the PDF import fallback. Install both for local Go development; the Docker
