@@ -36,6 +36,8 @@ type SharedCourse struct {
 // SharedNote is the public view of a note attached to a shared lesson.
 type SharedNote struct {
 	Body         string    `json:"body"`
+	Color        string    `json:"color"`
+	Comment      string    `json:"comment"`
 	UpdatedAt    time.Time `json:"updatedAt"`
 	Author       string    `json:"author"`
 	AuthorAvatar string    `json:"authorAvatar"`
@@ -211,6 +213,8 @@ func GetSharedCourse(token string, viewer *AuthUser) (*SharedCourse, error) {
 		for _, n := range notes {
 			shared.Notes = append(shared.Notes, SharedNote{
 				Body:         n.Body,
+				Color:        n.Color,
+				Comment:      n.Comment,
 				UpdatedAt:    n.UpdatedAt,
 				Author:       n.AuthorUsername,
 				AuthorAvatar: n.AuthorAvatar,

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -31,6 +32,7 @@ type courseJobInput struct {
 	WritingStyle string `json:"writingStyle"`
 	SearchWeb    bool   `json:"searchWeb"`
 	SubjectIDs   []int  `json:"subjectIds"`
+	AutoSubjects bool   `json:"autoSubjects"`
 	NotifyEmail  bool   `json:"notifyEmail"`
 	RequestKey   string `json:"requestKey"`
 }
@@ -151,7 +153,7 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 			sendJobResponse(w, 400, nil, "Only PDF files are supported")
 			return
 		}
-		input = courseJobInput{Source: "doc", Title: r.FormValue("title"), Language: r.FormValue("language"), WritingStyle: r.FormValue("writingStyle"), SubjectIDs: parseIntList(r.FormValue("subjectIds")), NotifyEmail: r.FormValue("notifyEmail") == "true", RequestKey: r.FormValue("requestKey")}
+		input = courseJobInput{Source: "doc", Title: r.FormValue("title"), Language: r.FormValue("language"), WritingStyle: r.FormValue("writingStyle"), SubjectIDs: parseIntList(r.FormValue("subjectIds")), AutoSubjects: r.FormValue("autoSubjects") == "true", NotifyEmail: r.FormValue("notifyEmail") == "true", RequestKey: r.FormValue("requestKey")}
 		if strings.TrimSpace(input.Title) == "" {
 			input.Title = strings.TrimSuffix(header.Filename, filepath.Ext(header.Filename))
 		}
@@ -505,6 +507,33 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 	if len(input.SubjectIDs) > 0 {
 		if err := models.SetCourseSubjects(userID, research.Title, input.SubjectIDs); err != nil {
 			return err
+		}
+	}
+	if input.AutoSubjects {
+		progress("subjects", "Selecting subjects with AI")
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		ids, classifyErr := classifySubjects(ctx, userID, lessonClassificationDetails(research, input))
+		cancel()
+		if classifyErr == nil && len(ids) > 0 {
+			tx, txErr := db.Begin()
+			classifyErr = txErr
+			if classifyErr == nil {
+				for _, subjectID := range ids {
+					_, classifyErr = tx.Exec(`INSERT IGNORE INTO course_subjects(course_id,subject_id) SELECT c.id,s.id FROM courses c JOIN subjects s ON s.user_id=c.user_id WHERE c.user_id=? AND c.title=? AND s.id=?`, userID, research.Title, subjectID)
+					if classifyErr != nil {
+						break
+					}
+				}
+				if classifyErr == nil {
+					classifyErr = tx.Commit()
+				} else {
+					tx.Rollback()
+				}
+			}
+		}
+		if classifyErr != nil {
+			log.Printf("course job %d automatic subjects: %v", id, classifyErr)
+			update(`UPDATE course_jobs SET warning=CONCAT(CASE WHEN warning='' THEN '' ELSE CONCAT(warning, ' ') END, 'Automatic subject selection failed; choose subjects manually.'),updated_at=CURRENT_TIMESTAMP WHERE id=?`)
 		}
 	}
 	tx, err := db.Begin()

@@ -1,6 +1,10 @@
 /* eslint-disable react/prop-types */
 import { useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { Button, ConfirmationModal } from "@ds";
+import { Button, ConfirmationModal, Select } from "@ds";
+import { API_GET_HIGHLIGHTS } from "@constants";
+import { authHeaders } from "@utils";
+import { noteColorStyle } from "../../utils/noteColor";
+import { marked } from "marked";
 import { LibraryField, libraryControl } from "./LibraryDialog";
 import { libraryRequest } from "./libraryApi";
 
@@ -16,6 +20,10 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
   const [content, setContent] = useState("");
   const [pageReference, setPageReference] = useState("");
   const [photo, setPhoto] = useState(null);
+  const [highlightId, setHighlightId] = useState("");
+  const [highlights, setHighlights] = useState([]);
+  const [highlightError, setHighlightError] = useState("");
+  const [highlightsLoading, setHighlightsLoading] = useState(true);
   const input = useRef(null);
   const ocrRequest = useRef(null);
   const listRef = useRef(null);
@@ -38,6 +46,20 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
     return () => { controller.abort(); ocrRequest.current?.abort(); };
   }, [load]);
   useEffect(() => {
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const response = await fetch(API_GET_HIGHLIGHTS, { headers: authHeaders(), signal: controller.signal });
+        const result = await response.json();
+        if (!response.ok || !result.success || !Array.isArray(result.data)) throw new Error(result.errors || "Could not load highlight categories");
+        setHighlights(result.data);
+        setHighlightError("");
+      } catch (err) { if (err.name !== "AbortError") setHighlightError(err.message || "Could not load highlight categories"); }
+      finally { if (!controller.signal.aborted) setHighlightsLoading(false); }
+    })();
+    return () => controller.abort();
+  }, []);
+  useEffect(() => {
     if (!searchExcerptId) return;
     setSearch("");
   }, [searchExcerptId]);
@@ -51,6 +73,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
     setContent("");
     setPageReference("");
     setPhoto(null);
+    setHighlightId("");
     setError("");
     setEntryMode("");
   };
@@ -66,8 +89,9 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
         body.append("file", photo);
         body.append("content", content);
         body.append("pageReference", pageReference);
+        if (!highlightError && !highlightsLoading) body.append("highlightId", highlightId || "0");
       } else {
-        body = JSON.stringify({ content, pageReference });
+        body = JSON.stringify({ content, pageReference, ...(!highlightError && !highlightsLoading && { highlightId: Number(highlightId || 0) }) });
       }
       await libraryRequest(`${path}${editing ? `/${editing}` : ""}`, { method: editing ? "PUT" : "POST", body });
       reset();
@@ -123,10 +147,11 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
     }
   };
   const startManual = (item = null) => {
-    if (busy || (entryMode && (content.trim() || pageReference.trim() || photo) && !window.confirm("Discard your current excerpt draft?"))) return;
+    if (busy || (entryMode && (content.trim() || pageReference.trim() || photo || highlightId) && !window.confirm("Discard your current excerpt draft?"))) return;
     setEditing(item?.id ?? null);
     setContent(item?.content ?? "");
     setPageReference(item?.pageReference ?? "");
+    setHighlightId(item?.highlightId ? String(item.highlightId) : "");
     setPhoto(null);
     setError("");
     setEntryMode("manual");
@@ -134,7 +159,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
   useImperativeHandle(ref, () => ({
     startEntry(mode) {
       if (entryMode === mode) {
-        if (busy || ((content.trim() || pageReference.trim() || photo) && !window.confirm("Discard your current excerpt draft?"))) return;
+        if (busy || ((content.trim() || pageReference.trim() || photo || highlightId) && !window.confirm("Discard your current excerpt draft?"))) return;
         reset();
         return;
       }
@@ -142,7 +167,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
         startManual();
         return;
       }
-      if (busy || (entryMode && (content.trim() || pageReference.trim() || photo) && !window.confirm("Discard your current excerpt draft?"))) return;
+      if (busy || (entryMode && (content.trim() || pageReference.trim() || photo || highlightId) && !window.confirm("Discard your current excerpt draft?"))) return;
       reset();
       setEntryMode("automatic");
     },
@@ -174,6 +199,8 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
           <form onSubmit={save} className='space-y-4'>
             <LibraryField label='Quote'><textarea required maxLength={10000} rows={5} value={content} onChange={(event) => setContent(event.target.value)} disabled={!!busy} className={libraryControl} /></LibraryField>
             <LibraryField label='Page or location (optional)'><input maxLength={100} value={pageReference} onChange={(event) => setPageReference(event.target.value)} disabled={!!busy} placeholder='e.g. page 42' className={libraryControl} /></LibraryField>
+            <Select label='Highlight category (optional)' value={highlightId} onChange={setHighlightId} disabled={!!busy || !!highlightError || highlightsLoading} options={[{ value: "", label: highlightsLoading ? "Loading highlight categories…" : "No highlight category" }, ...highlights.map((item) => ({ value: String(item.id), label: item.label, color: item.color }))]} />
+            {highlightError && <p role='alert' className='text-sm text-dr-danger'>{highlightError}. Reopen this page to try again.</p>}
             {busy && <p role='status' className='text-sm text-dr-text-muted'>{busy}</p>}
             {error && <p role='alert' className='text-sm text-dr-danger'>{error}</p>}
             <div className='flex flex-wrap gap-2'>
@@ -188,15 +215,87 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
 
     {error && !entryMode && <p role='alert' className='text-sm text-dr-danger'>{error}</p>}
     {loading ? <p role='status' className='text-sm text-dr-text-muted'>Loading excerpts…</p> : loadError ? <p role='alert' className='text-sm text-dr-danger'>{loadError} <button type='button' onClick={() => load()} className='underline'>Retry</button></p> : filteredExcerpts.length ? <ol ref={listRef} className='grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3'>
-      {filteredExcerpts.map((item) => <li key={item.id} data-excerpt-id={item.id} className={`flex min-w-0 flex-col rounded-xl border border-amber-200 bg-amber-50 text-slate-800 shadow-sm ${String(item.id) === String(searchExcerptId) ? "ring-2 ring-dr-accent" : ""}`}>
-        <header className='flex min-h-12 items-center gap-2 border-b border-amber-200 px-3 py-2'>
-          <span className='min-w-0 flex-1 break-words text-xs font-semibold text-amber-900'>{item.pageReference || "Excerpt"}</span>
-          <button type='button' disabled={!!busy} onClick={() => startManual(item)} aria-label='Edit excerpt' title='Edit excerpt' className='flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-amber-900 transition-colors hover:bg-amber-200/60 disabled:opacity-40'><ion-icon name='create-outline' className='text-lg' aria-hidden='true' /></button>
-          <button type='button' disabled={!!busy} onClick={() => setDeleting(item)} aria-label='Delete excerpt' title='Delete excerpt' className='flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-red-700 transition-colors hover:bg-red-100 disabled:opacity-40'><ion-icon name='trash-outline' className='text-lg' aria-hidden='true' /></button>
-        </header>
-        <blockquote className='flex-1 whitespace-pre-wrap break-words p-4 text-sm leading-6'>{item.content}</blockquote>
-      </li>)}
+      {filteredExcerpts.map((item) => <ExcerptCard key={item.id} item={item} path={path} selected={String(item.id) === String(searchExcerptId)} busy={!!busy} onEdit={() => startManual(item)} onDelete={() => setDeleting(item)} onCommentSaved={(comment) => setExcerpts((current) => current.map((excerpt) => excerpt.id === item.id ? { ...excerpt, comment } : excerpt))} />)}
     </ol> : <p role='status' className='rounded-xl border border-dashed border-dr-border p-5 text-sm text-dr-text-muted'>{excerpts.length ? "No quotes match your search." : "No excerpts yet."}</p>}
     <ConfirmationModal open={!!deleting} onClose={() => setDeleting(null)} onConfirm={remove} title='Delete excerpt?' message='Are you sure you want to delete this excerpt? This cannot be undone.' confirmText='Delete' confirmVariant='danger' isLoading={busy === "Deleting excerpt…"} />
   </section>;
+}
+
+// Markdown is converted to React elements so embedded HTML and unsafe URLs cannot execute.
+function commentInline(tokens, keyPrefix) {
+  return (tokens || []).map((token, index) => {
+    const key = `${keyPrefix}-${index}`;
+    switch (token.type) {
+      case "text": return token.tokens ? <span key={key}>{commentInline(token.tokens, key)}</span> : token.text;
+      case "escape": return token.text;
+      case "strong": return <strong key={key}>{commentInline(token.tokens, key)}</strong>;
+      case "em": return <em key={key}>{commentInline(token.tokens, key)}</em>;
+      case "del": return <del key={key}>{commentInline(token.tokens, key)}</del>;
+      case "codespan": return <code key={key}>{token.text}</code>;
+      case "br": return <br key={key} />;
+      case "link": {
+        const href = token.href || "";
+        return /^(https?:|mailto:|#)/i.test(href) ? <a key={key} href={href} target='_blank' rel='noopener noreferrer' className='underline'>{commentInline(token.tokens, key)}</a> : <span key={key}>{commentInline(token.tokens, key)}</span>;
+      }
+      case "image": return token.text;
+      case "html": return token.raw;
+      default: return token.text || token.raw || "";
+    }
+  });
+}
+
+function commentBlocks(tokens, keyPrefix = "comment") {
+  return tokens.map((token, index) => {
+    const key = `${keyPrefix}-${index}`;
+    if (token.type === "space") return null;
+    if (token.type === "paragraph" || token.type === "text") return <p key={key}>{commentInline(token.tokens || [{ type: "text", text: token.text }], key)}</p>;
+    if (token.type === "heading") return <p key={key}><strong>{commentInline(token.tokens, key)}</strong></p>;
+    if (token.type === "blockquote") return <blockquote key={key} className='border-l-2 border-current pl-2'>{commentBlocks(token.tokens, key)}</blockquote>;
+    if (token.type === "code") return <pre key={key} className='overflow-auto whitespace-pre-wrap'><code>{token.text}</code></pre>;
+    if (token.type === "list") {
+      const List = token.ordered ? "ol" : "ul";
+      return <List key={key} start={token.ordered ? token.start : undefined} className={token.ordered ? "list-decimal pl-5" : "list-disc pl-5"}>{token.items.map((item, i) => <li key={i}>{commentBlocks(item.tokens, `${key}-${i}`)}</li>)}</List>;
+    }
+    if (token.type === "hr") return <hr key={key} />;
+    return <p key={key}>{token.raw || token.text}</p>;
+  });
+}
+
+function ExcerptCard({ item, path, selected, busy, onEdit, onDelete, onCommentSaved }) {
+  const [editingComment, setEditingComment] = useState(false);
+  const [comment, setComment] = useState(item.comment || "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const colorStyle = noteColorStyle(item.highlightColor);
+
+  const saveComment = async () => {
+    if (saving) return;
+    if (comment === (item.comment || "")) { setEditingComment(false); return; }
+    setSaving(true); setError("");
+    try {
+      await libraryRequest(`${path}/${item.id}/comment`, { method: "PUT", body: JSON.stringify({ comment }) });
+      onCommentSaved(comment);
+      setEditingComment(false);
+    } catch (err) { setError(err.message); }
+    finally { setSaving(false); }
+  };
+
+  return <li data-excerpt-id={item.id} style={colorStyle} className={`flex min-w-0 flex-col rounded-xl border border-amber-200 bg-amber-50 text-slate-800 shadow-sm ${selected ? "ring-2 ring-dr-accent" : ""}`}>
+    <header className='flex min-h-12 items-center gap-2 border-b border-current/20 px-3 py-2'>
+      <span className='min-w-0 flex-1 break-words text-xs font-semibold'>{item.pageReference || "Excerpt"}</span>
+      <button type='button' disabled={busy || saving || editingComment} onClick={onEdit} aria-label='Edit excerpt' title='Edit excerpt' className='flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-inherit transition-colors hover:bg-black/10 disabled:opacity-40'><ion-icon name='create-outline' className='text-lg' aria-hidden='true' /></button>
+      <button type='button' disabled={busy || saving || editingComment} onClick={onDelete} aria-label='Delete excerpt' title='Delete excerpt' className='flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-inherit transition-colors hover:bg-black/10 disabled:opacity-40'><ion-icon name='trash-outline' className='text-lg' aria-hidden='true' /></button>
+    </header>
+    <blockquote className='flex-1 whitespace-pre-wrap break-words p-4 text-sm leading-6'>{item.content}</blockquote>
+    <footer className='border-t border-current/20 px-3 py-2'>
+      {editingComment ? <div className='space-y-2'>
+        <textarea autoFocus aria-label='Excerpt comment' maxLength={10000} rows={2} disabled={saving} value={comment} onChange={(event) => setComment(event.target.value)} placeholder='Add a comment…' className='w-full resize-y border-0 bg-transparent p-0 text-sm italic text-inherit opacity-70 outline-none focus:ring-0' />
+        {error && <p role='alert' className='text-sm font-medium'>{error}</p>}
+        <div className='flex justify-end gap-3 text-xs font-semibold'><button type='button' disabled={saving} onClick={() => { setComment(item.comment || ""); setError(""); setEditingComment(false); }}>Cancel</button><button type='button' disabled={saving} onClick={saveComment}>{saving ? "Saving…" : "Save"}</button></div>
+      </div> : <div className='flex items-end gap-2'>
+        {comment && <div className='min-w-0 flex-1 space-y-1 break-words text-sm italic opacity-70'>{commentBlocks(marked.lexer(comment))}</div>}
+        <button type='button' disabled={busy} onClick={() => setEditingComment(true)} aria-label={comment ? "Edit excerpt comment" : "Add excerpt comment"} title={comment ? "Edit comment" : "Add comment"} className='ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-inherit hover:bg-black/10 disabled:opacity-40'><ion-icon name={comment ? "create-outline" : "add-outline"} className='text-lg' aria-hidden='true' /></button>
+      </div>}
+    </footer>
+  </li>;
 }

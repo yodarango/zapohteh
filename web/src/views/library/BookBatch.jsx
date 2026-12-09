@@ -4,7 +4,7 @@ import { useBlocker } from "react-router-dom";
 import { Switch } from "@ds";
 import { libraryRequest } from "./libraryApi";
 
-export function BookBatch({ onPendingChange }) {
+export function BookBatch({ onPendingChange, autoSubjects }) {
   const [items, setItems] = useState([]);
   const [artistic, setArtistic] = useState(false);
   const [error, setError] = useState("");
@@ -68,7 +68,12 @@ export function BookBatch({ onPendingChange }) {
             item.coverId = cover.id;
           }
           stage("Saving book…");
-          await post("/books", { title: item.metadata.title, author: item.metadata.author, description: item.metadata.description || "", isbn: item.metadata.isbn || "", publicationDate: item.metadata.publicationDate || "", location: "", coverImageId: item.coverId, originalImageId: item.imageId, categoryIds: [], listIds: [], chapters: item.chapters, reviewRequired: true, reviewWarning: item.warning || "", batchKey: item.id });
+          const saved = await post("/books", { title: item.metadata.title, author: item.metadata.author, description: item.metadata.description || "", isbn: item.metadata.isbn || "", publicationDate: item.metadata.publicationDate || "", location: "", coverImageId: item.coverId, originalImageId: item.imageId, categoryIds: [], listIds: [], chapters: item.chapters, reviewRequired: true, reviewWarning: item.warning || "", batchKey: item.id });
+          if (item.autoSubjects) {
+            stage("Selecting subjects with AI…");
+            try { await post(`/books/${saved.id}/auto-subjects`, {}); }
+            catch { if (controller.signal.aborted) return; item.warning = [item.warning, "Automatic subject selection failed; choose subjects manually after review."].filter(Boolean).join(" "); }
+          }
           item.status = "saved";
           item.message = item.warning ? `Saved for review. ${item.warning}` : "Saved for review";
           item.file = null;
@@ -88,7 +93,7 @@ export function BookBatch({ onPendingChange }) {
     const selected = Array.from(files || []);
     const valid = selected.filter((file) => ["image/jpeg", "image/png"].includes(file.type) && file.size > 0 && file.size <= 10 * 1024 * 1024);
     setError(valid.length !== selected.length ? "Some files were not added. Choose JPEG or PNG photos up to 10 MB." : "");
-    queue.current.push(...valid.map((file) => ({ id: crypto.randomUUID(), name: file.name, file, artistic, status: "queued", message: "Waiting" })));
+    queue.current.push(...valid.map((file) => ({ id: crypto.randomUUID(), name: file.name, file, artistic, autoSubjects, status: "queued", message: "Waiting" })));
     refresh();
     run();
   };

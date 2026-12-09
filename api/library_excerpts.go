@@ -24,9 +24,12 @@ import (
 )
 
 type libraryExcerpt struct {
-	ID            int64  `json:"id"`
-	Content       string `json:"content"`
-	PageReference string `json:"pageReference"`
+	ID             int64         `json:"id"`
+	Content        string        `json:"content"`
+	PageReference  string        `json:"pageReference"`
+	HighlightID    sql.NullInt64 `json:"-"`
+	HighlightColor string        `json:"highlightColor"`
+	Comment        string        `json:"comment"`
 }
 
 var libraryOCRRunning sync.Map
@@ -59,20 +62,24 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	user := libraryUser(r)
 	if r.Method == http.MethodGet {
-		rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), "SELECT id, content, page_reference FROM book_excerpts WHERE user_id=? AND book_id=? ORDER BY id DESC", user, bookID)
+		rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT e.id, e.content, e.page_reference, e.highlight_id, COALESCE(h.color,''), e.comment_text FROM book_excerpts e LEFT JOIN highlights h ON h.id=e.highlight_id AND h.user_id=e.user_id WHERE e.user_id=? AND e.book_id=? ORDER BY e.id DESC`, user, bookID)
 		if err != nil {
 			sendJobResponse(w, 500, nil, "Could not load excerpts")
 			return
 		}
 		defer rows.Close()
-		excerpts := []libraryExcerpt{}
+		excerpts := []map[string]any{}
 		for rows.Next() {
 			var item libraryExcerpt
-			if err := rows.Scan(&item.ID, &item.Content, &item.PageReference); err != nil {
+			if err := rows.Scan(&item.ID, &item.Content, &item.PageReference, &item.HighlightID, &item.HighlightColor, &item.Comment); err != nil {
 				sendJobResponse(w, 500, nil, "Could not read excerpts")
 				return
 			}
-			excerpts = append(excerpts, item)
+			var highlightID any
+			if item.HighlightID.Valid {
+				highlightID = item.HighlightID.Int64
+			}
+			excerpts = append(excerpts, map[string]any{"id": item.ID, "content": item.Content, "pageReference": item.PageReference, "highlightId": highlightID, "highlightColor": item.HighlightColor, "comment": item.Comment})
 		}
 		if rows.Err() != nil {
 			sendJobResponse(w, 500, nil, "Could not read excerpts")
@@ -100,6 +107,7 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			Content       string `json:"content"`
 			PageReference string `json:"pageReference"`
+			HighlightID   *int64 `json:"highlightId"`
 		}
 		mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if r.Method == http.MethodPost && mediaType == "multipart/form-data" {
@@ -117,6 +125,14 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			input.Content, input.PageReference = r.FormValue("content"), r.FormValue("pageReference")
+			if value := r.FormValue("highlightId"); value != "" {
+				id, parseErr := strconv.ParseInt(value, 10, 64)
+				if parseErr != nil || id < 0 {
+					sendJobResponse(w, 400, nil, "Invalid highlight category")
+					return
+				}
+				input.HighlightID = &id
+			}
 			file, _, fileErr := r.FormFile("file")
 			if fileErr != nil {
 				sendJobResponse(w, 400, nil, "Could not read excerpt image")
@@ -146,13 +162,29 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 			sendJobResponse(w, 400, nil, "Enter an excerpt up to 10,000 characters and a page reference up to 100 characters")
 			return
 		}
+		if input.HighlightID != nil && *input.HighlightID != 0 {
+			var found int64
+			if *input.HighlightID < 0 {
+				sendJobResponse(w, 400, nil, "Invalid highlight category")
+				return
+			}
+			err := RouterConfig.DB.Conn.QueryRowContext(r.Context(), `SELECT id FROM highlights WHERE id=? AND user_id=?`, *input.HighlightID, user).Scan(&found)
+			if errors.Is(err, sql.ErrNoRows) {
+				sendJobResponse(w, 400, nil, "Highlight category is unavailable")
+				return
+			}
+			if err != nil {
+				sendJobResponse(w, 500, nil, "Could not check highlight category")
+				return
+			}
+		}
 		if r.Method == http.MethodPost && photo != nil {
-			librarySaveExcerptPhoto(w, r, bookID, input.Content, input.PageReference, photo)
+			librarySaveExcerptPhoto(w, r, bookID, input.Content, input.PageReference, input.HighlightID, photo)
 			return
 		} else if r.Method == http.MethodPost {
-			result, err = RouterConfig.DB.Conn.ExecContext(r.Context(), "INSERT INTO book_excerpts(user_id,book_id,content,page_reference) SELECT user_id,id,?,? FROM books WHERE id=? AND user_id=?", input.Content, input.PageReference, bookID, user)
+			result, err = RouterConfig.DB.Conn.ExecContext(r.Context(), "INSERT INTO book_excerpts(user_id,book_id,content,page_reference,highlight_id) SELECT user_id,id,?,?,NULLIF(?,0) FROM books WHERE id=? AND user_id=?", input.Content, input.PageReference, input.HighlightID, bookID, user)
 		} else {
-			result, err = RouterConfig.DB.Conn.ExecContext(r.Context(), "UPDATE book_excerpts SET content=?,page_reference=? WHERE id=? AND user_id=? AND book_id=?", input.Content, input.PageReference, excerptID, user, bookID)
+			result, err = RouterConfig.DB.Conn.ExecContext(r.Context(), "UPDATE book_excerpts SET content=?,page_reference=?,highlight_id=CASE WHEN ? THEN NULLIF(?,0) ELSE highlight_id END WHERE id=? AND user_id=? AND book_id=?", input.Content, input.PageReference, input.HighlightID != nil, input.HighlightID, excerptID, user, bookID)
 		}
 	}
 	if err != nil {
@@ -196,7 +228,7 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // The photo and row are created together; a failed transaction removes the file.
-func librarySaveExcerptPhoto(w http.ResponseWriter, r *http.Request, bookID int64, content, pageReference string, photo []byte) {
+func librarySaveExcerptPhoto(w http.ResponseWriter, r *http.Request, bookID int64, content, pageReference string, highlightID *int64, photo []byte) {
 	user := libraryUser(r)
 	dir, err := utils.BookExcerptDir(user, bookID)
 	if err != nil {
@@ -218,7 +250,7 @@ func librarySaveExcerptPhoto(w http.ResponseWriter, r *http.Request, bookID int6
 		}
 		return
 	}
-	result, err := tx.ExecContext(r.Context(), "INSERT INTO book_excerpts(user_id,book_id,content,page_reference) VALUES(?,?,?,?)", user, bookID, content, pageReference)
+	result, err := tx.ExecContext(r.Context(), "INSERT INTO book_excerpts(user_id,book_id,content,page_reference,highlight_id) VALUES(?,?,?,?,NULLIF(?,0))", user, bookID, content, pageReference, highlightID)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not save excerpt")
 		return
@@ -261,6 +293,45 @@ func librarySaveExcerptPhoto(w http.ResponseWriter, r *http.Request, bookID int6
 // OCR uses the same local Tesseract engine as the PDF importer. Images are
 // validated and decoded before being passed on stdin. The draft is not stored here;
 // the client sends the photo again when the excerpt is saved.
+// LibraryExcerptCommentHandler updates only the comment, independently of quote edits.
+func LibraryExcerptCommentHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	bookID, ok := libraryExcerptBook(w, r)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("excerptId"), 10, 64)
+	if err != nil || id <= 0 {
+		sendJobResponse(w, 404, nil, "Excerpt not found")
+		return
+	}
+	var input struct {
+		Comment *string `json:"comment"`
+	}
+	if !libraryJSON(w, r, &input) {
+		return
+	}
+	if input.Comment == nil || utf8.RuneCountInString(*input.Comment) > 10000 || len(*input.Comment) > 40000 {
+		sendJobResponse(w, 400, nil, "Enter a comment up to 10,000 characters")
+		return
+	}
+	result, err := RouterConfig.DB.Conn.ExecContext(r.Context(), `UPDATE book_excerpts SET comment_text=? WHERE id=? AND user_id=? AND book_id=?`, *input.Comment, id, libraryUser(r), bookID)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not save comment")
+		return
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not save comment")
+		return
+	}
+	if count == 0 {
+		sendJobResponse(w, 404, nil, "Excerpt not found")
+		return
+	}
+	sendJobResponse(w, 200, map[string]string{"comment": *input.Comment}, "")
+}
+
 func LibraryExcerptOCRHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if _, ok := libraryExcerptBook(w, r); !ok {

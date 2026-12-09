@@ -47,11 +47,28 @@ it reviewed to unlock editing, excerpts, ratings and read status, or discard it 
 delete the book and its unshared stored cover and original image. Existing books and
 the default single-photo workflow are unchanged.
 
+New books, courses and Virtuals offer automatic subject selection, enabled by
+default. After creation, the configured AI provider receives the item details
+and one level of the user's subject tree at a time, traversing selected branches
+to choose at most five leaf subjects. Manually selected subjects are preserved,
+so the total including manual choices may exceed five. AI suggestions may be
+inaccurate and can be edited afterward. Book classification runs in a separate
+request; keep the creation page open until it finishes. Batch photos are
+classified sequentially while their queue remains open. Classification failure
+does not delete the created item; choose subjects manually if it fails. AI calls
+may incur costs.
+
 Build the frontend with `npm run build` from the `web` directory. Photo-to-text uses
 the local `tesseract` executable and its English (`eng`) language data, the same OCR
 engine as the PDF import fallback. Install both for local Go development; the Docker
 runtime installs them when rebuilt. Excerpt photos use the private image directory
 under `CONTENT_DIR`; back up both content and MySQL.
+
+Migration `0015_excerpt_highlights_comments.sql` adds an optional highlight
+category and Markdown footer comment to each excerpt. Apply it with
+`go run ./cmd/migrate` before restarting the backend. The excerpt inherits the
+highlight's current color; deleting the highlight clears the association without
+deleting the excerpt or comment. Footer edits require Save.
 
 On a book page, the Excerpts tab supports manual entry, editing, deletion, and an
 optional page reference. A JPEG/PNG photo (up to 10 MB and 20 megapixels) can fill

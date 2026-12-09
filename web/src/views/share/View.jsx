@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { marked } from "marked";
+import { noteColorStyle } from '../../utils/noteColor';
 import { Button, Loading, Modal, Thumbnail } from "@ds";
 import { API_BASE, API_GET_SHARED_LESSON, ROUTE_AUTH_VERIFY, lessonPath } from "@constants";
 import { authHeaders } from "@utils";
@@ -137,18 +138,20 @@ function OutlineItems({ items, open, onSelect }) {
 
 function NoteCard({ note }) {
   const avatar = avatars.find((item) => item.pathName === note.authorAvatar);
+  const colorStyle = useMemo(() => noteColorStyle(note.text ? '' : note.color), [note.color, note.text]);
   return (
-    <article className='rounded-xl border border-dr-border bg-dr-surface p-3 shadow-sm'>
+    <article style={colorStyle} className='rounded-xl border border-dr-border bg-dr-surface p-3 shadow-sm'>
       <div className='mb-2 flex min-w-0 items-center gap-2'>
         <div className='flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-dr-accent-light text-xs font-semibold text-dr-accent'>
           {avatar?.image ? <img src={avatar.image} alt='' className='h-full w-full object-cover' /> : (note.author || "?").charAt(0).toUpperCase()}
         </div>
-        <span className='min-w-0 truncate text-xs font-semibold text-dr-text'>@{note.author || "Unknown"}</span>
-        {note.updatedAt && <time className='ml-auto shrink-0 text-xs text-dr-text-muted' dateTime={note.updatedAt}>{new Date(note.updatedAt).toLocaleDateString()}</time>}
+        <span className={`min-w-0 truncate text-xs font-semibold ${colorStyle ? 'text-inherit' : 'text-dr-text'}`}>@{note.author || "Unknown"}</span>
+        {note.updatedAt && <time className={`ml-auto shrink-0 text-xs ${colorStyle ? 'text-inherit opacity-70' : 'text-dr-text-muted'}`} dateTime={note.updatedAt}>{new Date(note.updatedAt).toLocaleDateString()}</time>}
       </div>
       {note.chapter && <p className='mb-1 text-xs text-dr-text-muted'>{note.chapter}</p>}
       {note.text && <blockquote className='mb-2 border-l-2 border-dr-accent pl-2 text-xs italic text-dr-text-muted' style={{ borderLeftColor: note.color }}>{note.text}</blockquote>}
-      <div className='research-content text-sm text-dr-text' dangerouslySetInnerHTML={{ __html: marked.parse(note.body || "", { async: false }) }} />
+      <div className={`research-content text-sm ${colorStyle ? 'text-inherit' : 'text-dr-text'}`} dangerouslySetInnerHTML={{ __html: marked.parse(note.body || "", { async: false }) }} />
+      {note.comment && <footer className={`mt-3 whitespace-pre-wrap break-words border-t pt-2 text-sm italic opacity-70 ${colorStyle ? 'border-current text-inherit' : 'border-dr-border text-dr-text'}`}>{note.comment}</footer>}
     </article>
   );
 }
@@ -203,7 +206,7 @@ export const ShareView = () => {
   const rendered = useMemo(() => renderLesson(lesson), [lesson]);
   const tree = useMemo(() => outlineTree(rendered.headings), [rendered.headings]);
   const notes = useMemo(() => [
-    ...(lesson?.notes || []).filter((note) => (note.body || "").trim()),
+    ...(lesson?.notes || []).filter((note) => (note.body || "").trim() || (note.comment || "").trim()),
     ...(lesson?.highlights || []).filter((highlight) => (highlight.note || "").trim()).map((highlight) => ({
       author: lesson.owner, body: highlight.note, text: highlight.text, chapter: highlight.chapter, color: highlightColor(highlight, lesson),
     })),

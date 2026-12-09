@@ -6,11 +6,13 @@ import { LibraryDialog, LibraryField, libraryControl } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
 import { BookBatch } from "./BookBatch";
 import { libraryRequest } from "./libraryApi";
+import { useAppContext } from "@views/context/appContextProvider";
 
 const blank = { title: "", author: "", description: "", isbn: "", publicationDate: "", location: "", coverImageId: "", originalImageId: "", categoryIds: [], listIds: [], chapters: [] };
 const kindLabels = { photo: "Original photograph / uploaded thumbnail", reconstructed: "AI reconstruction — verify edition details", artistic: "Original AI artwork — not a historical cover" };
 
 export function BookForm({ book, categories, lists, onClose, onSaved, inline = false }) {
+  const { showToast } = useAppContext();
   const [form, setForm] = useState(() => ({ ...blank, ...book }));
   const [tab, setTab] = useState(book ? "manual" : "ai");
   const [busy, setBusy] = useState("");
@@ -18,6 +20,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
   const [warning, setWarning] = useState("");
   const [artistic, setArtistic] = useState(false);
   const [batch, setBatch] = useState(false);
+  const [autoSubjects, setAutoSubjects] = useState(true);
   const [batchPending, setBatchPending] = useState(false);
   const [aiDetailsReady, setAiDetailsReady] = useState(false);
   const [aiDetailsOpen, setAiDetailsOpen] = useState(false);
@@ -141,12 +144,18 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
       return;
     }
     setBusy("Saving book…"); setError("");
+    let saved;
     try {
       const payload = Object.fromEntries(Object.keys(blank).map((key) => [key, form[key]]));
-      await libraryRequest(`/books${book ? `/${book.id}` : ""}`, { method: book ? "PUT" : "POST", body: JSON.stringify(payload) });
-      onSaved();
-    } catch (err) { setError(err.message); }
-    finally { setBusy(""); }
+      saved = await libraryRequest(`/books${book ? `/${book.id}` : ""}`, { method: book ? "PUT" : "POST", body: JSON.stringify(payload) });
+    } catch (err) { setError(err.message); setBusy(""); }
+    if (!saved) return;
+    if (!book && autoSubjects) {
+      setBusy("Selecting subjects with AI…");
+      try { await libraryRequest(`/books/${saved.id}/auto-subjects`, { method: "POST" }); }
+      catch { showToast({ type: "danger", message: "Book saved, but automatic subject selection failed. You can choose subjects manually." }); }
+    }
+    onSaved();
   };
 
   const aiAccordion = !book && tab === "ai" && aiDetailsReady;
@@ -162,9 +171,11 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
           </button>
         ))}
       </div>}
+      {!book && <div className='mb-4 flex items-center gap-3 text-sm'><Switch id='book-auto-subjects' size='small' checked={autoSubjects} disabled={!!busy || batchPending} onChange={setAutoSubjects} /><label htmlFor='book-auto-subjects'>Automatically select subjects with AI after saving</label></div>}
+      {!book && autoSubjects && <p className='mb-4 text-xs text-dr-text-muted'>Subject names and book details are sent to the configured AI provider. Manual selections are kept.</p>}
       <div id='book-entry-panel' role={book ? undefined : "tabpanel"} aria-labelledby={book ? undefined : `book-tab-${tab}`}>
         {!book && tab === "ai" && <div className='mb-4 flex items-center gap-3 text-sm'><Switch id='book-batch-processing' size='small' checked={batch} disabled={!!busy || batchPending} onChange={setBatch} /><label htmlFor='book-batch-processing'>Batch processing</label></div>}
-        {batch && tab === "ai" && <BookBatch onPendingChange={setBatchPending} />}
+        {batch && tab === "ai" && <BookBatch onPendingChange={setBatchPending} autoSubjects={autoSubjects} />}
         {!batch && <>
         {tab === "ai" && !busy && <section className='mb-5 rounded-xl border border-dashed border-dr-border bg-dr-bg p-4'>
           <h3 className='font-semibold'>Start with a cover photograph</h3>

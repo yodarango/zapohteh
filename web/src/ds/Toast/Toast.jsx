@@ -27,7 +27,7 @@ export const Toast = (props) => {
   // Play the type-specific feedback sound when the toast appears.
   useEffect(() => {
     if (open) playToastSound(type);
-  }, [open, type]);
+  }, [open, type, resetKey]);
 
   // Auto-close after `duration` ms (default 5s) when open.
   // Pass duration={0} or a falsy value to disable auto-close.

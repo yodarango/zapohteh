@@ -88,7 +88,7 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) =>
     setQuery("");
     setResults([]);
     setShowResults(false);
-    if (mode === "notes") navigate(lessonPath(item.title, item.source), { state: { searchNoteId: item.id } });
+    if (mode === "notes") navigate(item.bookId ? bookPath({ id: item.bookId, title: item.title }) : lessonPath(item.title, item.source), { state: { searchNoteId: item.id } });
     else if (mode === "highlights") navigate(lessonPath(item.title, item.source), { state: { searchHighlightId: item.id } });
     else if (mode === "quotes") navigate(bookPath({ id: item.bookId, title: item.title }), { state: { searchExcerptId: item.id } });
     else navigate(lessonPath(item.id, item.source));
@@ -154,7 +154,7 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) =>
               ) : (
                 results.map((item) => (
                   <button
-                    key={item.id}
+                    key={`${item.bookId || 'course'}-${item.id}`}
                     type='button'
                     onClick={() => handleSelect(item)}
                     className='flex w-full items-start gap-2 px-3 py-2 text-left text-sm text-dr-text hover:bg-dr-surface-light'

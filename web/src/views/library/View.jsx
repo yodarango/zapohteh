@@ -220,34 +220,33 @@ export function LibraryView() {
                   ...data.lists.map((item) => ({
                     value: String(item.id),
                     label: item.name,
+                    icon: item.icon,
                   })),
                 ]}
                 className='sm:w-48'
               />
-              <select
+              <Select
                 aria-label='Filter by physical location'
                 value={location}
-                onChange={(event) => setLocation(event.target.value)}
-                className={`${libraryControl} sm:w-48`}
-              >
-                <option value=''>All locations</option>
-                <option value='__none__'>No location</option>
-                {locations.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
-              <select
+                onChange={setLocation}
+                options={[
+                  { value: "", label: "All locations" },
+                  { value: "__none__", label: "No location" },
+                  ...locations.map((item) => ({ value: item, label: item })),
+                ]}
+                className='sm:w-48'
+              />
+              <Select
                 aria-label='Sort books'
                 value={sort}
-                onChange={(event) => setSort(event.target.value)}
-                className={`${libraryControl} sm:w-40`}
-              >
-                <option value='recent'>Recently added</option>
-                <option value='title'>Title A–Z</option>
-                <option value='author'>Author A–Z</option>
-              </select>
+                onChange={setSort}
+                options={[
+                  { value: "recent", label: "Recently added" },
+                  { value: "title", label: "Title A–Z" },
+                  { value: "author", label: "Author A–Z" },
+                ]}
+                className='sm:w-40'
+              />
             </div>
             {(selectedCategory || selectedList) && (
               <div className='rounded-xl border border-dr-border bg-dr-surface p-3 text-sm'>

@@ -1,6 +1,16 @@
 import { Portal } from "@ds";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
+const OptionMarker = ({ option }) => {
+  if (option?.color) {
+    return <span aria-hidden='true' className='h-3.5 w-3.5 shrink-0 rounded-full border border-black/10' style={{ backgroundColor: option.color }} />;
+  }
+  if (option?.icon) {
+    return <ion-icon name={option.icon} aria-hidden='true' className='shrink-0 text-base' />;
+  }
+  return null;
+};
+
 export const Select = ({
   label,
   options = [],
@@ -191,7 +201,10 @@ export const Select = ({
             : "border-dr-border text-dr-text-muted"
         }`}
       >
-        <span className='truncate'>{displayLabel}</span>
+        <span className='flex min-w-0 items-center gap-2'>
+          {(!multiple || selectedValues.length === 1) && <OptionMarker option={selectedOption} />}
+          <span className='truncate'>{displayLabel}</span>
+        </span>
         <ion-icon
           name='chevron-down-outline'
           className={`ml-2 shrink-0 text-dr-text-muted transition-transform duration-200 ${
@@ -250,18 +263,10 @@ export const Select = ({
                     index === highlightedIndex ? "bg-dr-surface-light" : ""
                   }`}
                 >
-                  {multiple ? (
-                    <span className='flex min-w-0 items-center gap-2'>
-                      {option.color && (
-                        <span
-                          aria-hidden='true'
-                          className='h-3.5 w-3.5 shrink-0 rounded-full border-2'
-                          style={{ borderColor: option.color, backgroundColor: option.color }}
-                        />
-                      )}
-                      {option.label}
-                    </span>
-                  ) : option.label}
+                  <span className='flex min-w-0 items-center gap-2'>
+                    <OptionMarker option={option} />
+                    <span className='min-w-0 break-words'>{option.label}</span>
+                  </span>
                   {multiple && isSelected(option) && (
                     <ion-icon
                       name='checkmark-outline'

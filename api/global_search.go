@@ -29,10 +29,16 @@ func GlobalSearchHandler(w http.ResponseWriter, r *http.Request) {
 	access := `(c.user_id = ? OR EXISTS (SELECT 1 FROM course_collaborators cc WHERE cc.course_id = c.id AND cc.user_id = ? AND cc.status = 'accepted'))`
 	switch r.URL.Query().Get("kind") {
 	case "notes":
-		query = `SELECT n.id, c.title, c.source, 0, '', SUBSTRING(n.body, GREATEST(1, LOCATE(LOWER(?), LOWER(n.body)) - 80), 240)
+		query = `SELECT id, title, source, book_id, '', snippet FROM (
+			SELECT n.id, c.title, c.source, 0 AS book_id, SUBSTRING(n.body, GREATEST(1, LOCATE(LOWER(?), LOWER(n.body)) - 80), 240) AS snippet, n.updated_at
 			FROM notes n JOIN courses c ON c.id=n.course_id
-			WHERE n.user_id=? AND ` + access + ` AND LOCATE(LOWER(?), LOWER(n.body)) > 0 ORDER BY n.updated_at DESC, n.id DESC LIMIT 6`
-		args = []any{term, user, user, user, term}
+			WHERE n.user_id=? AND ` + access + ` AND LOCATE(LOWER(?), LOWER(n.body)) > 0
+			UNION ALL
+			SELECT n.id, b.title, '' AS source, b.id AS book_id, SUBSTRING(n.body, GREATEST(1, LOCATE(LOWER(?), LOWER(n.body)) - 80), 240) AS snippet, n.updated_at
+			FROM book_notes n JOIN books b ON b.id=n.book_id AND b.user_id=n.user_id
+			WHERE n.user_id=? AND b.review_required=0 AND LOCATE(LOWER(?), LOWER(n.body)) > 0
+		) AS matches ORDER BY updated_at DESC, id DESC LIMIT 6`
+		args = []any{term, user, user, user, term, term, user, term}
 	case "highlights":
 		query = `SELECT ch.id, c.title, c.source, 0, ch.chapter,
 			CASE WHEN LOCATE(LOWER(?), LOWER(ch.text)) > 0 THEN SUBSTRING(ch.text, GREATEST(1, LOCATE(LOWER(?), LOWER(ch.text)) - 80), 240)

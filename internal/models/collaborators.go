@@ -382,7 +382,7 @@ func GetCourseNotesWithAuthors(courseId int) ([]NoteWithAuthor, error) {
 	}
 
 	rows, err := ModelsRepo.DB.Conn.Query(`
-		SELECT n.id, n.user_id, n.course_id, n.body, n.created_at, n.updated_at,
+		SELECT n.id, n.user_id, n.course_id, n.body, n.color, n.comment_text, n.created_at, n.updated_at,
 			u.username, COALESCE(u.avatar, ''), u.first_name, u.last_name
 		FROM notes n
 		JOIN users u ON u.id = n.user_id
@@ -399,7 +399,7 @@ func GetCourseNotesWithAuthors(courseId int) ([]NoteWithAuthor, error) {
 		var n NoteWithAuthor
 		var firstName, lastName string
 		if err := rows.Scan(
-			&n.ID, &n.UserID, &n.CourseID, &n.Body, &n.CreatedAt, &n.UpdatedAt,
+			&n.ID, &n.UserID, &n.CourseID, &n.Body, &n.Color, &n.Comment, &n.CreatedAt, &n.UpdatedAt,
 			&n.AuthorUsername, &n.AuthorAvatar, &firstName, &lastName,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan note: %w", err)

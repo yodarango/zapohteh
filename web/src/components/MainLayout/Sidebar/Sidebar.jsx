@@ -83,7 +83,7 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
   const libraryMatch = useMatch(`${ROUTE_LIBRARY}/:bookName`);
   const libraryBookMatch = libraryMatch && /^[1-9]\d*-/.test(libraryMatch.params.bookName);
   const studyMatch = courseMatch || virtualMatch || libraryBookMatch;
-  const notesMatch = courseMatch || virtualMatch;
+  const notesMatch = studyMatch;
   const backLabel = libraryBookMatch ? "Back to My Library" : virtualMatch ? "Back to Virtuals" : "Back to courses";
   const backTo = libraryBookMatch ? ROUTE_LIBRARY_BOOKS : virtualMatch ? ROUTE_VIRTUALS : ROUTE_HOME;
   const { state, logout } = useAppContext();
@@ -159,11 +159,11 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
               type='button'
               onClick={onNotesToggle}
               aria-expanded={notesOpen}
-              title='Course notes'
+              title={libraryBookMatch ? 'Book notes' : 'Course notes'}
               className={`flex w-full items-center gap-3 rounded-xl py-2 text-left text-sm font-medium text-dr-text-muted transition-colors hover:bg-dr-surface-light ${compact ? "justify-center px-0" : "px-3"}`}
             >
               <ion-icon name='document-text-outline' className='text-lg'></ion-icon>
-              <span className={compact ? "sr-only" : "flex-1"}>Course notes</span>
+              <span className={compact ? "sr-only" : "flex-1"}>{libraryBookMatch ? 'Book notes' : 'Course notes'}</span>
             </button>
             {touchHighlight && <button type='button' onClick={touchHighlight.onToggle} aria-label='Touch highlighter' aria-expanded={touchHighlight.open} title='Touch highlighter' className={`flex w-full items-center gap-3 rounded-xl py-2 text-left text-sm font-medium text-dr-text-muted transition-colors hover:bg-dr-surface-light ${compact ? "justify-center px-0" : "px-3"}`}>
               <ion-icon name='color-wand-outline' className='text-lg' />
@@ -241,8 +241,9 @@ export const Sidebar = ({ onClose, compact = false, notesOpen = false, searchNot
   const virtualMatch = useMatch(`${ROUTE_VIRTUAL_READER}/:topic`);
   const libraryMatch = useMatch(`${ROUTE_LIBRARY}/:bookName`);
   const libraryBookMatch = libraryMatch && /^[1-9]\d*-/.test(libraryMatch.params.bookName);
-  const studyMatch = courseMatch || virtualMatch || libraryBookMatch;
-  const notesMatch = courseMatch || virtualMatch;
+  const studyMatch = courseMatch || virtualMatch;
+  const bookId = libraryBookMatch ? /^([1-9]\d*)-/.exec(libraryMatch.params.bookName)?.[1] : null;
+  const notesMatch = studyMatch || bookId;
 
   return (
     <aside className='flex h-full w-full shrink-0 flex-col overflow-hidden border-r border-dr-border bg-dr-surface'>
@@ -258,7 +259,7 @@ export const Sidebar = ({ onClose, compact = false, notesOpen = false, searchNot
             >
               <ion-icon name='chevron-back-outline' className='text-xl'></ion-icon>
             </button>
-            <h2 className='flex-1 font-semibold text-dr-text'>{touchHighlight?.open ? "Touch highlighter" : "Course notes"}</h2>
+            <h2 className='flex-1 font-semibold text-dr-text'>{touchHighlight?.open ? "Touch highlighter" : bookId ? "Book notes" : "Course notes"}</h2>
             {onClose && (
               <button
                 type='button'
@@ -271,7 +272,7 @@ export const Sidebar = ({ onClose, compact = false, notesOpen = false, searchNot
             )}
           </div>
           <div className='min-h-0 flex-1 overflow-y-auto px-3 pt-3'>
-            {touchHighlight?.open ? <TouchHighlightPanel highlights={touchHighlight.highlights} selectedId={touchHighlight.selectedId} onSelect={touchHighlight.onSelect} onCreated={touchHighlight.onCreated} onReady={touchHighlight.onReady} /> : <NotesPanel key={studyMatch.params.topic} topic={studyMatch.params.topic} searchNoteId={searchNoteId} />}
+            {touchHighlight?.open ? <TouchHighlightPanel highlights={touchHighlight.highlights} selectedId={touchHighlight.selectedId} onSelect={touchHighlight.onSelect} onCreated={touchHighlight.onCreated} onReady={touchHighlight.onReady} /> : <NotesPanel key={bookId ? `book-${bookId}` : `course-${studyMatch.params.topic}`} bookId={bookId} topic={studyMatch?.params.topic} searchNoteId={searchNoteId} />}
           </div>
         </>
       ) : (

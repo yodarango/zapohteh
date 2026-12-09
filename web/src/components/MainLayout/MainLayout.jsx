@@ -104,10 +104,10 @@ export const MainLayout = () => {
   }, [isStudyPage]);
 
   useEffect(() => {
-    if (isLessonPage && locationState?.searchNoteId) {
+    if (isStudyPage && locationState?.searchNoteId) {
       setDesktopNotesOpen(true);
     }
-  }, [locationKey, locationState, isLessonPage]);
+  }, [locationKey, locationState, isStudyPage]);
 
   const closeMobileMenu = () => {
     setMobileMenuOpen(false);

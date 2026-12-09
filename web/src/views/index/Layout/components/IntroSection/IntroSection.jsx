@@ -54,6 +54,7 @@ const IMPORT_STEPS = [
 
 function currentJobStep(job) {
   if (job.status === "succeeded") return 3;
+  if (job.phase === "subjects") return 3;
   if (job.phase === "thumbnail") return 2;
   if (job.phase === "research" || (job.source !== "ai" && ["reserve", "chapters"].includes(job.phase))) return 1;
   return 0;
@@ -90,7 +91,7 @@ function CourseJobs({ jobs, error, navigate }) {
                   {steps.map((item, index) => {
                     const isActive = running && index === step;
                     const isCompleted = index < step;
-                    const isError = (failed && index === step) || (job.warning && index === steps.length - 1);
+                    const isError = failed && index === step;
                     const status = isError ? (job.warning && index === steps.length - 1 ? "thumbnail failed" : job.status) : isCompleted ? "completed" : isActive ? "in progress" : "pending";
                     return (
                       <li key={item.key} aria-current={isActive ? "step" : undefined} className='flex min-w-0 flex-1 flex-col items-center gap-2'>
@@ -117,7 +118,7 @@ function CourseJobs({ jobs, error, navigate }) {
                   ))}
                 </ul>
               )}
-              {job.warning && <p className='mt-2 text-xs text-dr-danger'>Could not create the thumbnail. You can try again later.</p>}
+              {job.warning && <p className='mt-2 text-xs text-dr-danger'>{job.warning}</p>}
               {job.error && <p className='mt-2 text-sm text-dr-danger'>{job.error}</p>}
               {job.notificationStatus === "failed" && <p className='mt-2 text-xs text-dr-danger'>The notification email could not be sent.</p>}
               {job.status === "succeeded" && (
@@ -171,6 +172,7 @@ export const IntroSection = () => {
   const [jobs, setJobs] = useState([]);
   const [jobsError, setJobsError] = useState("");
   const [notifyEmail, setNotifyEmail] = useState(() => saved.notifyEmail === true);
+  const [autoSubjects, setAutoSubjects] = useState(true);
   const requestRef = useRef(null);
   const [selectedSubjects, setSelectedSubjects] = useState(() =>
     new Set(Array.isArray(saved.selectedSubjects) ? saved.selectedSubjects.filter(Number.isInteger) : []),
@@ -292,7 +294,7 @@ export const IntroSection = () => {
     const body = {
       source: mode === "ai" ? "ai" : mode === "pdf" ? "doc" : "web",
       title: title.trim(), input: input.trim(), url: url.trim(), level,
-      language, writingStyle, searchWeb, notifyEmail,
+      language, writingStyle, searchWeb, notifyEmail, autoSubjects,
       subjectIds: Array.from(selectedSubjects),
     };
     const signature = JSON.stringify(body);
@@ -311,6 +313,7 @@ export const IntroSection = () => {
         payload.append("writingStyle", writingStyle);
         payload.append("subjectIds", body.subjectIds.join(","));
         payload.append("notifyEmail", String(notifyEmail));
+        payload.append("autoSubjects", String(autoSubjects));
         payload.append("requestKey", body.requestKey);
       } else {
         headers["Content-Type"] = "application/json";
@@ -588,6 +591,11 @@ export const IntroSection = () => {
               <Switch id='notify-email' primary size='small' checked={notifyEmail} onChange={setNotifyEmail} disabled={loading} />
             </div>
             {/* Subject selector */}
+            <div className='flex items-center justify-between gap-3'>
+              <label htmlFor='auto-subjects' className='text-sm font-medium text-dr-text'>Automatically select subjects with AI</label>
+              <Switch id='auto-subjects' primary size='small' checked={autoSubjects} onChange={setAutoSubjects} disabled={loading} />
+            </div>
+            {autoSubjects && <p className='text-xs text-dr-text-muted'>After creation, AI selects up to five leaf subjects. Your manual selections are kept. Subject names and lesson details are sent to the configured AI provider.</p>}
             <div className='flex flex-col gap-2'>
               <span className='text-sm font-medium text-dr-text'>Subjects</span>
               {subjectsLoading ? (

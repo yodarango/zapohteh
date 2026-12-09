@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"zapohteh/constants"
 	"zapohteh/internal/models"
@@ -28,13 +29,19 @@ func Router() http.Handler {
 	mux.HandleFunc("DELETE /api/completion/{kind}/{id}", models.Authenticate(AssetCompletionHandler))
 	mux.HandleFunc("GET /api/library", models.Authenticate(LibraryHandler))
 	mux.HandleFunc("POST /api/library/books", models.Authenticate(LibraryBookHandler))
+	mux.HandleFunc("POST /api/library/books/{id}/auto-subjects", models.Authenticate(AutoBookSubjectsHandler))
 	mux.HandleFunc("PUT /api/library/books/{id}", models.Authenticate(LibraryBookHandler))
 	mux.HandleFunc("DELETE /api/library/books/{id}", models.Authenticate(LibraryBookHandler))
 	mux.HandleFunc("POST /api/library/books/{id}/review", models.Authenticate(LibraryBookReviewHandler))
 	mux.HandleFunc("PUT /api/library/books/{id}/chapters", models.Authenticate(LibraryBookChaptersHandler))
 	mux.HandleFunc("GET /api/library/books/{id}/excerpts", models.Authenticate(LibraryExcerptsHandler))
+	mux.HandleFunc("GET /api/library/books/{id}/notes", models.Authenticate(LibraryBookNotesHandler))
+	mux.HandleFunc("POST /api/library/books/{id}/notes", models.Authenticate(LibraryBookNotesHandler))
+	mux.HandleFunc("PUT /api/library/books/{id}/notes/{noteId}", models.Authenticate(LibraryBookNotesHandler))
+	mux.HandleFunc("DELETE /api/library/books/{id}/notes/{noteId}", models.Authenticate(LibraryBookNotesHandler))
 	mux.HandleFunc("POST /api/library/books/{id}/excerpts", models.Authenticate(LibraryExcerptsHandler))
 	mux.HandleFunc("PUT /api/library/books/{id}/excerpts/{excerptId}", models.Authenticate(LibraryExcerptsHandler))
+	mux.HandleFunc("PUT /api/library/books/{id}/excerpts/{excerptId}/comment", models.Authenticate(LibraryExcerptCommentHandler))
 	mux.HandleFunc("DELETE /api/library/books/{id}/excerpts/{excerptId}", models.Authenticate(LibraryExcerptsHandler))
 	mux.HandleFunc("POST /api/library/books/{id}/excerpts/ocr", models.Authenticate(LibraryExcerptOCRHandler))
 	mux.HandleFunc("POST /api/library/groups/{kind}", models.Authenticate(LibraryGroupHandler))
@@ -2120,7 +2127,12 @@ func CreateNote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, err := models.CreateNoteForCourse(authUser.Id, courseId, note.Body)
+	if utf8.RuneCountInString(note.Color) > 255 || utf8.RuneCountInString(note.Comment) > 10000 {
+		httpResponse.Error = "Note color or comment is too long"
+		httpResponse.Send(w)
+		return
+	}
+	id, err := models.CreateNoteForCourse(authUser.Id, courseId, note)
 	if err != nil {
 		httpResponse.Error = fmt.Sprintf("%v", err)
 		httpResponse.Success = false
@@ -2162,7 +2174,7 @@ func UpdateNoteHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var note models.Note
+	var note models.NoteUpdate
 	if err := json.NewDecoder(r.Body).Decode(&note); err != nil {
 		httpResponse.Error = "Invalid request data"
 		httpResponse.Success = false
@@ -2171,6 +2183,11 @@ func UpdateNoteHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if (note.Color != nil && utf8.RuneCountInString(*note.Color) > 255) || (note.Comment != nil && utf8.RuneCountInString(*note.Comment) > 10000) {
+		httpResponse.Error = "Note color or comment is too long"
+		httpResponse.Send(w)
+		return
+	}
 	if err := models.UpdateNote(authUser.Id, noteID, note); err != nil {
 		httpResponse.Error = fmt.Sprintf("%v", err)
 		httpResponse.Success = false
