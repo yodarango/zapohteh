@@ -19,12 +19,17 @@ export function LessonAssets({ topic, canManage }) {
   useEffect(() => {
     const controller = new AbortController();
     setBusy(false); setUploadProgress(null); setError(""); setMessage("");
-    fetch(`${API_BASE}/lesson-files?${query}`, { headers: authHeaders(), signal: controller.signal })
-      .then(async (response) => {
-        const result = await response.json();
-        if (!response.ok || !result.success) throw new Error(result.errors || "Could not load assets");
-        setFiles(result.data || []);
-      }).catch((err) => { if (err.name !== "AbortError") setError(err.message); });
+    Promise.allSettled(["lesson-files", "lesson-generated-files"].map(async (endpoint) => {
+      const response = await fetch(`${API_BASE}/${endpoint}?${query}`, { headers: authHeaders(), signal: controller.signal });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.errors || result.error || "Could not load assets");
+      return result.data || [];
+    })).then((results) => {
+      if (controller.signal.aborted) return;
+      setFiles(results.flatMap((result) => result.status === "fulfilled" ? result.value : []));
+      const failures = results.filter((result) => result.status === "rejected");
+      if (failures.length) setError(failures.map((result) => result.reason.message).join("\n"));
+    });
     return () => { controller.abort(); uploadController.current?.abort(); uploadController.current = null; };
   }, [query]);
 
@@ -71,7 +76,8 @@ export function LessonAssets({ topic, canManage }) {
   const download = async (file) => {
     setBusy(true); setError("");
     try {
-      const response = await fetch(`${API_BASE}/lesson-files/${file.id}?${query}`, { headers: authHeaders() });
+      const endpoint = file.generated ? "lesson-generated-files" : "lesson-files";
+      const response = await fetch(`${API_BASE}/${endpoint}/${file.id}?${query}`, { headers: authHeaders() });
       if (!response.ok) { const result = await response.json().catch(() => null); throw new Error(result?.errors || "Could not open asset"); }
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
@@ -99,9 +105,9 @@ export function LessonAssets({ topic, canManage }) {
     {message && <p role='status' className='mb-3 text-sm text-dr-text-muted'>{message}</p>}
     {!files.length && <p className='text-sm text-dr-text-muted'>No assets attached.</p>}
     <ul className='space-y-2'>{files.map((file) => <li key={file.id} className='flex items-center rounded-xl border border-dr-border bg-dr-surface'>
-      {busy ? <span className='flex min-w-0 flex-1 items-center gap-2 p-3 text-left text-sm opacity-50'><ion-icon name='document-attach-outline' className='shrink-0 text-lg text-dr-accent' /><span className='break-all'>{file.name}</span></span> : <Link to={`${pathname.replace(/\/$/, "")}/assets/${file.id}-${encodeURIComponent(file.name)}`} className='flex min-w-0 flex-1 items-center gap-2 p-3 text-left text-sm hover:bg-dr-surface-light'><ion-icon name='document-attach-outline' className='shrink-0 text-lg text-dr-accent' /><span className='break-all'>{file.name}</span></Link>}
+      {busy ? <span className='flex min-w-0 flex-1 items-center gap-2 p-3 text-left text-sm opacity-50'><ion-icon name='document-attach-outline' className='shrink-0 text-lg text-dr-accent' /><span className='break-all'>{file.name}</span></span> : <Link to={`${pathname.replace(/\/$/, "")}/assets/${file.id}-${encodeURIComponent(file.name)}`} className='flex min-w-0 flex-1 items-center gap-2 p-3 text-left text-sm hover:bg-dr-surface-light'><ion-icon name='document-attach-outline' className='shrink-0 text-lg text-dr-accent' /><span className='break-all'>{file.name}{file.generated && <span className='ml-2 text-xs text-dr-text-muted'>(Lesson media)</span>}</span></Link>}
       <button type='button' disabled={busy} onClick={() => download(file)} aria-label={`Download ${file.name}`} className='p-3 text-dr-accent'><ion-icon name='download-outline' /></button>
-      {canManage && <button type='button' disabled={busy} onClick={() => remove(file)} aria-label={`Delete ${file.name}`} className='p-3 text-dr-danger'><ion-icon name='trash-outline' /></button>}
+      {canManage && !file.generated && <button type='button' disabled={busy} onClick={() => remove(file)} aria-label={`Delete ${file.name}`} className='p-3 text-dr-danger'><ion-icon name='trash-outline' /></button>}
     </li>)}</ul>
   </div>;
 }

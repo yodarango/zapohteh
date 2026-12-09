@@ -66,6 +66,8 @@ func Router() http.Handler {
 	mux.HandleFunc("POST /api/lesson-files", models.Authenticate(LessonFilesHandler))
 	mux.HandleFunc("GET /api/lesson-files/{id}", models.Authenticate(LessonFileHandler))
 	mux.HandleFunc("DELETE /api/lesson-files/{id}", models.Authenticate(LessonFileHandler))
+	mux.HandleFunc("GET /api/lesson-generated-files", models.Authenticate(LessonGeneratedFilesHandler))
+	mux.HandleFunc("GET /api/lesson-generated-files/{id}", models.Authenticate(LessonGeneratedFilesHandler))
 	mux.HandleFunc("GET /api/virtual-checkpoint", models.Authenticate(VirtualCheckpointHandler))
 	mux.HandleFunc("PUT /api/virtual-checkpoint", models.Authenticate(VirtualCheckpointHandler))
 	mux.HandleFunc("GET /api/virtual-cleanup", models.Authenticate(VirtualCleanupHandler))

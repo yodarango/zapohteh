@@ -18,6 +18,11 @@ interrupts the remaining queue. Original filenames are metadata, never disk path
 Asset previews have their own authenticated page under the lesson's `/assets/`
 route. The URL includes the file ID to distinguish files with the same name;
 the close control returns to the lesson.
+The list also includes the lesson's current and previous cover and chapter images,
+imported images, and installed Virtual narration when present. These lesson media
+files can be previewed and downloaded but not deleted from Assets. Image previews
+support zoom and pan. Generated lesson text is stored as lesson content, not as an
+attachment, and is not listed as a separate file.
 
 ## Storage and deployment
 

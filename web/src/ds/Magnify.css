@@ -1,0 +1,74 @@
+/* DS Magnify: click-to-zoom image with pan and +/- controls */
+
+.ds-magnify {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 8px;
+  outline: none;
+}
+
+.ds-magnify__frame {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid var(--color-dr-border);
+  background: var(--color-dr-surface);
+}
+
+.ds-magnify__image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+  transition: transform 0.18s ease-out;
+}
+
+.ds-magnify--zoomed .ds-magnify__image {
+  transition: none; /* panning must follow the pointer instantly */
+  touch-action: none;
+}
+
+.ds-magnify__controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.ds-magnify__controls button {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--color-dr-border);
+  border-radius: 50%;
+  background: none;
+  color: var(--color-dr-text);
+  cursor: pointer;
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.ds-magnify__controls button:hover:not(:disabled) {
+  color: var(--color-dr-accent);
+  border-color: var(--color-dr-accent);
+}
+
+.ds-magnify__controls button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.ds-magnify__level {
+  min-width: 44px;
+  text-align: center;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-dr-text);
+}

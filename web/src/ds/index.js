@@ -17,6 +17,7 @@ export { ConfirmationModal } from "./ConfirmationModal/ConfirmationModal";
 export { Select } from "./Select/Select";
 export { Toast } from "./Toast/Toast";
 export { Loading } from "./Loading";
+export { Magnify } from "./Magnify";
 export {
   PopupMenuDivider,
   PopupMenuItem,
