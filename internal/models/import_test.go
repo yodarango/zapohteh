@@ -1,8 +1,13 @@
 package models
 
 import (
+	"database/sql"
 	"strings"
 	"testing"
+
+	_ "github.com/mattn/go-sqlite3"
+	"zapohteh/internal/db"
+	"zapohteh/repo"
 )
 
 func TestMergeParentSectionsAttachesHeadingOnlySectionsAsPrefix(t *testing.T) {
@@ -147,6 +152,25 @@ func TestChapterContentHasOwnHeading(t *testing.T) {
 // into chapters.
 func TestRunImportPreservesSourceHeadingStructure(t *testing.T) {
 	t.Setenv("CONTENT_DIR", t.TempDir())
+	conn, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.SetMaxOpenConns(1)
+	t.Cleanup(func() { conn.Close() })
+	for _, statement := range []string{
+		"CREATE TABLE courses (id INTEGER PRIMARY KEY, user_id INTEGER, title TEXT, cover_image_path TEXT)",
+		"CREATE TABLE course_documents (course_id INTEGER PRIMARY KEY, bibliography TEXT, cleaned_content TEXT)",
+		"CREATE TABLE course_chapters (course_id INTEGER, chapter_index INTEGER, title TEXT, content TEXT, sources TEXT, imported BOOLEAN DEFAULT FALSE, PRIMARY KEY(course_id,chapter_index))",
+		"INSERT INTO courses (id,user_id,title) VALUES (1,9,'Sample Lesson')",
+	} {
+		if _, err := conn.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	previousRepo := ModelsRepo
+	SetModelsConfig(repo.NewAppRepo(nil, db.NewDBConnection(conn)))
+	t.Cleanup(func() { ModelsRepo = previousRepo })
 
 	body := strings.Repeat("Page content. ", 30) // well over 200 chars
 	r := &Research{

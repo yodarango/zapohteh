@@ -2,6 +2,9 @@
 
 The `/data/` route is not a private document store. It now serves only verified
 raster images under `user_<id>/<lesson>/images/` and `sounds/narration.mp3`.
+Course images now reside under `CONTENT_DIR/user_<id>/images/courses/<lesson>/`;
+the old URLs remain valid. Private book and attachment images reside under
+`CONTENT_DIR/user_<id>/images/private/` and are not served by `/data/`.
 Database files, SQLite sidecars, Markdown, HTML, SVG, directory listings, hidden
 paths, and symlinks are not served. Existing image/audio URLs remain public for
 compatibility with public share pages; knowing a media URL still grants access.
@@ -9,8 +12,10 @@ compatibility with public share pages; knowing a media URL still grants access.
 Docker Compose binds the Go port to `127.0.0.1:8014`, behind host Nginx. MySQL
 persists separately through `../mysql:/var/lib/mysql`, outside `CONTENT_DIR`.
 The published MySQL port is loopback-only (3314 by default).
-Never place future attachments in the public content directory. Use private storage
-and authorized download/preview endpoints instead.
+Non-image attachments remain in the private `secuted_data` directory. Private images must only be
+served through authorized endpoints, never through a general-purpose web server.
+Ensure host Nginx proxies `/data/` to the app and never serves the private subtree
+directly; the existing public lesson-media URL allowlist must remain in place.
 
 ## Existing installations
 

@@ -183,6 +183,14 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 		if dirErr != nil && !os.IsNotExist(dirErr) {
 			log.Printf("could not remove excerpt photo for book %d excerpt %d: %v", bookID, excerptID, dirErr)
 		}
+		if root, err := utils.AttachmentDir(); err == nil {
+			for _, ext := range []string{".png", ".webp"} {
+				path := filepath.Join(root, fmt.Sprintf("user_%d", user), fmt.Sprintf("book_%d", bookID), "excerpts", fmt.Sprintf("%d%s", excerptID, ext))
+				if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+					log.Printf("could not remove legacy excerpt photo %s: %v", path, err)
+				}
+			}
+		}
 	}
 	sendJobResponse(w, 200, map[string]int64{"id": excerptID}, "")
 }

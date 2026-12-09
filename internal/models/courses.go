@@ -42,7 +42,7 @@ func CreateImportedCourse(userId uint, title, language, source string) error {
 	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
 		return fmt.Errorf("database is not available")
 	}
-	if title == "" || utils.SanitizeFilename(title) != title {
+	if title == "" || strings.EqualFold(title, imagesDirName) || utils.SanitizeFilename(title) != title {
 		return fmt.Errorf("invalid course title")
 	}
 	if source != CourseSourceWeb && source != CourseSourceDoc && source != CourseSourceAI {
@@ -319,6 +319,9 @@ func DeleteCourse(userId uint, title string) error {
 	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
 		return fmt.Errorf("database is not available")
 	}
+	if strings.EqualFold(utils.SanitizeFilename(title), imagesDirName) {
+		return fmt.Errorf("reserved course title")
+	}
 	var attachmentCourseID int
 	if err := ModelsRepo.DB.Conn.QueryRow("SELECT id FROM courses WHERE user_id = ? AND title = ?", userId, title).Scan(&attachmentCourseID); err != nil && err != sql.ErrNoRows {
 		return fmt.Errorf("failed to load course before deletion: %w", err)
@@ -359,6 +362,14 @@ func DeleteCourse(userId uint, title string) error {
 			return fmt.Errorf("lesson deleted but its private files could not be removed: %w", err)
 		}
 	}
+	if attachmentCourseID > 0 {
+		if err := os.RemoveAll(utils.LessonImageDir(userId, attachmentCourseID)); err != nil {
+			return fmt.Errorf("lesson deleted but its images could not be removed: %w", err)
+		}
+	}
+	if err := os.RemoveAll(utils.CourseImageDir(userId, title)); err != nil {
+		return fmt.Errorf("lesson deleted but its images could not be removed: %w", err)
+	}
 
 	return nil
 }
@@ -373,7 +384,7 @@ func UpdateCourse(userId uint, oldTitle, newTitle, language string, subjectIDs [
 	oldTitle = utils.SanitizeFilename(oldTitle)
 	newTitle = utils.SanitizeFilename(newTitle)
 
-	if oldTitle == "" || newTitle == "" {
+	if oldTitle == "" || newTitle == "" || strings.EqualFold(oldTitle, imagesDirName) || strings.EqualFold(newTitle, imagesDirName) {
 		return "", fmt.Errorf("course title is required")
 	}
 
@@ -381,6 +392,7 @@ func UpdateCourse(userId uint, oldTitle, newTitle, language string, subjectIDs [
 	if err != nil {
 		return "", err
 	}
+	defer tx.Rollback()
 
 	var courseId int
 	err = tx.QueryRow(
@@ -399,6 +411,26 @@ func UpdateCourse(userId uint, oldTitle, newTitle, language string, subjectIDs [
 	if err != nil {
 		tx.Rollback()
 		return "", fmt.Errorf("failed to update course: %w", err)
+	}
+	if oldTitle != newTitle {
+		oldEncoded, newEncoded := encodePathSegments(oldTitle), encodePathSegments(newTitle)
+		oldPath, newPath := "/"+oldEncoded+"/images/", "/"+newEncoded+"/images/"
+		if _, err := tx.Exec("UPDATE course_chapters SET content=REPLACE(content,?,?) WHERE course_id=?", oldPath, newPath, courseId); err != nil {
+			return "", err
+		}
+		if _, err := tx.Exec("UPDATE course_documents SET cleaned_content=REPLACE(cleaned_content,?,?), bibliography=REPLACE(bibliography,?,?) WHERE course_id=?", oldPath, newPath, oldPath, newPath, courseId); err != nil {
+			return "", err
+		}
+		oldPath, newPath = "/images/courses/"+oldEncoded+"/", "/images/courses/"+newEncoded+"/"
+		if _, err := tx.Exec("UPDATE course_chapters SET content=REPLACE(content,?,?) WHERE course_id=?", oldPath, newPath, courseId); err != nil {
+			return "", err
+		}
+		if _, err := tx.Exec("UPDATE course_documents SET cleaned_content=REPLACE(cleaned_content,?,?), bibliography=REPLACE(bibliography,?,?) WHERE course_id=?", oldPath, newPath, oldPath, newPath, courseId); err != nil {
+			return "", err
+		}
+		if _, err := tx.Exec("UPDATE courses SET cover_image_path=REPLACE(cover_image_path,?,?) WHERE id=?", oldPath, newPath, courseId); err != nil {
+			return "", err
+		}
 	}
 
 	_, err = tx.Exec("DELETE FROM course_subjects WHERE course_id = ?", courseId)
@@ -443,16 +475,24 @@ func UpdateCourse(userId uint, oldTitle, newTitle, language string, subjectIDs [
 		if err := os.Rename(oldFolder, newFolder); err != nil {
 			return "", fmt.Errorf("failed to rename course folder: %w", err)
 		}
+		oldImages, newImages := utils.CourseImageDir(userId, oldTitle), utils.CourseImageDir(userId, newTitle)
+		if _, err := os.Stat(oldImages); err == nil {
+			if err := os.Rename(oldImages, newImages); err != nil {
+				return "", fmt.Errorf("failed to rename course images: %w", err)
+			}
+		} else if !os.IsNotExist(err) {
+			return "", err
+		}
 
 		oldEncoded := encodePathSegments(oldTitle)
 		newEncoded := encodePathSegments(newTitle)
 
 		_, _ = ModelsRepo.DB.Conn.Exec(
 			"UPDATE courses SET cover_image_path = REPLACE(cover_image_path, ?, ?) WHERE id = ?",
-			oldEncoded, newEncoded, courseId,
+			"/"+oldEncoded+"/images/", "/"+newEncoded+"/images/", courseId,
 		)
 
-		if err := updateFolderReferences(newFolder, oldEncoded, newEncoded); err != nil {
+		if err := updateFolderReferences(newFolder, "/"+oldEncoded+"/images/", "/"+newEncoded+"/images/"); err != nil {
 			return "", fmt.Errorf("failed to update image references: %w", err)
 		}
 	}
@@ -467,18 +507,19 @@ func ListCourseImages(userId uint, title string) ([]string, error) {
 		return nil, fmt.Errorf("database is not available")
 	}
 
-	folder := filepath.Join(
-		utils.ContentDir(),
-		fmt.Sprintf("user_%d", userId),
-		utils.SanitizeFilename(title),
-		imagesDirName,
-	)
+	folder := utils.CourseImageDir(userId, title)
 	entries, err := os.ReadDir(folder)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return []string{}, nil
+			folder = filepath.Join(utils.ContentDir(), fmt.Sprintf("user_%d", userId), utils.SanitizeFilename(title), imagesDirName)
+			entries, err = os.ReadDir(folder)
+			if os.IsNotExist(err) {
+				return []string{}, nil
+			}
 		}
-		return nil, fmt.Errorf("failed to read images folder: %w", err)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read images folder: %w", err)
+		}
 	}
 
 	paths := make([]string, 0, len(entries))

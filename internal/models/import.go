@@ -13,7 +13,6 @@ import (
 
 	"zapohteh/internal/imagecompression"
 	"zapohteh/internal/lib"
-	"zapohteh/internal/utils"
 )
 
 // SourceImage is an image extracted from an imported source (PDF or web page).
@@ -152,7 +151,6 @@ func (r *Research) runImport() error {
 		r.OnChapters(r.Chapters)
 	}
 
-	chapterLines := append([]string(nil), r.Chapters...)
 	for i, section := range sections {
 		// Chapter files carry the chapter's own heading at its original level,
 		// preceded by any structural headings that come before it in the source,
@@ -178,14 +176,9 @@ func (r *Research) runImport() error {
 			alt := strings.ReplaceAll(img.Alt, "]", "")
 			content = strings.ReplaceAll(content, img.Token, fmt.Sprintf("![%s](%s)", alt, img.WebPath))
 		}
-		chapterFile := filepath.Join(r.folderPath(), fmt.Sprintf("%d_imported.md", i+1))
-		if err := os.WriteFile(chapterFile, []byte(content), 0644); err != nil {
-			return fmt.Errorf("failed to write chapter file: %w", err)
+		if err := r.saveChapter(i+1, content, nil, true); err != nil {
+			return fmt.Errorf("failed to save chapter: %w", err)
 		}
-		chapterLines[i] = donePrefix + section.Heading
-	}
-	if err := os.WriteFile(filepath.Join(r.folderPath(), chaptersFileName), []byte(strings.Join(chapterLines, "\n")), 0644); err != nil {
-		return fmt.Errorf("failed to update chapters file: %w", err)
 	}
 	if r.OnChapterDone != nil {
 		for _, section := range sections {
@@ -248,8 +241,8 @@ func chapterContentHasOwnHeading(content, title string) bool {
 }
 
 /**************************************************************************************
-* saveSourceImage stores an image extracted from an import source inside the topic's
-* images folder and registers it in SourceImages with the next [IMAGE_N] token.
+* saveSourceImage stores an image extracted from an import source in the user's
+* course image directory and registers it with the next [IMAGE_N] token.
 **************************************************************************************/
 func (r *Research) saveSourceImage(data []byte, ext, alt string) (SourceImage, error) {
 	ext = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(ext)), ".")
@@ -486,13 +479,10 @@ func buildSourceOutline(sections []sourceSection) string {
 }
 
 /**************************************************************************************
-* ElaborateChaptersFromContent writes every chapter by restructuring the source
-* sections assigned to it. It follows the same chapters.md bookkeeping loop as
-* ElaborateChapters: chapters are prefixed with the done marker one by one.
+* ElaborateChaptersFromContent stores chapters by restructuring their source sections.
 **************************************************************************************/
 func (r *Research) ElaborateChaptersFromContent() error {
 	folder := r.folderPath()
-	chaptersPath := filepath.Join(folder, chaptersFileName)
 
 	sections := splitSourceIntoSections(r.SourceContent)
 	chapters, err := r.ReadChapters()
@@ -504,59 +494,30 @@ func (r *Research) ElaborateChaptersFromContent() error {
 		return err
 	}
 
-	for {
-		content, err := os.ReadFile(chaptersPath)
-		if err != nil {
-			return fmt.Errorf("failed to read chapters file: %w", err)
-		}
-
-		lines := strings.Split(string(content), "\n")
-
-		var done []string
-		var allChapters []string
-		next := ""
-		nextIndex := -1
-
-		// collect already written chapters and the next pending one
-		for i, line := range lines {
-			chapter := strings.TrimSpace(line)
-			if chapter == "" {
-				continue
-			}
-			if strings.HasPrefix(chapter, donePrefix) {
-				done = append(done, strings.TrimPrefix(chapter, donePrefix))
-				allChapters = append(allChapters, strings.TrimPrefix(chapter, donePrefix))
-				continue
-			}
-			allChapters = append(allChapters, chapter)
-			if next == "" {
-				next = chapter
-				nextIndex = i
-			}
-		}
-
-		// no pending chapter means every chapter has been written
-		if next == "" {
-			return nil
-		}
-
-		err = r.elaborateChapterFromContent(folder, next, done, allChapters, sections, assignment)
-		if err != nil {
-			return err
-		}
-
-		// mark the chapter as done and persist the chapters file
-		lines[nextIndex] = donePrefix + next
-		err = os.WriteFile(chaptersPath, []byte(strings.Join(lines, "\n")), 0644)
-		if err != nil {
-			return fmt.Errorf("failed to update chapters file: %w", err)
-		}
-
-		// notify listeners that this chapter has been written
-		if r.OnChapterDone != nil {
-			r.OnChapterDone(next)
-		}
+	id, _, _, exists, err := r.storedDocument()
+	if err != nil {
+		return err
 	}
+	if !exists {
+		return fmt.Errorf("course document not initialized")
+	}
+	stored, err := loadStoredChapters(id)
+	if err != nil {
+		return err
+	}
+	var done []string
+	for _, c := range stored {
+		if !c.Content.Valid {
+			if err := r.elaborateChapterFromContent(folder, c.Title, done, chapters, sections, assignment); err != nil {
+				return err
+			}
+			if r.OnChapterDone != nil {
+				r.OnChapterDone(c.Title)
+			}
+		}
+		done = append(done, c.Title)
+	}
+	return nil
 }
 
 /**************************************************************************************
@@ -564,7 +525,7 @@ func (r *Research) ElaborateChaptersFromContent() error {
 * sections assigned to it. Long source material is sent to the model in batches:
 * the first batch writes the chapter, later batches append to it given the tail of
 * what has been written so far. Image tokens are swapped for real image references
-* before the chapter file is written.
+* before the chapter is stored.
 **************************************************************************************/
 func (r *Research) elaborateChapterFromContent(folder, chapter string, done, allChapters []string, sections []sourceSection, assignment [][]int) error {
 	chapterIndex := len(done) + 1
@@ -633,13 +594,7 @@ func (r *Research) elaborateChapterFromContent(folder, chapter string, done, all
 
 	written = r.replaceImageTokens(written)
 
-	chapterFile := filepath.Join(folder, fmt.Sprintf("%d_%s.md", chapterIndex, utils.ToCamelCase(chapter)))
-	err := os.WriteFile(chapterFile, []byte(written), 0644)
-	if err != nil {
-		return fmt.Errorf("failed to write chapter file: %w", err)
-	}
-
-	return nil
+	return r.saveChapter(chapterIndex, written, nil, false)
 }
 
 // joinSections renders the given section indices as source material for a

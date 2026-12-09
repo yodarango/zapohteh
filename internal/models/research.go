@@ -299,6 +299,9 @@ func ListCourses(userId uint) ([]Course, error) {
 			continue
 		}
 		name := entry.Name()
+		if name == imagesDirName {
+			continue
+		}
 		research := Research{UserID: userId, Title: name}
 		total := research.countVisibleChapters()
 		readCount := countVisibleReadChapters(readIndices[name], total)
@@ -342,8 +345,7 @@ func ListCourses(userId uint) ([]Course, error) {
 }
 
 /**************************************************************************************
-* Run executes the full research pipeline: it generates the chapters from the topic,
-* writes them to disk and then elaborates each chapter one by one.
+* Run executes the full research pipeline and stores the chapters in MySQL.
 **************************************************************************************/
 func (r *Research) Run() error {
 	// Imported lessons (from an uploaded document or a web URL) build their
@@ -426,30 +428,35 @@ func (r *Research) GenerateChapters() error {
 }
 
 /**************************************************************************************
-* WriteChaptersFile creates the topic folder inside the data directory and writes the
-* generated chapters to a markdown file, one chapter per line.
+* WriteChaptersFile persists the generated chapter list in MySQL.
 **************************************************************************************/
 func (r *Research) WriteChaptersFile() error {
 	folder := r.folderPath()
-
-	err := os.MkdirAll(folder, 0755)
-	if err != nil {
-		return fmt.Errorf("failed to create topic folder: %w", err)
+	if strings.EqualFold(filepath.Base(folder), imagesDirName) {
+		return fmt.Errorf("reserved course title")
 	}
-
-	content := strings.Join(r.Chapters, "\n")
-	err = os.WriteFile(filepath.Join(folder, chaptersFileName), []byte(content), 0644)
-	if err != nil {
-		return fmt.Errorf("failed to write chapters file: %w", err)
-	}
-
-	return nil
+	return r.initializeChapters()
 }
 
 /**************************************************************************************
-* ReadChapters reads the persisted chapter titles from the topic folder.
+* ReadChapters reads the persisted chapter titles, falling back to legacy files.
 **************************************************************************************/
 func (r *Research) ReadChapters() ([]string, error) {
+	id, _, _, exists, err := r.storedDocument()
+	if err != nil {
+		return nil, err
+	}
+	if exists {
+		chapters, err := loadStoredChapters(id)
+		if err != nil {
+			return nil, err
+		}
+		titles := make([]string, 0, len(chapters))
+		for _, c := range chapters {
+			titles = append(titles, c.Title)
+		}
+		return titles, nil
+	}
 	folder := r.folderPath()
 	data, err := os.ReadFile(filepath.Join(folder, chaptersFileName))
 	if err != nil {
@@ -488,7 +495,7 @@ func (r *Research) folderPath() string {
 * Callers create it on demand with os.MkdirAll.
 **************************************************************************************/
 func (r *Research) imagesDir() string {
-	return filepath.Join(r.folderPath(), imagesDirName)
+	return utils.CourseImageDir(r.UserID, filepath.Base(r.folderPath()))
 }
 
 /**************************************************************************************
@@ -528,85 +535,55 @@ func parseChapters(response string) []string {
 }
 
 /**************************************************************************************
-* ElaborateChapters reads the chapters file and describes the chapters one by one.
-* For every chapter it asks the AI model for a description, writes that description to
-* its own markdown file (named after the chapter in camelCase) and prefixes the chapter
-* with DONE- in the chapters file. The process repeats until every chapter is done.
+* ElaborateChapters describes pending chapters one by one and stores their text.
 **************************************************************************************/
 func (r *Research) ElaborateChapters() error {
-	folder := r.folderPath()
-	chaptersPath := filepath.Join(folder, chaptersFileName)
-
-	for {
-		content, err := os.ReadFile(chaptersPath)
-		if err != nil {
-			return fmt.Errorf("failed to read chapters file: %w", err)
-		}
-
-		lines := strings.Split(string(content), "\n")
-
-		var done []string
-		var allChapters []string
-		next := ""
-		nextIndex := -1
-
-		// collect already described chapters and the next pending one
-		for i, line := range lines {
-			chapter := strings.TrimSpace(line)
-			if chapter == "" {
-				continue
-			}
-			if strings.HasPrefix(chapter, donePrefix) {
-				done = append(done, strings.TrimPrefix(chapter, donePrefix))
-				allChapters = append(allChapters, strings.TrimPrefix(chapter, donePrefix))
-				continue
-			}
-			allChapters = append(allChapters, chapter)
-			if next == "" {
-				next = chapter
-				nextIndex = i
-			}
-		}
-
-		// no pending chapter means every chapter has been described
-		if next == "" {
-			return nil
-		}
-
-		err = r.elaborateChapter(folder, next, done, allChapters)
-		if err != nil {
-			return err
-		}
-
-		// mark the chapter as done and persist the chapters file
-		lines[nextIndex] = donePrefix + next
-		err = os.WriteFile(chaptersPath, []byte(strings.Join(lines, "\n")), 0644)
-		if err != nil {
-			return fmt.Errorf("failed to update chapters file: %w", err)
-		}
-
-		// notify listeners that this chapter has been described
-		if r.OnChapterDone != nil {
-			r.OnChapterDone(next)
-		}
+	id, _, _, exists, err := r.storedDocument()
+	if err != nil {
+		return err
 	}
+	if !exists {
+		return fmt.Errorf("course document not initialized")
+	}
+	chapters, err := loadStoredChapters(id)
+	if err != nil {
+		return err
+	}
+	var done, all []string
+	for _, c := range chapters {
+		all = append(all, c.Title)
+	}
+	for _, c := range chapters {
+		if !c.Content.Valid {
+			if err := r.elaborateChapter(r.folderPath(), c.Title, done, all); err != nil {
+				return err
+			}
+			if r.OnChapterDone != nil {
+				r.OnChapterDone(c.Title)
+			}
+		}
+		done = append(done, c.Title)
+	}
+	return nil
 }
 
 /**************************************************************************************
-* elaborateChapter asks the AI model to describe a single chapter and writes the
-* description to a numbered markdown file (e.g. 1_introduction.md). Already described
-* chapters are provided to the model as context.
+* elaborateChapter asks the AI model to describe a chapter and stores the result.
 **************************************************************************************/
 func (r *Research) elaborateChapter(folder, chapter string, done, allChapters []string) error {
 	chapterIndex := len(done) + 1
 
 	var previousContent string
 	if len(done) > 0 {
-		prevIndex := len(done)
-		prevFile := chapterFilePath(folder, done[len(done)-1], prevIndex)
-		if data, err := os.ReadFile(prevFile); err == nil {
-			previousContent = string(data)
+		id, err := r.storageCourseID()
+		if err != nil {
+			return err
 		}
+		var previous sql.NullString
+		if err := ModelsRepo.DB.Conn.QueryRow("SELECT content FROM course_chapters WHERE course_id=? AND chapter_index=?", id, len(done)).Scan(&previous); err != nil {
+			return err
+		}
+		previousContent = previous.String
 	}
 
 	var prompt string
@@ -678,22 +655,7 @@ func (r *Research) elaborateChapter(folder, chapter string, done, allChapters []
 		return fmt.Errorf("invalid chapter response for %q: %w", chapter, err)
 	}
 
-	sourceFile := filepath.Join(folder, fmt.Sprintf("%d_sources.json", chapterIndex))
-	sources, err := json.Marshal(result.Sources)
-	if err != nil {
-		return fmt.Errorf("failed to encode chapter sources: %w", err)
-	}
-	if err := os.WriteFile(sourceFile, sources, 0644); err != nil {
-		return fmt.Errorf("failed to write chapter sources: %w", err)
-	}
-
-	chapterFile := filepath.Join(folder, fmt.Sprintf("%d_%s.md", chapterIndex, utils.ToCamelCase(chapter)))
-	err = os.WriteFile(chapterFile, []byte(result.ChapterMarkdown), 0644)
-	if err != nil {
-		return fmt.Errorf("failed to write chapter file: %w", err)
-	}
-
-	return nil
+	return r.saveChapter(chapterIndex, result.ChapterMarkdown, result.Sources, false)
 }
 
 type chapterResearchResponse struct {
@@ -726,14 +688,20 @@ func parseChapterResearchResponse(response string) (chapterResearchResponse, err
 // It only deduplicates equivalent text; it does not invent or verify citations.
 func (r *Research) writeBibliography() error {
 	entries := make(map[string]string)
+	id, err := r.storageCourseID()
+	if err != nil {
+		return err
+	}
 	for i := range r.Chapters {
-		path := filepath.Join(r.folderPath(), fmt.Sprintf("%d_sources.json", i+1))
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return fmt.Errorf("failed to read chapter sources: %w", err)
+		var data sql.NullString
+		if err := ModelsRepo.DB.Conn.QueryRow("SELECT sources FROM course_chapters WHERE course_id=? AND chapter_index=?", id, i+1).Scan(&data); err != nil {
+			return err
+		}
+		if !data.Valid {
+			return fmt.Errorf("missing chapter sources")
 		}
 		var sources []string
-		if err := json.Unmarshal(data, &sources); err != nil {
+		if err := json.Unmarshal([]byte(data.String), &sources); err != nil {
 			return fmt.Errorf("failed to parse chapter sources: %w", err)
 		}
 		for _, source := range sources {
@@ -755,7 +723,7 @@ func (r *Research) writeBibliography() error {
 	for _, key := range keys {
 		bibliography.WriteString("- " + entries[key] + "\n")
 	}
-	if err := os.WriteFile(filepath.Join(r.folderPath(), bibliographyFileName), []byte(bibliography.String()), 0644); err != nil {
+	if _, err := ModelsRepo.DB.Conn.Exec("UPDATE course_documents SET bibliography=? WHERE course_id=?", bibliography.String(), id); err != nil {
 		return fmt.Errorf("failed to write bibliography: %w", err)
 	}
 	return nil
@@ -763,6 +731,13 @@ func (r *Research) writeBibliography() error {
 
 // ReadBibliography returns an empty string for older and imported lessons.
 func (r *Research) ReadBibliography() (string, error) {
+	_, bibliography, _, exists, err := r.storedDocument()
+	if err != nil {
+		return "", err
+	}
+	if exists {
+		return strings.TrimSpace(bibliography.String), nil
+	}
 	data, err := os.ReadFile(filepath.Join(r.folderPath(), bibliographyFileName))
 	if os.IsNotExist(err) {
 		return "", nil
@@ -771,28 +746,6 @@ func (r *Research) ReadBibliography() (string, error) {
 		return "", fmt.Errorf("failed to read bibliography: %w", err)
 	}
 	return strings.TrimSpace(string(data)), nil
-}
-
-// chapterIndexFromFile reads chapters.md and returns the 1-based index of the given
-// chapter title, or -1 if it is not found.
-func chapterIndexFromFile(folder, chapter string) int {
-	data, err := os.ReadFile(filepath.Join(folder, chaptersFileName))
-	if err != nil {
-		return -1
-	}
-	idx := 1
-	for _, line := range strings.Split(string(data), "\n") {
-		title := strings.TrimSpace(line)
-		if title == "" {
-			continue
-		}
-		title = strings.TrimSpace(strings.TrimPrefix(title, donePrefix))
-		if title == chapter {
-			return idx
-		}
-		idx++
-	}
-	return -1
 }
 
 // chapterFilePath returns the path to a chapter's markdown file. Files are named
@@ -812,21 +765,42 @@ func chapterFilePath(folder, chapter string, index int) string {
 	return filepath.Join(folder, utils.ToCamelCase(chapter)+".md")
 }
 
-// chapterFileByTitle finds the markdown file for a chapter by title, using the
-// order declared in chapters.md.
-func chapterFileByTitle(folder, chapter string) string {
-	idx := chapterIndexFromFile(folder, chapter)
-	if idx <= 0 {
-		return filepath.Join(folder, utils.ToCamelCase(chapter)+".md")
-	}
-	return chapterFilePath(folder, chapter, idx)
-}
-
 /**************************************************************************************
 * ReadContent returns the full research of a topic as a single markdown document. The
-* per-chapter files are assembled in the order declared in chapters.md.
+* Chapter text is assembled in order; legacy files remain readable.
 **************************************************************************************/
 func (r *Research) ReadContent() (string, error) {
+	id, _, cleaned, exists, err := r.storedDocument()
+	if err != nil {
+		return "", err
+	}
+	if exists {
+		if cleaned.Valid {
+			return cleaned.String, nil
+		}
+		chapters, err := loadStoredChapters(id)
+		if err != nil {
+			return "", err
+		}
+		heading := r.Title
+		if strings.TrimSpace(heading) == "" {
+			heading = r.Topic
+		}
+		var b strings.Builder
+		b.WriteString("# " + heading + "\n\n")
+		for _, c := range chapters {
+			if !c.Content.Valid {
+				continue
+			}
+			if c.Imported && chapterContentHasOwnHeading(c.Content.String, c.Title) {
+				b.WriteString(strings.TrimSpace(c.Content.String))
+			} else {
+				b.WriteString("## " + c.Title + "\n\n" + c.Content.String)
+			}
+			b.WriteString("\n\n")
+		}
+		return b.String(), nil
+	}
 	folder := r.folderPath()
 	if data, err := os.ReadFile(filepath.Join(folder, cleanedVirtualContentFile)); err == nil {
 		return string(data), nil
@@ -883,9 +857,27 @@ func (r *Research) ReadContent() (string, error) {
 }
 
 /**************************************************************************************
-* ChapterTitles returns the chapter titles in the order declared in chapters.md.
+* ChapterTitles returns the persisted chapter titles in order.
 **************************************************************************************/
 func (r *Research) ChapterTitles() []string {
+	id, _, cleaned, exists, err := r.storedDocument()
+	if err != nil {
+		return nil
+	}
+	if exists {
+		if cleaned.Valid {
+			return []string{}
+		}
+		chapters, err := loadStoredChapters(id)
+		if err != nil {
+			return nil
+		}
+		titles := make([]string, 0, len(chapters))
+		for _, c := range chapters {
+			titles = append(titles, c.Title)
+		}
+		return titles
+	}
 	if _, err := os.Stat(filepath.Join(r.folderPath(), cleanedVirtualContentFile)); err == nil {
 		return []string{}
 	}
@@ -906,10 +898,21 @@ func (r *Research) ChapterTitles() []string {
 // IsImported reports whether the lesson was imported from a source (a web article
 // or an uploaded document) rather than generated by the AI pipeline.
 func (r *Research) IsImported() bool {
+	id, _, cleaned, exists, err := r.storedDocument()
+	if err != nil {
+		return false
+	}
+	if exists {
+		if cleaned.Valid {
+			return true
+		}
+		chapters, err := loadStoredChapters(id)
+		return err == nil && len(chapters) > 0 && chapters[0].Imported
+	}
 	if _, err := os.Stat(filepath.Join(r.folderPath(), cleanedVirtualContentFile)); err == nil {
 		return true
 	}
-	_, err := os.Stat(filepath.Join(r.folderPath(), fmt.Sprintf(importedChapterFilePattern, 1)))
+	_, err = os.Stat(filepath.Join(r.folderPath(), fmt.Sprintf(importedChapterFilePattern, 1)))
 	return err == nil
 }
 
@@ -1393,19 +1396,40 @@ func sanitizeImagePrompt(text string, maxLen int) string {
 * GenerateChapterImage creates a summarizing image for a single chapter using the
 * image model, fed with the chapter's content. The image is written to the images
 * folder of the topic with a numeric prefix reflecting generation order, and an image
-* reference is inserted into the chapter file right below its title.
+* reference is inserted into the stored chapter text.
 **************************************************************************************/
 func (r *Research) GenerateChapterImage(chapter string) error {
 	if _, _, err := imagecompression.Config(); err != nil {
 		return err
 	}
-	folder := r.folderPath()
-	chapterFile := chapterFileByTitle(folder, chapter)
-
-	content, err := os.ReadFile(chapterFile)
+	id, _, _, exists, err := r.storedDocument()
 	if err != nil {
-		return fmt.Errorf("chapter not found: %w", err)
+		return err
 	}
+	if !exists {
+		migrated, err := MigrateLegacyCourse(r.UserID, r.Title, true)
+		if err != nil {
+			return err
+		}
+		if !migrated {
+			return fmt.Errorf("course document not found")
+		}
+	}
+	chapters, err := loadStoredChapters(id)
+	if err != nil {
+		return err
+	}
+	var selected *storedChapter
+	for i := range chapters {
+		if chapters[i].Title == chapter && chapters[i].Content.Valid {
+			selected = &chapters[i]
+			break
+		}
+	}
+	if selected == nil {
+		return fmt.Errorf("chapter not found")
+	}
+	content := []byte(selected.Content.String)
 
 	// ask the image model for a summarizing image of this chapter. The image model
 	// prompt has a length limit, so keep the chapter content to a reasonable size and
@@ -1425,7 +1449,7 @@ func (r *Research) GenerateChapterImage(chapter string) error {
 		return fmt.Errorf("generated image cannot be compressed without losing animation")
 	}
 
-	imagesDir := filepath.Join(folder, imagesDirName)
+	imagesDir := r.imagesDir()
 	err = os.MkdirAll(imagesDir, 0755)
 	if err != nil {
 		return fmt.Errorf("failed to create images folder: %w", err)
@@ -1442,8 +1466,20 @@ func (r *Research) GenerateChapterImage(chapter string) error {
 	// against the /data static route regardless of the current page URL. Each path
 	// segment is URL-encoded so spaces in the folder name don't break the markdown
 	// image syntax (a space inside an image URL would otherwise terminate the link).
-	imageRef := webDataPath(filepath.Join(folder, imagesDirName, fileName))
-	return insertImageReference(chapterFile, chapter, imageRef)
+	imageRef := webDataPath(filepath.Join(imagesDir, fileName))
+	updated := insertImageReference(string(content), chapter, imageRef)
+	res, err := ModelsRepo.DB.Conn.Exec("UPDATE course_chapters SET content=? WHERE course_id=? AND chapter_index=? AND BINARY content=BINARY ?", updated, id, selected.Index, selected.Content.String)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("chapter changed while generating image")
+	}
+	return nil
 }
 
 /**************************************************************************************
@@ -1460,7 +1496,6 @@ func (r *Research) GenerateCoverImage() error {
 		return err
 	}
 
-	folder := r.folderPath()
 	title := utils.SanitizeFilename(r.Title)
 	if strings.TrimSpace(title) == "" {
 		title = utils.SanitizeFilename(r.Topic)
@@ -1500,7 +1535,7 @@ func (r *Research) GenerateCoverImage() error {
 		return fmt.Errorf("generated cover cannot be compressed without losing animation")
 	}
 
-	imagesDir := filepath.Join(folder, imagesDirName)
+	imagesDir := r.imagesDir()
 	if err := os.MkdirAll(imagesDir, 0755); err != nil {
 		return fmt.Errorf("failed to create images folder: %w", err)
 	}
@@ -1764,6 +1799,12 @@ func webDataPath(absPath string) string {
 		p := strings.TrimPrefix(absPath, "/")
 		return "/" + encodePathSegments(filepath.ToSlash(p))
 	}
+	// Preserve the existing public URL and reverse-proxy allowlist even though the
+	// underlying files now live in the centralized course image directory.
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	if len(parts) == 5 && parts[1] == "images" && parts[2] == "courses" {
+		rel = filepath.Join(parts[0], parts[3], "images", parts[4])
+	}
 
 	return "/" + encodePathSegments(filepath.ToSlash(filepath.Join("data", rel)))
 }
@@ -1799,17 +1840,12 @@ func nextImagePrefix(imagesDir string) int {
 }
 
 /**************************************************************************************
-* insertImageReference rewrites a chapter file so that a markdown image reference is
+* insertImageReference adds a markdown image reference to chapter text so it is
 * placed right below the chapter title. When the chapter file already starts with a
 * heading it is inserted after it, otherwise a heading is prepended. This does not use
-* any AI, it only edits the file in place.
+* any AI, it only transforms the text.
 **************************************************************************************/
-func insertImageReference(chapterFile, chapter, imageRef string) error {
-	content, err := os.ReadFile(chapterFile)
-	if err != nil {
-		return fmt.Errorf("failed to read chapter file: %w", err)
-	}
-
+func insertImageReference(content, chapter, imageRef string) string {
 	imageLine := fmt.Sprintf("![%s](%s)", chapter, imageRef)
 	lines := strings.Split(string(content), "\n")
 
@@ -1843,10 +1879,5 @@ func insertImageReference(chapterFile, chapter, imageRef string) error {
 		out = append([]string{imageLine, ""}, lines...)
 	}
 
-	err = os.WriteFile(chapterFile, []byte(strings.Join(out, "\n")), 0644)
-	if err != nil {
-		return fmt.Errorf("failed to update chapter file: %w", err)
-	}
-
-	return nil
+	return strings.Join(out, "\n")
 }

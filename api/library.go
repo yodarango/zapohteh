@@ -375,6 +375,7 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	var oldCover, oldOriginal string
 	var needsReview bool
+	var removedImages []string
 	if id > 0 {
 		if tx.QueryRowContext(r.Context(), "SELECT COALESCE(cover_image_id,''), COALESCE(original_image_id,''), review_required FROM books WHERE id=? AND user_id=?", id, user).Scan(&oldCover, &oldOriginal, &needsReview) != nil {
 			sendJobResponse(w, 404, nil, "Book not found")
@@ -402,9 +403,13 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 				if imageID == "" {
 					continue
 				}
-				_, err = tx.ExecContext(r.Context(), `DELETE FROM library_images WHERE id=? AND user_id=? AND NOT EXISTS (SELECT 1 FROM books WHERE user_id=? AND (cover_image_id=? OR original_image_id=?))`, imageID, user, user, imageID, imageID)
+				var result sql.Result
+				result, err = tx.ExecContext(r.Context(), `DELETE FROM library_images WHERE id=? AND user_id=? AND NOT EXISTS (SELECT 1 FROM books WHERE user_id=? AND (cover_image_id=? OR original_image_id=?))`, imageID, user, user, imageID, imageID)
 				if err != nil {
 					break
+				}
+				if count, _ := result.RowsAffected(); count > 0 {
+					removedImages = append(removedImages, imageID)
 				}
 			}
 		}
@@ -483,12 +488,22 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodDelete {
+		for _, imageID := range removedImages {
+			removeLibraryImageFiles(user, imageID)
+		}
 		dir, cleanupErr := utils.BookExcerptDir(user, id)
 		if cleanupErr == nil {
 			cleanupErr = os.RemoveAll(filepath.Dir(dir))
 		}
 		if cleanupErr != nil {
 			log.Printf("could not remove excerpt photos for deleted book %d: %v", id, cleanupErr)
+		}
+		legacy, legacyErr := utils.AttachmentDir()
+		if legacyErr == nil {
+			legacyErr = os.RemoveAll(filepath.Join(legacy, fmt.Sprintf("user_%d", user), fmt.Sprintf("book_%d", id)))
+		}
+		if legacyErr != nil {
+			log.Printf("could not remove legacy excerpt photos for deleted book %d: %v", id, legacyErr)
 		}
 	}
 	sendJobResponse(w, 200, map[string]any{"id": id}, "")
@@ -667,8 +682,7 @@ func libraryPNG(data []byte) ([]byte, error) {
 }
 
 func storeLibraryImage(r *http.Request, data []byte, kind string) (string, error) {
-	// Keep the existing 10 MiB limit, including after re-encoding; MySQL's
-	// MEDIUMBLOB and server packet limits may be smaller than Morah's response cap.
+	// Keep the existing 10 MiB limit, including after re-encoding.
 	if len(data) == 0 || len(data) > 10<<20 {
 		return "", fmt.Errorf("compressed image exceeds the 10 MiB library limit")
 	}
@@ -683,30 +697,138 @@ func storeLibraryImage(r *http.Request, data []byte, kind string) (string, error
 	}
 	defer tx.Rollback()
 	user := libraryUser(r)
-	// Unattached previews expire after a day; saved book images are retained.
+	// Unattached previews expire after a day; remove files only after commit.
+	rows, err := tx.QueryContext(r.Context(), `SELECT i.id FROM library_images i LEFT JOIN books b ON b.user_id=i.user_id AND (b.cover_image_id=i.id OR b.original_image_id=i.id) WHERE i.user_id=? AND b.id IS NULL AND i.created_at < NOW() - INTERVAL 1 DAY`, user)
+	if err != nil {
+		return "", err
+	}
+	var expired []string
+	for rows.Next() {
+		var imageID string
+		if err := rows.Scan(&imageID); err != nil {
+			rows.Close()
+			return "", err
+		}
+		expired = append(expired, imageID)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return "", err
+	}
+	rows.Close()
 	_, err = tx.ExecContext(r.Context(), `DELETE i FROM library_images i LEFT JOIN books b ON b.user_id=i.user_id AND (b.cover_image_id=i.id OR b.original_image_id=i.id) WHERE i.user_id=? AND b.id IS NULL AND i.created_at < NOW() - INTERVAL 1 DAY`, user)
 	if err != nil {
 		return "", err
 	}
 	var used int64
-	if err = tx.QueryRowContext(r.Context(), "SELECT COALESCE(SUM(OCTET_LENGTH(image_data)),0) FROM library_images WHERE user_id=?", user).Scan(&used); err != nil {
+	if err = tx.QueryRowContext(r.Context(), "SELECT COALESCE(SUM(GREATEST(size_bytes,OCTET_LENGTH(image_data))),0) FROM library_images WHERE user_id=?", user).Scan(&used); err != nil {
 		return "", err
 	}
 	if used+int64(len(data)) > 500<<20 {
 		return "", fmt.Errorf("Library image storage limit (500 MB) reached")
 	}
-	if _, err = tx.ExecContext(r.Context(), "INSERT INTO library_images(id,user_id,kind,image_data) VALUES(?,?,?,?)", id, user, kind, data); err != nil {
+	ext := ".webp"
+	if http.DetectContentType(data) == "image/png" {
+		ext = ".png"
+	} else if http.DetectContentType(data) != "image/webp" {
+		return "", fmt.Errorf("unsupported image format")
+	}
+	dir := utils.LibraryImageDir(user)
+	if err = os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}
-	return id, tx.Commit()
+	path := filepath.Join(dir, id+ext)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return "", err
+	}
+	installed := false
+	defer func() {
+		if !installed {
+			os.Remove(path)
+		}
+	}()
+	_, err = f.Write(data)
+	closeErr := f.Close()
+	if err != nil {
+		return "", err
+	}
+	if closeErr != nil {
+		return "", closeErr
+	}
+	if _, err = tx.ExecContext(r.Context(), "INSERT INTO library_images(id,user_id,kind,image_data,size_bytes) VALUES(?,?,?,X'',?)", id, user, kind, len(data)); err != nil {
+		return "", err
+	}
+	if err = tx.Commit(); err != nil {
+		return "", err
+	}
+	installed = true
+	for _, imageID := range expired {
+		removeLibraryImageFiles(user, imageID)
+	}
+	return id, nil
+}
+
+func removeLibraryImageFiles(user uint, id string) {
+	for _, ext := range []string{".png", ".webp"} {
+		if err := os.Remove(filepath.Join(utils.LibraryImageDir(user), id+ext)); err != nil && !os.IsNotExist(err) {
+			log.Printf("could not remove library image %s: %v", id, err)
+		}
+	}
+}
+
+func loadLibraryImage(r *http.Request, id string) ([]byte, error) {
+	if !lessonFileID.MatchString(id) {
+		return nil, sql.ErrNoRows
+	}
+	user := libraryUser(r)
+	var legacy []byte
+	if err := RouterConfig.DB.Conn.QueryRowContext(r.Context(), "SELECT image_data FROM library_images WHERE id=? AND user_id=?", id, user).Scan(&legacy); err != nil {
+		return nil, err
+	}
+	if len(legacy) > 0 {
+		return legacy, nil
+	}
+	root, err := os.OpenRoot(utils.LibraryImageDir(user))
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	for _, ext := range []string{".webp", ".png"} {
+		name := id + ext
+		info, err := root.Lstat(name)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() || info.Size() > 10<<20 {
+			return nil, fmt.Errorf("invalid stored image")
+		}
+		f, err := root.Open(name)
+		if err != nil {
+			return nil, err
+		}
+		data, readErr := io.ReadAll(io.LimitReader(f, (10<<20)+1))
+		f.Close()
+		if readErr != nil {
+			return nil, readErr
+		}
+		if len(data) > 10<<20 {
+			return nil, fmt.Errorf("invalid stored image")
+		}
+		return data, nil
+	}
+	return nil, os.ErrNotExist
 }
 
 func LibraryImageHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodGet {
 		id := r.PathValue("id")
-		var data []byte
-		if !lessonFileID.MatchString(id) || RouterConfig.DB.Conn.QueryRowContext(r.Context(), "SELECT image_data FROM library_images WHERE id=? AND user_id=?", id, libraryUser(r)).Scan(&data) != nil {
+		data, err := loadLibraryImage(r, id)
+		if err != nil {
 			sendJobResponse(w, 404, nil, "Image not found")
 			return
 		}
@@ -792,8 +914,8 @@ func LibraryAIHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 200, result, "")
 		return
 	}
-	var data []byte
-	if !lessonFileID.MatchString(input.ImageID) || RouterConfig.DB.Conn.QueryRowContext(r.Context(), "SELECT image_data FROM library_images WHERE id=? AND user_id=?", input.ImageID, user).Scan(&data) != nil {
+	data, err := loadLibraryImage(r, input.ImageID)
+	if err != nil {
 		sendJobResponse(w, 404, nil, "Cover photograph not found")
 		return
 	}

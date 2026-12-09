@@ -50,23 +50,23 @@ the default single-photo workflow are unchanged.
 Build the frontend with `npm run build` from the `web` directory. Photo-to-text uses
 the local `tesseract` executable and its English (`eng`) language data, the same OCR
 engine as the PDF import fallback. Install both for local Go development; the Docker
-runtime installs them when rebuilt. Excerpt photos use the existing private attachment
-volume (`ATTACHMENT_DIR`); back it up along with MySQL.
+runtime installs them when rebuilt. Excerpt photos use the private image directory
+under `CONTENT_DIR`; back up both content and MySQL.
 
 On a book page, the Excerpts tab supports manual entry, editing, deletion, and an
 optional page reference. A JPEG/PNG photo (up to 10 MB and 20 megapixels) can fill
 the draft using local English OCR; review and correct the text before saving. The
 photo is processed locally for OCR, not sent to an AI provider. When saved, the
 photo is verified and sent to the configured Morah service for WebP compression under
-`ATTACHMENT_DIR/user_<id>/book_<id>/excerpts/<excerpt id>.webp`, outside the public
-content directory. Cancelling the draft does not save the photo. Removing an excerpt
+`CONTENT_DIR/user_<id>/images/private/book_<id>/excerpts/<excerpt id>.webp`.
+This private subtree is not served by the public media route. Cancelling the draft does not save the photo. Removing an excerpt
 or book removes its photo files on a best-effort basis; storage errors are logged.
 Photos discarded before this feature cannot be recovered. Other languages are not
 supported by this OCR configuration. If OCR is unavailable, manual entry still works.
 
-Library cover photographs and AI-generated covers are verified, compressed WebP images stored in MySQL's `library_images`
-table, not the publicly served content directory. Database backups therefore
-include book records and covers. Fetching images requires the same bearer
+Library cover photographs and AI-generated covers are verified, compressed WebP images stored under
+`CONTENT_DIR/user_<id>/images/private/library/`. MySQL stores image metadata, not
+new image bytes. Back up both the database and content directory. Fetching images requires the same bearer
 authentication and owner checks as editing a book; credentials never appear in
 image URLs. Foreign keys also enforce owner consistency for covers and memberships.
 

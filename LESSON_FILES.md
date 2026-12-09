@@ -29,20 +29,24 @@ docker compose up -d --no-build zapohteh_app
 The deployment script includes this migration step. Back up MySQL before schema
 changes; the image rollback path does not reverse database migrations.
 
-`ATTACHMENT_DIR` must be outside `CONTENT_DIR`. In Docker it is `/app/sandbox`.
-The host directory defaults to `sandbox` beside `HOST_DATA_PATH` (or `./sandbox`
+`ATTACHMENT_DIR` must be outside `CONTENT_DIR`. In Docker it is `/app/secuted_data`.
+The host directory defaults to `secuted_data` beside `HOST_DATA_PATH` (or `./secuted_data`
 when the content directory uses its default `./data`). `HOST_ATTACHMENT_PATH` can
-override that host location. Local development also defaults to `sandbox` next to
+override that host location. Local development also defaults to `secuted_data` next to
 the content directory. For example, host content at `/var/www/repos/zapohteh/data`
-uses `/var/www/repos/zapohteh/sandbox` for attachments. Files are stored under
-`user_<owner ID>/lesson_<database ID>/<random file ID>` so lesson renames do not
-break attachments. Lesson deletion removes the private attachment directory.
+uses `/var/www/repos/zapohteh/secuted_data` for non-image attachments. Those files are stored
+under `user_<owner ID>/lesson_<database ID>/<random file ID>`. Image attachments are
+stored under `CONTENT_DIR/user_<owner ID>/images/private/lesson_<database ID>/`.
+Lesson deletion removes both directories.
 Back up this directory along with MySQL; do not expose it through Nginx or `/data/`.
 The folder name does not enforce browser isolation; authenticated endpoints and
-the iframe sandbox below still provide those protections. If files were already
-uploaded using the old `.lesson-files` location, move that directory to `sandbox`
-while the app is stopped, or keep `HOST_ATTACHMENT_PATH` pointing at the old
-directory. Changing the mount does not automatically migrate existing files.
+the iframe sandbox below still provide those protections. Before upgrading, back up
+existing attachments and stop all app instances and workers. Rename the old `sandbox`
+directory (or older `.lesson-files` directory) to `secuted_data` beside the content
+directory, then restart the app. If the destination already exists, reconcile the
+directories without overwriting files. Alternatively, retain the old location by
+setting `HOST_ATTACHMENT_PATH` for Docker or `ATTACHMENT_DIR` for local development.
+Changing the default or mount does not automatically migrate existing files.
 
 ## HTML preview isolation and limitations
 

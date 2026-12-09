@@ -1,0 +1,1 @@
+ALTER TABLE library_images ADD COLUMN size_bytes BIGINT NOT NULL DEFAULT 0;

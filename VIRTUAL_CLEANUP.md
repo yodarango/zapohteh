@@ -47,13 +47,12 @@ size-based AI chunks internally, not chapters, and joins them into one final doc
 Headings are ordinary editable content, not protected chapter boundaries.
 Empty output, invalid credentials, and changed source revisions never replace content.
 
-The original document is backed up privately as `content.original.md`; the first cleanup also
-backs up the old chapter index and files. The final document is staged on the same filesystem,
-synced, and atomically renamed to `cleaned-content.md`. That file becomes authoritative for
-reading, sharing, and future cleanups. The old chapter files stay inactive for recovery;
+The original document is backed up privately as `content.original.md`. The final document
+is stored in MySQL as `course_documents.cleaned_content` and becomes authoritative for
+reading, sharing, and future cleanups. Existing chapter rows remain inactive for recovery;
 the reader receives an empty chapter list and does not infer new chapters from headings.
-To restore the pre-cleanup document, atomically replace `cleaned-content.md` with its backup,
-or remove it to reactivate the old chapter files (for the first cleanup only).
+To restore the original chapters after the first cleanup, set that field to NULL for the
+relevant course. For later cleanups, restore the appropriate private backup to that field.
 Backups are retained indefinitely for manual recovery and should be included in storage management.
 
 Cover, title, subjects, bibliography, notes, highlights, and sharing settings are retained.

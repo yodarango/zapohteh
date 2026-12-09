@@ -15,7 +15,7 @@ func AttachmentDir() (string, error) {
 	}
 	dir := strings.TrimSpace(os.Getenv("ATTACHMENT_DIR"))
 	if dir == "" {
-		dir = filepath.Join(filepath.Dir(content), "sandbox")
+		dir = filepath.Join(filepath.Dir(content), "secuted_data")
 	}
 	dir, err = filepath.Abs(dir)
 	if err != nil {
@@ -55,11 +55,7 @@ func LessonAttachmentDir(ownerID uint, courseID int) (string, error) {
 	return filepath.Join(root, fmt.Sprintf("user_%d", ownerID), fmt.Sprintf("lesson_%d", courseID)), nil
 }
 
-// BookExcerptDir stores excerpt photos alongside, but separate from, lesson files.
+// BookExcerptDir stores private excerpt photos in the owner's image tree.
 func BookExcerptDir(ownerID uint, bookID int64) (string, error) {
-	root, err := AttachmentDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(root, fmt.Sprintf("user_%d", ownerID), fmt.Sprintf("book_%d", bookID), "excerpts"), nil
+	return filepath.Join(UserImageDir(ownerID), "private", fmt.Sprintf("book_%d", bookID), "excerpts"), nil
 }

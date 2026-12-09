@@ -12,7 +12,7 @@ import (
 const cleanedVirtualContentFile = "cleaned-content.md"
 
 // ReplaceVirtualContent atomically installs one document without parsing chapter headings.
-// Old chapter files remain inactive, and a private backup keeps the original content.
+// Chapter rows remain inactive, and a private backup keeps the original content.
 func (r *Research) ReplaceVirtualContent(jobID, content string) error {
 	if strings.TrimSpace(content) == "" {
 		return fmt.Errorf("cleanup returned empty content")
@@ -44,41 +44,29 @@ func (r *Research) ReplaceVirtualContent(jobID, content string) error {
 	if err := os.WriteFile(filepath.Join(backup, "content.original.md"), []byte(original), 0600); err != nil {
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(r.folderPath(), cleanedVirtualContentFile)); os.IsNotExist(err) {
-		index, err := os.ReadFile(filepath.Join(r.folderPath(), chaptersFileName))
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(filepath.Join(backup, chaptersFileName), index, 0600); err != nil {
-			return err
-		}
-		for i, title := range r.ChapterTitles() {
-			source := chapterFilePath(r.folderPath(), title, i+1)
-			data, err := os.ReadFile(source)
-			if err != nil {
-				return err
-			}
-			if err := os.WriteFile(filepath.Join(backup, filepath.Base(source)), data, 0600); err != nil {
-				return err
-			}
-		}
-	}
-	file, err := os.CreateTemp(r.folderPath(), ".cleanup-*")
+	id, _, _, exists, err := r.storedDocument()
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name())
-	_, writeErr := file.WriteString(content)
-	syncErr := file.Sync()
-	closeErr := file.Close()
-	if writeErr != nil {
-		return writeErr
+	if !exists {
+		migrated, err := MigrateLegacyCourse(r.UserID, r.Title, true)
+		if err != nil {
+			return err
+		}
+		if !migrated {
+			return fmt.Errorf("course document not found")
+		}
 	}
-	if syncErr != nil {
-		return syncErr
+	result, err := ModelsRepo.DB.Conn.Exec("UPDATE course_documents SET cleaned_content=? WHERE course_id=?", content, id)
+	if err != nil {
+		return err
 	}
-	if closeErr != nil {
-		return closeErr
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
 	}
-	return os.Rename(file.Name(), filepath.Join(r.folderPath(), cleanedVirtualContentFile))
+	if n == 0 {
+		return fmt.Errorf("course document not found")
+	}
+	return nil
 }

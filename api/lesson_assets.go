@@ -12,7 +12,7 @@ import (
 	"zapohteh/internal/utils"
 )
 
-var lessonAssetPath = regexp.MustCompile(`^user_[0-9]+/[^/]+/(images/[^/]+\.(png|webp|jpg|jpeg|gif)|sounds/narration\.mp3)$`)
+var lessonAssetPath = regexp.MustCompile(`^user_[0-9]+/(?:[^/]+/sounds/narration\.mp3|[^/]+/images/[^/]+\.(png|webp|jpg|jpeg|gif)|images/courses/[^/]+/[^/]+\.(png|webp|jpg|jpeg|gif))$`)
 
 // serveLessonAsset preserves existing public media URLs without publishing the
 // database, source documents, directory listings, or executable uploaded content.
@@ -34,14 +34,25 @@ func serveLessonAsset(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Keep existing lesson image URLs working after the files are moved.
+	original := name
+	parts := strings.Split(name, "/")
+	if len(parts) == 4 && parts[2] == "images" {
+		name = strings.Join([]string{parts[0], "images", "courses", parts[1], parts[3]}, "/")
+	}
 	root, err := os.OpenRoot(utils.ContentDir())
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 	defer root.Close()
+	if name != original {
+		if _, err := root.Lstat(filepath.FromSlash(name)); os.IsNotExist(err) {
+			name = original
+		}
+	}
 	// Reject symlinks even if they would point elsewhere inside the content root.
-	parts := strings.Split(name, "/")
+	parts = strings.Split(name, "/")
 	for i := range parts {
 		info, err := root.Lstat(filepath.Join(parts[:i+1]...))
 		if err != nil || info.Mode()&os.ModeSymlink != 0 {

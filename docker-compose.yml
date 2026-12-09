@@ -16,7 +16,7 @@ services:
       - DB_NAME=${DB_NAME:?Set DB_NAME to MYSQL_DATABASE}
       - STATIC_PATH=web/dist
       - CONTENT_DIR=/app/data
-      - ATTACHMENT_DIR=/app/sandbox
+      - ATTACHMENT_DIR=/app/secuted_data
       - JOB_UPLOAD_DIR=/app/job-uploads
       - VIRTUAL_CLEANUP_BACKUP_DIR=/app/cleanup-backups
       - BASE_URL=${BASE_URL:-}
@@ -32,7 +32,7 @@ services:
     volumes:
       - .:/app
       - ${HOST_DATA_PATH:-./data}:/app/data
-      - ${HOST_ATTACHMENT_PATH:-${HOST_DATA_PATH:-./data}/../sandbox}:/app/sandbox
+      - ${HOST_ATTACHMENT_PATH:-${HOST_DATA_PATH:-./data}/../secuted_data}:/app/secuted_data
       - ${HOST_JOB_UPLOAD_PATH:-./job-uploads}:/app/job-uploads
       - ${HOST_CLEANUP_BACKUP_PATH:-./.virtual-cleanup-backups}:/app/cleanup-backups
 

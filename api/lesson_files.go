@@ -120,6 +120,9 @@ func LessonFilesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dir, err := utils.LessonAttachmentDir(owner, course)
+	if utils.IsImageExtension(ext) {
+		dir, err = utils.LessonImageDir(owner, course), nil
+	}
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Private file storage is not configured correctly")
 		return
@@ -191,6 +194,14 @@ func LessonFilesHandler(w http.ResponseWriter, r *http.Request) {
 			name = string(base) + newExt
 			ext, size = newExt, int64(len(processed))
 		}
+	}
+	if utils.IsImageExtension(ext) {
+		finalPath := filepath.Join(dir, id+ext)
+		if err := os.Rename(path, finalPath); err != nil {
+			sendJobResponse(w, 500, nil, "Could not store image")
+			return
+		}
+		path = finalPath
 	}
 	// Serialize quota checks for this lesson; avoid simultaneous uploads exceeding it.
 	tx, err := conn.BeginTx(r.Context(), nil)
@@ -281,6 +292,21 @@ func LessonFileHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dir, err := utils.LessonAttachmentDir(owner, course)
+	if utils.IsImageExtension(item.Extension) {
+		dir, err = utils.LessonImageDir(owner, course), nil
+		if _, statErr := os.Stat(filepath.Join(dir, id+item.Extension)); os.IsNotExist(statErr) {
+			legacyDir, legacyErr := utils.LessonAttachmentDir(owner, course)
+			if legacyErr == nil {
+				if _, legacyStat := os.Stat(filepath.Join(legacyDir, id)); legacyStat == nil {
+					dir = legacyDir
+				}
+			}
+		}
+	}
+	fileName := id
+	if utils.IsImageExtension(item.Extension) && dir == utils.LessonImageDir(owner, course) {
+		fileName += item.Extension
+	}
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Private file storage is not configured correctly")
 		return
@@ -290,7 +316,7 @@ func LessonFileHandler(w http.ResponseWriter, r *http.Request) {
 			sendJobResponse(w, 403, nil, "Only the lesson owner can delete files")
 			return
 		}
-		if err := os.Remove(filepath.Join(dir, id)); err != nil && !os.IsNotExist(err) {
+		if err := os.Remove(filepath.Join(dir, fileName)); err != nil && !os.IsNotExist(err) {
 			sendJobResponse(w, 500, nil, "Could not delete file")
 			return
 		}
@@ -307,12 +333,12 @@ func LessonFileHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer root.Close()
-	info, err := root.Lstat(id)
+	info, err := root.Lstat(fileName)
 	if err != nil || !info.Mode().IsRegular() {
 		sendJobResponse(w, 404, nil, "File is unavailable")
 		return
 	}
-	f, err := root.Open(id)
+	f, err := root.Open(fileName)
 	if err != nil {
 		sendJobResponse(w, 404, nil, "File is unavailable")
 		return

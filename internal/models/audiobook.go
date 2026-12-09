@@ -342,6 +342,11 @@ func containsString(list []string, s string) bool {
 // saveFiles writes the uploaded files to the pending directory.
 func (r *AudiobookRequest) saveFiles() error {
 	for i, file := range r.Files {
+		// Image OCR uses the in-memory bytes; do not create a second image copy
+		// in the temporary audiobook request directory.
+		if isImage(file.Name, file.MIMEType) {
+			continue
+		}
 		path := filepath.Join(r.pendingDir, fmt.Sprintf("%d_%s", i, sanitizeFileName(file.Name)))
 		if err := os.WriteFile(path, file.Data, 0644); err != nil {
 			return fmt.Errorf("failed to save file %s: %w", file.Name, err)
