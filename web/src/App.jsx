@@ -10,6 +10,7 @@ import {
   ShareView,
   NotificationsView,
   AudioPlayerView,
+  LessonAssetView,
   LibraryView,
   LibraryBookView,
 } from "@views";
@@ -45,6 +46,8 @@ const router = createBrowserRouter(
     <Route element={<Outlet />}>
       <Route element={<ProtectedRoute />}>
         <Route path={`${ROUTE_VIRTUAL_READER}/:topic/audioplayer`} element={<AudioPlayerView />} />
+        <Route path={`${ROUTE_LEARN}/:topic/assets/:asset`} element={<LessonAssetView />} />
+        <Route path={`${ROUTE_VIRTUAL_READER}/:topic/assets/:asset`} element={<LessonAssetView virtual />} />
         <Route element={<MainLayout />} errorElement={<></>}>
           <Route path={ROUTE_HOME} element={<CoursesView key='courses' />} />
           <Route path={ROUTE_VIRTUALS} element={<CoursesView key='virtuals' virtuals />} />

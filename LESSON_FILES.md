@@ -11,8 +11,13 @@ UTF-8 for text formats. These checks are not antivirus scanning or full format
 validation. Static JPEG, PNG and WebP uploads are limited to 10 MiB and compressed
 to WebP; animated PNG/WebP and SVG are preserved unchanged. Other files are limited
 to 50 MiB. Limits: 100 files / 500 MB per lesson, 5 MB per HTML
-preview. Nginx's request-body limit must exceed 51 MB. Uploads are one at a time,
-with a busy indicator, and original filenames are metadata, never disk paths.
+preview. Nginx's request-body limit must exceed 51 MB. Multiple supported files of
+different types can be selected or dropped together; they are uploaded sequentially
+with a progress indicator and individual error reporting. Closing the Assets panel
+interrupts the remaining queue. Original filenames are metadata, never disk paths.
+Asset previews have their own authenticated page under the lesson's `/assets/`
+route. The URL includes the file ID to distinguish files with the same name;
+the close control returns to the lesson.
 
 ## Storage and deployment
 
