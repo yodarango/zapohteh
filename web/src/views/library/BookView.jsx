@@ -19,6 +19,7 @@ export function LibraryBookView() {
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [tab, setTab] = useState("summary");
+  const [excerptEntry, setExcerptEntry] = useState({ bookId: null, mode: "" });
   const [chapterStatus, setChapterStatus] = useState("");
   const [chapterSaving, setChapterSaving] = useState(false);
   const [unsavedChapters, setUnsavedChapters] = useState(null);
@@ -47,6 +48,7 @@ export function LibraryBookView() {
 
   const book = data?.books.find((item) => String(item.id) === id);
   const activeTab = book?.reviewRequired ? "summary" : tab;
+  const excerptEntryMode = excerptEntry.bookId === book?.id ? excerptEntry.mode : "";
   const saveChapters = async (chapters, warning = "") => {
     setChapterSaving(true);
     setChapterStatus("Saving chapter summaries…");
@@ -184,8 +186,9 @@ export function LibraryBookView() {
                       key={item.mode}
                       type='button'
                       aria-controls='book-content-panel-excerpts'
+                      aria-pressed={excerptEntryMode === item.mode}
                       onClick={() => excerptsRef.current?.startEntry(item.mode)}
-                      className='rounded-lg px-3 py-2 text-left text-sm text-dr-text-muted transition-colors hover:bg-dr-surface-light hover:text-dr-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dr-accent'
+                      className={`border-l-2 px-3 py-2 text-left text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-dr-accent ${excerptEntryMode === item.mode ? "border-dr-accent text-dr-accent" : "border-transparent text-dr-text-muted hover:text-dr-text"}`}
                     >
                       {item.label}
                     </button>
@@ -253,6 +256,8 @@ export function LibraryBookView() {
                   key={book.id}
                   ref={excerptsRef}
                   bookId={book.id}
+                  entryMode={excerptEntryMode}
+                  setEntryMode={(mode) => setExcerptEntry({ bookId: book.id, mode })}
                   searchExcerptId={location.state?.searchExcerptId}
                 />}
               </div>

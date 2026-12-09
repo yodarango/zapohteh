@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useMatch, useNavigate, useSearchParams } from "react-router-dom";
 import { ROUTE_CREATE, ROUTE_LIBRARY_BOOKS, ROUTE_LIBRARY_LISTS, bookPath } from "@constants";
 import { Button, Select } from "@ds";
-import { CompletionButton } from "@components/shared";
+import { CompletionButton, ContentRating } from "@components/shared";
 import { GroupForm } from "./GroupForm";
 import { LibraryDialog, libraryControl } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
@@ -323,6 +323,11 @@ export function LibraryView() {
                       {book.author}
                     </p>
                   </Link>
+                  {!book.reviewRequired && (
+                    <div className='mt-2'>
+                      <ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} />
+                    </div>
+                  )}
                 </article>
               ))}
             </div>

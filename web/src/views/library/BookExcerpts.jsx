@@ -4,7 +4,7 @@ import { Button, ConfirmationModal } from "@ds";
 import { LibraryField, libraryControl } from "./LibraryDialog";
 import { libraryRequest } from "./libraryApi";
 
-export function BookExcerpts({ bookId, ref, searchExcerptId }) {
+export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcerptId }) {
   const [excerpts, setExcerpts] = useState([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -16,7 +16,6 @@ export function BookExcerpts({ bookId, ref, searchExcerptId }) {
   const [content, setContent] = useState("");
   const [pageReference, setPageReference] = useState("");
   const [photo, setPhoto] = useState(null);
-  const [entryMode, setEntryMode] = useState("");
   const input = useRef(null);
   const ocrRequest = useRef(null);
   const listRef = useRef(null);
@@ -134,6 +133,11 @@ export function BookExcerpts({ bookId, ref, searchExcerptId }) {
   };
   useImperativeHandle(ref, () => ({
     startEntry(mode) {
+      if (entryMode === mode) {
+        if (busy || ((content.trim() || pageReference.trim() || photo) && !window.confirm("Discard your current excerpt draft?"))) return;
+        reset();
+        return;
+      }
       if (mode === "manual") {
         startManual();
         return;
