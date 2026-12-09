@@ -5,6 +5,8 @@ are stored in MySQL. Chapter content uses `LONGTEXT` to accommodate large import
 it retains Markdown syntax for the existing reader, but no chapter Markdown files
 are generated. Images, audio, uploaded attachments and private cleanup backups
 remain on disk and must still be backed up. MySQL backups now include chapter text.
+Course and Virtual listings include database-backed documents even when their legacy
+lesson directories are absent; legacy directories are still listed until migrated.
 
 ## Upgrade existing installations
 
@@ -24,3 +26,8 @@ The application can read legacy files until migrated, but changes made in MySQL
 after migration are not reflected in those old files. Rollback to an older version
 requires a coordinated database and content backup; do not delete legacy files
 until the migration and backup have been verified.
+
+Applying schema migrations or deploying the app does not copy legacy chapters. A
+missing `course_documents` row means a legacy lesson has not been copied; if its
+files were deleted, restore them from a backup before running the chapter migration.
+The migration cannot recover missing files or media from a schema change alone.

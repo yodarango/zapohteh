@@ -228,7 +228,7 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarr
 };
 
 /* *************************************************************************************************
- * Lists every researched topic stored in the backend data directory as a grid of course cards,
+ * Lists researched topics returned by the backend as a grid of course cards,
  * each linking to its assembled markdown at /learn/:courseId.
  * *************************************************************************************************
  */

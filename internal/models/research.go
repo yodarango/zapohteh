@@ -121,8 +121,8 @@ func (r *Research) contentInstructions() string {
 	return fmt.Sprintf("Write the response in %s. %s", lang, style)
 }
 
-// Course represents a single researched topic stored in the data directory. ID is
-// the raw folder name (used in the learn route) and Name is its Title Case version.
+// Course represents a researched topic. ID is its sanitized title (used in the
+// learn route) and Name is its Title Case version.
 type Course struct {
 	DatabaseID        int64      `json:"databaseId"`
 	ID                string     `json:"id"`
@@ -166,18 +166,20 @@ func GetCoverImagePath(userId uint, title string) string {
 }
 
 /**************************************************************************************
-* ListCourses reads the data directory for a user and returns every researched topic as
-* a Course. Files are ignored, only directories are listed. Each course is also enriched
-* with its cover image path, reading progress, and subjects from the database.
+* ListCourses returns database-backed documents and legacy lesson directories,
+* enriched with cover images, reading progress, and subjects from the database.
 **************************************************************************************/
 func ListCourses(userId uint) ([]Course, error) {
 	userDir := filepath.Join(utils.ContentDir(), fmt.Sprintf("user_%d", userId))
 	entries, err := os.ReadDir(userDir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return []Course{}, nil
-		}
+	if err != nil && !os.IsNotExist(err) {
 		return nil, fmt.Errorf("failed to read user data directory: %w", err)
+	}
+	lessonNames := make(map[string]struct{})
+	for _, entry := range entries {
+		if entry.IsDir() && entry.Name() != imagesDirName {
+			lessonNames[entry.Name()] = struct{}{}
+		}
 	}
 
 	coverPaths := make(map[string]string)
@@ -211,44 +213,57 @@ func ListCourses(userId uint) ([]Course, error) {
 	if ModelsRepo != nil && ModelsRepo.DB != nil && ModelsRepo.DB.Conn != nil {
 		rows, err := ModelsRepo.DB.Conn.Query(
 			`SELECT c.id, c.title, c.cover_image_path, c.created_at, c.completed_at, c.language, c.source,
-			 COALESCE(v.revision, ''), COALESCE(v.word_index, 0), COALESCE(v.word_count, 0)
+			 COALESCE(v.revision, ''), COALESCE(v.word_index, 0), COALESCE(v.word_count, 0),
+			 (d.course_id IS NOT NULL)
 			 FROM courses c LEFT JOIN virtual_checkpoints v ON v.course_id = c.id AND v.user_id = c.user_id
+			 LEFT JOIN course_documents d ON d.course_id = c.id
 			 WHERE c.user_id = ?`,
 			userId,
 		)
-		if err == nil {
-			defer rows.Close()
-			for rows.Next() {
-				var title string
-				var databaseID int64
-				var path sql.NullString
-				var createdAt time.Time
-				var completedAt sql.NullTime
-				var language sql.NullString
-				var source sql.NullString
-				var checkpoint VirtualCheckpoint
-				if err := rows.Scan(&databaseID, &title, &path, &createdAt, &completedAt, &language, &source, &checkpoint.Revision, &checkpoint.WordIndex, &checkpoint.WordCount); err == nil {
-					key := utils.SanitizeFilename(title)
-					databaseIDs[key] = databaseID
-					if checkpoint.Revision != "" {
-						checkpoints[key] = checkpoint
-					}
-					if path.Valid && path.String != "" {
-						coverPaths[key] = path.String
-					}
-					createdAts[key] = createdAt
-					if completedAt.Valid {
-						completedAts[key] = &completedAt.Time
-					}
-					if language.Valid && language.String != "" {
-						languages[key] = language.String
-					}
-					if source.Valid && source.String != "" {
-						sources[key] = source.String
-					}
-				}
+		if err != nil {
+			return nil, fmt.Errorf("failed to list courses: %w", err)
+		}
+		for rows.Next() {
+			var title string
+			var databaseID int64
+			var path sql.NullString
+			var createdAt time.Time
+			var completedAt sql.NullTime
+			var language sql.NullString
+			var source sql.NullString
+			var checkpoint VirtualCheckpoint
+			var hasDocument bool
+			if err := rows.Scan(&databaseID, &title, &path, &createdAt, &completedAt, &language, &source, &checkpoint.Revision, &checkpoint.WordIndex, &checkpoint.WordCount, &hasDocument); err != nil {
+				rows.Close()
+				return nil, fmt.Errorf("failed to scan course: %w", err)
+			}
+			key := utils.SanitizeFilename(title)
+			if hasDocument && key != "" && key != imagesDirName {
+				lessonNames[key] = struct{}{}
+			}
+			databaseIDs[key] = databaseID
+			if checkpoint.Revision != "" {
+				checkpoints[key] = checkpoint
+			}
+			if path.Valid && path.String != "" {
+				coverPaths[key] = path.String
+			}
+			createdAts[key] = createdAt
+			if completedAt.Valid {
+				completedAts[key] = &completedAt.Time
+			}
+			if language.Valid && language.String != "" {
+				languages[key] = language.String
+			}
+			if source.Valid && source.String != "" {
+				sources[key] = source.String
 			}
 		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("failed to list courses: %w", err)
+		}
+		rows.Close()
 	}
 
 	readIndices := make(map[string][]int)
@@ -293,15 +308,13 @@ func ListCourses(userId uint) ([]Course, error) {
 		subjectMap = make(map[string][]Subject)
 	}
 
-	courses := make([]Course, 0, len(entries))
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		name := entry.Name()
-		if name == imagesDirName {
-			continue
-		}
+	names := make([]string, 0, len(lessonNames))
+	for name := range lessonNames {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	courses := make([]Course, 0, len(names))
+	for _, name := range names {
 		research := Research{UserID: userId, Title: name}
 		total := research.countVisibleChapters()
 		readCount := countVisibleReadChapters(readIndices[name], total)

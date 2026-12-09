@@ -472,8 +472,13 @@ func UpdateCourse(userId uint, oldTitle, newTitle, language string, subjectIDs [
 		oldFolder := filepath.Join(userDir, oldTitle)
 		newFolder := filepath.Join(userDir, newTitle)
 
+		folderRenamed := false
 		if err := os.Rename(oldFolder, newFolder); err != nil {
-			return "", fmt.Errorf("failed to rename course folder: %w", err)
+			if !os.IsNotExist(err) {
+				return "", fmt.Errorf("failed to rename course folder: %w", err)
+			}
+		} else {
+			folderRenamed = true
 		}
 		oldImages, newImages := utils.CourseImageDir(userId, oldTitle), utils.CourseImageDir(userId, newTitle)
 		if _, err := os.Stat(oldImages); err == nil {
@@ -492,8 +497,10 @@ func UpdateCourse(userId uint, oldTitle, newTitle, language string, subjectIDs [
 			"/"+oldEncoded+"/images/", "/"+newEncoded+"/images/", courseId,
 		)
 
-		if err := updateFolderReferences(newFolder, "/"+oldEncoded+"/images/", "/"+newEncoded+"/images/"); err != nil {
-			return "", fmt.Errorf("failed to update image references: %w", err)
+		if folderRenamed {
+			if err := updateFolderReferences(newFolder, "/"+oldEncoded+"/images/", "/"+newEncoded+"/images/"); err != nil {
+				return "", fmt.Errorf("failed to update image references: %w", err)
+			}
 		}
 	}
 

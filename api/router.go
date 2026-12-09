@@ -299,7 +299,7 @@ func LearnAbout(w http.ResponseWriter, r *http.Request) {
 }
 
 /************************************************************************
-* Lists every researched topic stored in the data directory so the
+* Lists database-backed and legacy researched topics so the
 * frontend can render a courses landing page. Supports accumulative
 * filtering by search, subject IDs, completion status, year and month.
 *********************************************************************/
