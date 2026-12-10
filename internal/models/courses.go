@@ -38,7 +38,7 @@ type CourseDB struct {
 // CreateImportedCourse reserves a new database row and folder without reusing an
 // existing course. The transaction serializes competing database insertions;
 // Mkdir also protects legacy folders that have no database row.
-func CreateImportedCourse(userId uint, title, language, source string) error {
+func CreateImportedCourse(userId uint, title, language, source, materialType string) error {
 	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
 		return fmt.Errorf("database is not available")
 	}
@@ -47,6 +47,9 @@ func CreateImportedCourse(userId uint, title, language, source string) error {
 	}
 	if source != CourseSourceWeb && source != CourseSourceDoc && source != CourseSourceAI {
 		return fmt.Errorf("invalid import source: %q", source)
+	}
+	if materialType != "" && (!IsVirtualSource(source) || !ValidVirtualMaterialType(materialType)) {
+		return fmt.Errorf("invalid Virtual material type")
 	}
 
 	collision := fmt.Errorf("a lesson with this title already exists; please choose another title")
@@ -57,9 +60,9 @@ func CreateImportedCourse(userId uint, title, language, source string) error {
 	defer tx.Rollback()
 
 	_, err = tx.Exec(`
-		INSERT INTO courses (user_id, title, language, source)
-		VALUES (?, ?, ?, ?)
-	`, userId, title, language, source)
+		INSERT INTO courses (user_id, title, language, source, material_type)
+		VALUES (?, ?, ?, ?, NULLIF(?, ''))
+	`, userId, title, language, source, materialType)
 	if db.IsDuplicateKey(err) {
 		return collision
 	}
@@ -376,7 +379,7 @@ func DeleteCourse(userId uint, title string) error {
 
 // UpdateCourse updates a course's title, language, and subjects. If the title
 // changes, the course folder is renamed and image references are updated to match.
-func UpdateCourse(userId uint, oldTitle, newTitle, language string, subjectIDs []int) (string, error) {
+func UpdateCourse(userId uint, oldTitle, newTitle, language string, materialType *string, subjectIDs []int) (string, error) {
 	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
 		return "", fmt.Errorf("database is not available")
 	}
@@ -395,13 +398,17 @@ func UpdateCourse(userId uint, oldTitle, newTitle, language string, subjectIDs [
 	defer tx.Rollback()
 
 	var courseId int
+	var source string
 	err = tx.QueryRow(
-		"SELECT id FROM courses WHERE user_id = ? AND title = ?",
+		"SELECT id, source FROM courses WHERE user_id = ? AND title = ?",
 		userId, oldTitle,
-	).Scan(&courseId)
+	).Scan(&courseId, &source)
 	if err != nil {
 		tx.Rollback()
 		return "", fmt.Errorf("course not found: %w", err)
+	}
+	if materialType != nil && (!IsVirtualSource(source) || !ValidVirtualMaterialType(*materialType)) {
+		return "", fmt.Errorf("choose a valid Virtual material type")
 	}
 
 	_, err = tx.Exec(
@@ -411,6 +418,11 @@ func UpdateCourse(userId uint, oldTitle, newTitle, language string, subjectIDs [
 	if err != nil {
 		tx.Rollback()
 		return "", fmt.Errorf("failed to update course: %w", err)
+	}
+	if materialType != nil {
+		if _, err := tx.Exec("UPDATE courses SET material_type = ? WHERE id = ?", *materialType, courseId); err != nil {
+			return "", fmt.Errorf("failed to update Virtual material type: %w", err)
+		}
 	}
 	if oldTitle != newTitle {
 		oldEncoded, newEncoded := encodePathSegments(oldTitle), encodePathSegments(newTitle)

@@ -231,6 +231,10 @@ func copyTable(source, target *sql.Tx, table string) error {
 		if table == "reading_progress" && c.name == "is_read" {
 			c.source = "read"
 		}
+		// The last SQLite schema predates this nullable MySQL-only field.
+		if table == "courses" && c.name == "material_type" {
+			continue
+		}
 		columns = append(columns, c)
 	}
 	err = rows.Err()

@@ -36,6 +36,7 @@ func LearnFromSource(w http.ResponseWriter, r *http.Request) {
 		sourceType   string
 		title        string
 		language     string
+		materialType string
 		writingStyle string
 		subjectIDs   []int
 		pdfData      []byte
@@ -82,6 +83,7 @@ func LearnFromSource(w http.ResponseWriter, r *http.Request) {
 			title = strings.TrimSuffix(header.Filename, filepath.Ext(header.Filename))
 		}
 		language = r.FormValue("language")
+		materialType = r.FormValue("materialType")
 		writingStyle = r.FormValue("writingStyle")
 		subjectIDs = parseIntList(r.FormValue("subjectIds"))
 	} else {
@@ -90,6 +92,7 @@ func LearnFromSource(w http.ResponseWriter, r *http.Request) {
 			URL          string `json:"url"`
 			Title        string `json:"title"`
 			Language     string `json:"language"`
+			MaterialType string `json:"materialType"`
 			WritingStyle string `json:"writingStyle"`
 			SubjectIDs   []int  `json:"subjectIds"`
 		}
@@ -104,10 +107,15 @@ func LearnFromSource(w http.ResponseWriter, r *http.Request) {
 		}
 		title = requestBody.Title
 		language = requestBody.Language
+		materialType = requestBody.MaterialType
 		writingStyle = requestBody.WritingStyle
 		subjectIDs = requestBody.SubjectIDs
 	}
 
+	if !models.ValidVirtualMaterialType(materialType) {
+		http.Error(w, "Choose a Virtual material type: book, article, essay, or blog", http.StatusBadRequest)
+		return
+	}
 	// configure the response as a Server-Sent Events stream
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -168,7 +176,7 @@ func LearnFromSource(w http.ResponseWriter, r *http.Request) {
 	research.Title = name
 	research.Topic = name
 
-	if err := models.CreateImportedCourse(authUser.Id, name, research.Language, sourceType); err != nil {
+	if err := models.CreateImportedCourse(authUser.Id, name, research.Language, sourceType, materialType); err != nil {
 		sendEvent("error", fmt.Sprintf("%v", err))
 		return
 	}

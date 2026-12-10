@@ -37,6 +37,7 @@ import {
   ROUTE_HOME,
   ROUTE_VIRTUALS,
   isVirtualSource,
+  VIRTUAL_MATERIAL_TYPES,
   lessonPath,
   audioPlayerPath,
   // Narrate feature disabled for now — unused
@@ -192,6 +193,7 @@ export const LearnView = () => {
   const [bibliography, setBibliography] = useState("");
   const [coverImagePath, setCoverImagePath] = useState("");
   const [courseLanguage, setCourseLanguage] = useState("");
+  const [materialType, setMaterialType] = useState("");
   // declared chapter titles and whether the lesson was imported from a source;
   // imported lessons use the titles to split chapters (see splitChapters)
   const [chapterTitles, setChapterTitles] = useState(null);
@@ -237,6 +239,7 @@ export const LearnView = () => {
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [editTitle, setEditTitle] = useState("");
   const [editLanguage, setEditLanguage] = useState("");
+  const [editMaterialType, setEditMaterialType] = useState("");
   const [editSubjectIds, setEditSubjectIds] = useState(new Set());
   const [courseImages, setCourseImages] = useState([]);
   const [selectedCoverImage, setSelectedCoverImage] = useState("");
@@ -780,6 +783,7 @@ export const LearnView = () => {
           setBibliography(topicResult.data?.bibliography || "");
           setCoverImagePath(topicResult.data?.coverImagePath || "");
           setCourseLanguage(topicResult.data?.language || "");
+          setMaterialType(topicResult.data?.materialType || "");
           setShareToken(topicResult.data?.shareToken || "");
           setRole(topicResult.data?.role || "owner");
           setChapterTitles(topicResult.data?.chapters || null);
@@ -1274,6 +1278,7 @@ export const LearnView = () => {
   const openEditModal = async () => {
     setEditTitle(topic);
     setEditLanguage(courseLanguage);
+    setEditMaterialType(materialType);
     setEditSubjectIds(new Set(courseSubjectIds));
     setSelectedCoverImage(coverImagePath);
     setShowEditModal(true);
@@ -1297,6 +1302,10 @@ export const LearnView = () => {
       showToast({ type: "danger", message: "Title is required" });
       return;
     }
+    if (isVirtual && !VIRTUAL_MATERIAL_TYPES.includes(editMaterialType)) {
+      showToast({ type: "danger", message: "Choose a Virtual material type" });
+      return;
+    }
     setIsSavingEdit(true);
     try {
       const response = await fetch(
@@ -1307,6 +1316,7 @@ export const LearnView = () => {
           body: JSON.stringify({
             title,
             language: editLanguage,
+            ...(isVirtual ? { materialType: editMaterialType } : {}),
             subjectIds: Array.from(editSubjectIds),
           }),
         },
@@ -1331,7 +1341,7 @@ export const LearnView = () => {
         }
       }
 
-      showToast({ type: "success", message: "Course updated" });
+      showToast({ type: "success", message: isVirtual ? "Virtual updated" : "Course updated" });
       setShowEditModal(false);
       // Navigate to the new course URL if the title changed.
       const newId = result.data?.id;
@@ -1747,7 +1757,7 @@ export const LearnView = () => {
               { label: "Share lesson", icon: "share-social-outline", onClick: shareCourse },
               { label: "Unshare", icon: "eye-off-outline", onClick: unshareCourse, disabled: !shareToken },
               { label: "Collaborate", icon: "people-outline", onClick: () => setShowCollaborateModal(true) },
-              { label: "Edit course", icon: "create-outline", onClick: openEditModal },
+              { label: isVirtual ? "Edit Virtual" : "Edit course", icon: "create-outline", onClick: openEditModal },
               { label: coverImagePath ? "Recreate cover image" : "Create cover image", icon: "image-outline", onClick: createCoverImage, disabled: coverImageLoading },
             ] : []),
             ...(isVirtual && role === "owner" ? [{ id: "cleanup", label: cleanupRunning ? "Cleaning up…" : "Clean up", icon: "brush-outline", onClick: cleanUpVirtual, disabled: cleanupRunning || narrationRunning, progress: cleanupRunning ? cleanupProgress : undefined, description: cleanupRunning ? cleanupDescription : undefined },
@@ -1818,7 +1828,7 @@ export const LearnView = () => {
         <Modal
           open={showEditModal}
           onClose={() => setShowEditModal(false)}
-          title='Edit course'
+          title={isVirtual ? "Edit Virtual" : "Edit course"}
           zIndex={20}
         >
           <div className='flex flex-col gap-4'>
@@ -1832,6 +1842,7 @@ export const LearnView = () => {
                 placeholder='Course title'
               />
             </div>
+            {isVirtual && <Select label='Material type' value={editMaterialType} onChange={setEditMaterialType} placeholder='Choose a material type' options={VIRTUAL_MATERIAL_TYPES.map((type) => ({ value: type, label: type.charAt(0).toUpperCase() + type.slice(1) }))} />}
             <div>
               <label className='mb-1 block text-sm font-medium text-dr-text'>
                 Language

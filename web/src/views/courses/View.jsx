@@ -125,6 +125,8 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarr
           <span className='rounded-full border border-dr-border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-dr-text-muted'>
             {SOURCE_BADGES[course.source] || "AI"}
           </span>
+          {/* eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape. */}
+          {isVirtualSource(course.source) && <span className='rounded-full border border-dr-border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-dr-text-muted'>{course.materialType || "Unclassified"}</span>}
         </span>
       </div>
 

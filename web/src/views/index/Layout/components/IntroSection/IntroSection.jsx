@@ -8,6 +8,7 @@ import {
   ROUTE_LIBRARY_BOOKS,
   lessonPath,
   isVirtualSource,
+  VIRTUAL_MATERIAL_TYPES,
 } from "@constants";
 import { useGet } from "@utils";
 import { readStoredJSON, removeStoredItem, writeStoredJSON } from "@utils/localStorage";
@@ -168,6 +169,7 @@ export const IntroSection = () => {
   const [level, setLevel] = useState(() => RESEARCH_LEVELS.some((option) => option.value === saved.level) ? saved.level : "medium");
   const [language, setLanguage] = useState(() => LANGUAGES.includes(saved.language) ? saved.language : "English");
   const [translateTo, setTranslateTo] = useState(() => LANGUAGES.includes(saved.translateTo) ? saved.translateTo : "");
+  const [materialType, setMaterialType] = useState(() => VIRTUAL_MATERIAL_TYPES.includes(saved.materialType) ? saved.materialType : "");
   const [writingStyle, setWritingStyle] = useState(() => WRITING_STYLES.some((option) => option.value === saved.writingStyle) ? saved.writingStyle : "academic");
   const [searchWeb, setSearchWeb] = useState(() => saved.searchWeb === true);
   const [loading, setLoading] = useState(false);
@@ -193,6 +195,7 @@ export const IntroSection = () => {
       level,
       language,
       translateTo,
+      materialType,
       writingStyle,
       searchWeb,
       notifyEmail,
@@ -207,6 +210,7 @@ export const IntroSection = () => {
     level,
     language,
     translateTo,
+    materialType,
     writingStyle,
     searchWeb,
     notifyEmail,
@@ -293,12 +297,16 @@ export const IntroSection = () => {
       });
       return;
     }
+    if (mode !== "ai" && !VIRTUAL_MATERIAL_TYPES.includes(materialType)) {
+      showToast({ type: "danger", message: "Choose a Virtual material type" });
+      return;
+    }
 
     setLoading(true);
     const body = {
       source: mode === "ai" ? "ai" : mode === "pdf" ? "doc" : "web",
       title: title.trim(), input: input.trim(), url: url.trim(), level,
-      language: mode === "ai" ? language : translateTo, translateTo: mode === "ai" ? "" : translateTo, writingStyle, searchWeb, notifyEmail, autoSubjects,
+      language: mode === "ai" ? language : translateTo, translateTo: mode === "ai" ? "" : translateTo, materialType: mode === "ai" ? "" : materialType, writingStyle, searchWeb, notifyEmail, autoSubjects,
       subjectIds: Array.from(selectedSubjects),
     };
     const signature = JSON.stringify(body);
@@ -315,6 +323,7 @@ export const IntroSection = () => {
         payload.append("title", body.title);
         payload.append("language", body.language);
         payload.append("translateTo", body.translateTo);
+        payload.append("materialType", body.materialType);
         payload.append("writingStyle", writingStyle);
         payload.append("subjectIds", body.subjectIds.join(","));
         payload.append("notifyEmail", String(notifyEmail));
@@ -329,6 +338,7 @@ export const IntroSection = () => {
       requestRef.current = null;
       removeStoredItem(FORM_STATE_KEY);
       setPdfFile(null);
+      if (mode !== "ai") setMaterialType("");
       showToast({ type: "success", message: "Course queued. You can safely leave this page." });
       await loadJobs();
     } catch (err) {
@@ -393,6 +403,15 @@ export const IntroSection = () => {
                 ))}
               </div>
             </div>}
+
+            {virtuals && <fieldset className='flex flex-col gap-2'>
+              <legend className='mb-2 text-sm font-medium text-dr-text'>Material type <span className='text-dr-danger'>*</span></legend>
+              <div className='flex flex-wrap gap-3'>
+                {VIRTUAL_MATERIAL_TYPES.map((type) => <label key={type} className={`flex-1 cursor-pointer rounded-xl border px-4 py-2 text-center text-sm font-medium capitalize transition-colors ${materialType === type ? "border-dr-accent bg-dr-accent-light text-dr-accent" : "border-dr-border text-dr-text-muted hover:border-dr-accent/50"}`}>
+                  <input type='radio' name='material-type' value={type} checked={materialType === type} onChange={() => setMaterialType(type)} required className='sr-only' />{type}
+                </label>)}
+              </div>
+            </fieldset>}
 
             {/* Title only names the storage folder, nothing else; imports fall
                 back to the file name or article title when left empty */}

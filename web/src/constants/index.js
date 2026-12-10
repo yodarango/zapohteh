@@ -13,6 +13,7 @@ export const API_LIBRARY = (import.meta.env.VITE_API_BASE || "/api") + "/library
 export const ROUTE_VIRTUAL_READER = "/learn/virtual";
 export const audioPlayerPath = (title) => `${ROUTE_VIRTUAL_READER}/${encodeURIComponent(title)}/audioplayer`;
 export const isVirtualSource = (source) => source === "doc" || source === "web";
+export const VIRTUAL_MATERIAL_TYPES = ["book", "article", "essay", "blog"];
 export const lessonPath = (title, source) =>
   `${isVirtualSource(source) ? ROUTE_VIRTUAL_READER : ROUTE_LEARN}/${encodeURIComponent(title)}`;
 export const ROUTE_COURSES = "/courses";

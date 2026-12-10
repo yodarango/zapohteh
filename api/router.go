@@ -466,9 +466,10 @@ func PutCourse(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var requestBody struct {
-		Title      string `json:"title"`
-		Language   string `json:"language"`
-		SubjectIDs []int  `json:"subjectIds"`
+		Title        string  `json:"title"`
+		Language     string  `json:"language"`
+		MaterialType *string `json:"materialType"`
+		SubjectIDs   []int   `json:"subjectIds"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&requestBody); err != nil {
 		httpResponse.Error = "Invalid request format"
@@ -491,6 +492,7 @@ func PutCourse(w http.ResponseWriter, r *http.Request) {
 		oldCourseID,
 		requestBody.Title,
 		requestBody.Language,
+		requestBody.MaterialType,
 		requestBody.SubjectIDs,
 	)
 	if err != nil {
@@ -502,9 +504,10 @@ func PutCourse(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpResponse.Data = map[string]interface{}{
-		"id":       newCourseID,
-		"title":    requestBody.Title,
-		"language": requestBody.Language,
+		"id":           newCourseID,
+		"title":        requestBody.Title,
+		"language":     requestBody.Language,
+		"materialType": requestBody.MaterialType,
 	}
 	httpResponse.Success = true
 	httpResponse.Error = nil
@@ -1089,6 +1092,14 @@ func GetTopic(w http.ResponseWriter, r *http.Request) {
 		data["source"] = source
 		if models.IsVirtualSource(source) {
 			data["revision"] = models.ContentRevision(content, bibliography)
+			materialType, err := models.VirtualMaterialTypeByID(courseID)
+			if err != nil {
+				httpResponse.Error = "Could not load Virtual material type"
+				httpResponse.Success = false
+				httpResponse.Send(w)
+				return
+			}
+			data["materialType"] = materialType
 		}
 	}
 	// only the owner manages the public share link

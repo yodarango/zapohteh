@@ -11,6 +11,20 @@ func IsVirtualSource(source string) bool {
 	return source == CourseSourceDoc || source == CourseSourceWeb
 }
 
+func ValidVirtualMaterialType(materialType string) bool {
+	switch materialType {
+	case "book", "article", "essay", "blog":
+		return true
+	}
+	return false
+}
+
+func VirtualMaterialTypeByID(id int) (string, error) {
+	var materialType sql.NullString
+	err := ModelsRepo.DB.Conn.QueryRow(`SELECT material_type FROM courses WHERE id = ?`, id).Scan(&materialType)
+	return materialType.String, err
+}
+
 func CourseSourceByID(id int) (string, error) {
 	var source string
 	err := ModelsRepo.DB.Conn.QueryRow(`SELECT source FROM courses WHERE id = ?`, id).Scan(&source)

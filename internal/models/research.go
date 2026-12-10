@@ -131,6 +131,7 @@ type Course struct {
 	NarrationURL      string     `json:"narrationUrl,omitempty"`
 	Language          string     `json:"language"`
 	Source            string     `json:"source"`
+	MaterialType      string     `json:"materialType,omitempty"`
 	TotalChapters     int        `json:"totalChapters"`
 	ReadChapters      int        `json:"readChapters"`
 	CheckpointPercent int        `json:"checkpointPercent"`
@@ -187,6 +188,7 @@ func ListCourses(userId uint) ([]Course, error) {
 	completedAts := make(map[string]*time.Time)
 	languages := make(map[string]string)
 	sources := make(map[string]string)
+	materialTypes := make(map[string]string)
 	databaseIDs := make(map[string]int64)
 	checkpoints := make(map[string]VirtualCheckpoint)
 	readAssets := make(map[int64]bool)
@@ -212,7 +214,7 @@ func ListCourses(userId uint) ([]Course, error) {
 	}
 	if ModelsRepo != nil && ModelsRepo.DB != nil && ModelsRepo.DB.Conn != nil {
 		rows, err := ModelsRepo.DB.Conn.Query(
-			`SELECT c.id, c.title, c.cover_image_path, c.created_at, c.completed_at, c.language, c.source,
+			`SELECT c.id, c.title, c.cover_image_path, c.created_at, c.completed_at, c.language, c.source, c.material_type,
 			 COALESCE(v.revision, ''), COALESCE(v.word_index, 0), COALESCE(v.word_count, 0),
 			 (d.course_id IS NOT NULL)
 			 FROM courses c LEFT JOIN virtual_checkpoints v ON v.course_id = c.id AND v.user_id = c.user_id
@@ -231,9 +233,10 @@ func ListCourses(userId uint) ([]Course, error) {
 			var completedAt sql.NullTime
 			var language sql.NullString
 			var source sql.NullString
+			var materialType sql.NullString
 			var checkpoint VirtualCheckpoint
 			var hasDocument bool
-			if err := rows.Scan(&databaseID, &title, &path, &createdAt, &completedAt, &language, &source, &checkpoint.Revision, &checkpoint.WordIndex, &checkpoint.WordCount, &hasDocument); err != nil {
+			if err := rows.Scan(&databaseID, &title, &path, &createdAt, &completedAt, &language, &source, &materialType, &checkpoint.Revision, &checkpoint.WordIndex, &checkpoint.WordCount, &hasDocument); err != nil {
 				rows.Close()
 				return nil, fmt.Errorf("failed to scan course: %w", err)
 			}
@@ -258,6 +261,7 @@ func ListCourses(userId uint) ([]Course, error) {
 			if source.Valid && source.String != "" {
 				sources[key] = source.String
 			}
+			materialTypes[key] = materialType.String
 		}
 		if err := rows.Err(); err != nil {
 			rows.Close()
@@ -343,6 +347,7 @@ func ListCourses(userId uint) ([]Course, error) {
 			NarrationURL:      narrationURL,
 			Language:          languages[name],
 			Source:            source,
+			MaterialType:      materialTypes[name],
 			TotalChapters:     total,
 			ReadChapters:      readCount,
 			CheckpointPercent: checkpointPercent,

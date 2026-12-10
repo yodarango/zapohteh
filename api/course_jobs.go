@@ -30,6 +30,7 @@ type courseJobInput struct {
 	Level        string `json:"level"`
 	Language     string `json:"language"`
 	TranslateTo  string `json:"translateTo"`
+	MaterialType string `json:"materialType"`
 	WritingStyle string `json:"writingStyle"`
 	SearchWeb    bool   `json:"searchWeb"`
 	SubjectIDs   []int  `json:"subjectIds"`
@@ -160,7 +161,7 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 			sendJobResponse(w, 400, nil, "Only PDF files are supported")
 			return
 		}
-		input = courseJobInput{Source: "doc", Title: r.FormValue("title"), Language: r.FormValue("language"), TranslateTo: r.FormValue("translateTo"), WritingStyle: r.FormValue("writingStyle"), SubjectIDs: parseIntList(r.FormValue("subjectIds")), AutoSubjects: r.FormValue("autoSubjects") == "true", NotifyEmail: r.FormValue("notifyEmail") == "true", RequestKey: r.FormValue("requestKey")}
+		input = courseJobInput{Source: "doc", Title: r.FormValue("title"), Language: r.FormValue("language"), TranslateTo: r.FormValue("translateTo"), MaterialType: r.FormValue("materialType"), WritingStyle: r.FormValue("writingStyle"), SubjectIDs: parseIntList(r.FormValue("subjectIds")), AutoSubjects: r.FormValue("autoSubjects") == "true", NotifyEmail: r.FormValue("notifyEmail") == "true", RequestKey: r.FormValue("requestKey")}
 		if strings.TrimSpace(input.Title) == "" {
 			input.Title = strings.TrimSuffix(header.Filename, filepath.Ext(header.Filename))
 		}
@@ -217,6 +218,10 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.Source != "ai" && input.Source != "doc" && input.Source != "web" {
 		sendJobResponse(w, 400, nil, "Invalid source")
+		return
+	}
+	if (input.Source != "ai" && !models.ValidVirtualMaterialType(input.MaterialType)) || (input.Source == "ai" && input.MaterialType != "") {
+		sendJobResponse(w, 400, nil, "Choose a Virtual material type: book, article, essay, or blog")
 		return
 	}
 	if input.TranslateTo != "" && (input.Source == "ai" || !models.ValidImportTranslationLanguage(input.TranslateTo)) {
@@ -488,7 +493,7 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 		}
 	}
 	progress("reserve", "Reserving course title")
-	if err := models.CreateImportedCourse(userID, research.Title, research.Language, input.Source); err != nil {
+	if err := models.CreateImportedCourse(userID, research.Title, research.Language, input.Source, input.MaterialType); err != nil {
 		return err
 	}
 	if input.Source == "web" {

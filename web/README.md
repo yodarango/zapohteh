@@ -27,6 +27,13 @@ translation or formatting errors. A failed translation fails the job instead of
 silently saving the original as translated; partial reserved lessons may remain.
 Existing Virtuals are not modified by this creation-time option.
 
+Virtual imports require a material type (book, article, essay, or blog). Owners
+can change it using Edit Virtual. Existing Virtuals remain unclassified until
+their owners choose a type; import jobs queued before this change also remain
+unclassified. The field is stored on `courses`, shared by Virtuals
+and courses. Before starting this version, back up MySQL and run `go run ./cmd/migrate`
+(or the deployment's equivalent migrator) to apply migration 0016.
+
 Optional course-ready emails use the existing `SMTP_HOST`, `SMTP_PORT`,
 `SMTP_USERNAME`, `SMTP_PASSWORD`, and `FROM_EMAIL` settings. Set `BASE_URL` to
 the public absolute application URL. Email is attempted independently of course
