@@ -29,6 +29,7 @@ type courseJobInput struct {
 	URL          string `json:"url"`
 	Level        string `json:"level"`
 	Language     string `json:"language"`
+	TranslateTo  string `json:"translateTo"`
 	WritingStyle string `json:"writingStyle"`
 	SearchWeb    bool   `json:"searchWeb"`
 	SubjectIDs   []int  `json:"subjectIds"`
@@ -54,15 +55,16 @@ type courseJob struct {
 	CourseTitle        string   `json:"courseTitle"`
 	NotifyEmail        bool     `json:"notifyEmail"`
 	NotificationStatus string   `json:"notificationStatus"`
+	TranslateTo        string   `json:"translateTo,omitempty"`
 	CreatedAt          string   `json:"createdAt"`
 }
 
-const jobColumns = `j.id, j.source, j.title, j.status, j.phase, j.detail, j.chapters_json, j.completed_json, j.warning, j.error, j.course_title, j.notify_email, COALESCE(n.status, ''), DATE_FORMAT(j.created_at, '%Y-%m-%d %H:%i:%s')`
+const jobColumns = `j.id, j.source, j.title, j.status, j.phase, j.detail, j.chapters_json, j.completed_json, j.warning, j.error, j.course_title, j.notify_email, COALESCE(n.status, ''), DATE_FORMAT(j.created_at, '%Y-%m-%d %H:%i:%s'), j.input_json`
 
 func scanCourseJob(row interface{ Scan(...interface{}) error }) (courseJob, error) {
 	var j courseJob
-	var chapters, completed string
-	err := row.Scan(&j.ID, &j.Source, &j.Title, &j.Status, &j.Phase, &j.Detail, &chapters, &completed, &j.Warning, &j.Error, &j.CourseTitle, &j.NotifyEmail, &j.NotificationStatus, &j.CreatedAt)
+	var chapters, completed, inputJSON string
+	err := row.Scan(&j.ID, &j.Source, &j.Title, &j.Status, &j.Phase, &j.Detail, &chapters, &completed, &j.Warning, &j.Error, &j.CourseTitle, &j.NotifyEmail, &j.NotificationStatus, &j.CreatedAt, &inputJSON)
 	if err != nil {
 		return j, err
 	}
@@ -72,6 +74,11 @@ func scanCourseJob(row interface{ Scan(...interface{}) error }) (courseJob, erro
 	if err = json.Unmarshal([]byte(completed), &j.Completed); err != nil {
 		return j, err
 	}
+	var input courseJobInput
+	if err = json.Unmarshal([]byte(inputJSON), &input); err != nil {
+		return j, err
+	}
+	j.TranslateTo = input.TranslateTo
 	return j, nil
 }
 
@@ -153,7 +160,7 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 			sendJobResponse(w, 400, nil, "Only PDF files are supported")
 			return
 		}
-		input = courseJobInput{Source: "doc", Title: r.FormValue("title"), Language: r.FormValue("language"), WritingStyle: r.FormValue("writingStyle"), SubjectIDs: parseIntList(r.FormValue("subjectIds")), AutoSubjects: r.FormValue("autoSubjects") == "true", NotifyEmail: r.FormValue("notifyEmail") == "true", RequestKey: r.FormValue("requestKey")}
+		input = courseJobInput{Source: "doc", Title: r.FormValue("title"), Language: r.FormValue("language"), TranslateTo: r.FormValue("translateTo"), WritingStyle: r.FormValue("writingStyle"), SubjectIDs: parseIntList(r.FormValue("subjectIds")), AutoSubjects: r.FormValue("autoSubjects") == "true", NotifyEmail: r.FormValue("notifyEmail") == "true", RequestKey: r.FormValue("requestKey")}
 		if strings.TrimSpace(input.Title) == "" {
 			input.Title = strings.TrimSuffix(header.Filename, filepath.Ext(header.Filename))
 		}
@@ -210,6 +217,10 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.Source != "ai" && input.Source != "doc" && input.Source != "web" {
 		sendJobResponse(w, 400, nil, "Invalid source")
+		return
+	}
+	if input.TranslateTo != "" && (input.Source == "ai" || !models.ValidImportTranslationLanguage(input.TranslateTo)) {
+		sendJobResponse(w, 400, nil, "Choose a supported translation language for a Virtual")
 		return
 	}
 	if input.Source == "doc" && uploadPath == "" {
@@ -472,6 +483,9 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 			research.Title = "Imported Lesson"
 		}
 		research.Topic = research.Title
+		if input.TranslateTo != "" {
+			research.Language = input.TranslateTo
+		}
 	}
 	progress("reserve", "Reserving course title")
 	if err := models.CreateImportedCourse(userID, research.Title, research.Language, input.Source); err != nil {
@@ -479,6 +493,14 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 	}
 	if input.Source == "web" {
 		if err := research.SaveWebSourceImages(func(_ string, detail string) { progress("extract", detail) }); err != nil {
+			return err
+		}
+	}
+	if input.TranslateTo != "" {
+		progress("translate", fmt.Sprintf("Translating into %s", input.TranslateTo))
+		if err := research.TranslateSource(input.TranslateTo, func(current, total int) {
+			progress("translate", fmt.Sprintf("Translating into %s (%d of %d)", input.TranslateTo, current, total))
+		}); err != nil {
 			return err
 		}
 	}

@@ -52,11 +52,12 @@ const IMPORT_STEPS = [
   { label: "Create Thumbnail", key: "thumbnail" },
 ];
 
-function currentJobStep(job) {
-  if (job.status === "succeeded") return 3;
-  if (job.phase === "subjects") return 3;
-  if (job.phase === "thumbnail") return 2;
-  if (job.phase === "research" || (job.source !== "ai" && ["reserve", "chapters"].includes(job.phase))) return 1;
+function currentJobStep(job, steps) {
+  if (job.status === "succeeded" || job.phase === "subjects") return steps.length;
+  if (job.phase === "thumbnail") return steps.length - 1;
+  if (job.phase === "translate") return steps.findIndex((item) => item.key === "translate");
+  if (job.phase === "research") return job.source === "ai" ? 1 : steps.findIndex((item) => item.key === "save");
+  if (job.phase === "chapters" && job.source !== "ai") return steps.findIndex((item) => item.key === "save");
   return 0;
 }
 
@@ -73,8 +74,8 @@ function CourseJobs({ jobs, error, navigate }) {
           const active = job.status === "queued" || job.status === "running";
           const running = job.status === "running";
           const failed = job.status === "failed" || job.status === "interrupted";
-          const steps = job.source === "ai" ? STEPS : IMPORT_STEPS;
-          const step = currentJobStep(job);
+          const steps = job.source === "ai" ? STEPS : job.translateTo ? [IMPORT_STEPS[0], { label: `Translate to ${job.translateTo}`, key: "translate" }, ...IMPORT_STEPS.slice(1)] : IMPORT_STEPS;
+          const step = Math.max(0, currentJobStep(job, steps));
           return (
             <div key={job.id} className='rounded-xl border border-dr-border p-4'>
               <div className='flex flex-wrap items-center justify-between gap-2'>
@@ -82,7 +83,7 @@ function CourseJobs({ jobs, error, navigate }) {
                 <span className='text-sm capitalize text-dr-text-muted'>{job.status}</span>
               </div>
               <div className='relative mt-6' aria-label='Course creation progress'>
-                <div aria-hidden='true' className='absolute left-0 right-0 top-4 flex px-[16.6667%]'>
+                <div aria-hidden='true' className='absolute left-0 right-0 top-4 flex' style={{ paddingInline: `${50 / steps.length}%` }}>
                   {steps.slice(0, -1).map((item, index) => (
                     <div key={item.key} className={`h-0.5 flex-1 ${index < step - 1 ? "bg-dr-success" : "bg-dr-border"}`} />
                   ))}
@@ -166,6 +167,7 @@ export const IntroSection = () => {
   const [input, setInput] = useState(() => typeof saved.input === "string" ? saved.input : "");
   const [level, setLevel] = useState(() => RESEARCH_LEVELS.some((option) => option.value === saved.level) ? saved.level : "medium");
   const [language, setLanguage] = useState(() => LANGUAGES.includes(saved.language) ? saved.language : "English");
+  const [translateTo, setTranslateTo] = useState(() => LANGUAGES.includes(saved.translateTo) ? saved.translateTo : "");
   const [writingStyle, setWritingStyle] = useState(() => WRITING_STYLES.some((option) => option.value === saved.writingStyle) ? saved.writingStyle : "academic");
   const [searchWeb, setSearchWeb] = useState(() => saved.searchWeb === true);
   const [loading, setLoading] = useState(false);
@@ -190,6 +192,7 @@ export const IntroSection = () => {
       input,
       level,
       language,
+      translateTo,
       writingStyle,
       searchWeb,
       notifyEmail,
@@ -203,6 +206,7 @@ export const IntroSection = () => {
     input,
     level,
     language,
+    translateTo,
     writingStyle,
     searchWeb,
     notifyEmail,
@@ -294,7 +298,7 @@ export const IntroSection = () => {
     const body = {
       source: mode === "ai" ? "ai" : mode === "pdf" ? "doc" : "web",
       title: title.trim(), input: input.trim(), url: url.trim(), level,
-      language, writingStyle, searchWeb, notifyEmail, autoSubjects,
+      language: mode === "ai" ? language : translateTo, translateTo: mode === "ai" ? "" : translateTo, writingStyle, searchWeb, notifyEmail, autoSubjects,
       subjectIds: Array.from(selectedSubjects),
     };
     const signature = JSON.stringify(body);
@@ -309,7 +313,8 @@ export const IntroSection = () => {
         payload = new FormData();
         payload.append("file", pdfFile);
         payload.append("title", body.title);
-        payload.append("language", language);
+        payload.append("language", body.language);
+        payload.append("translateTo", body.translateTo);
         payload.append("writingStyle", writingStyle);
         payload.append("subjectIds", body.subjectIds.join(","));
         payload.append("notifyEmail", String(notifyEmail));
@@ -320,7 +325,7 @@ export const IntroSection = () => {
       }
       const response = await fetch(API_COURSE_JOBS, { method: "POST", headers, body: payload });
       const result = await response.json();
-      if (!response.ok || !result.success) throw new Error(result.errors || "Could not queue course");
+      if (!response.ok || !result.success) throw new Error(result.error || result.errors || "Could not queue course");
       requestRef.current = null;
       removeStoredItem(FORM_STATE_KEY);
       setPdfFile(null);
@@ -504,15 +509,11 @@ export const IntroSection = () => {
             )}
 
             {/* Language selector */}
+            {mode === "ai" && (
             <div className='flex flex-col gap-2'>
               <span className='text-sm font-medium text-dr-text'>
-                {mode === "ai" ? "Language" : "Source language"}
+                Language
               </span>
-              {mode !== "ai" && (
-                <p className='text-xs text-dr-text-muted'>
-                  Imported content keeps its original language; it is not translated.
-                </p>
-              )}
               <div className='flex flex-wrap gap-3'>
                 {LANGUAGES.map((option) => (
                   <label
@@ -536,6 +537,16 @@ export const IntroSection = () => {
                 ))}
               </div>
             </div>
+            )}
+            {mode !== "ai" && <div className='flex flex-col gap-2'>
+              <span className='text-sm font-medium text-dr-text'>Translate imported content</span>
+              <p className='text-xs text-dr-text-muted'>Choose a target language or keep the original. Translation sends the extracted text to the AI provider and may take time.</p>
+              <div className='flex flex-wrap gap-3'>
+                {[{ value: "", label: "Original" }, ...LANGUAGES.map((value) => ({ value, label: value }))].map((option) => <label key={option.label} className={`flex-1 cursor-pointer rounded-xl border px-4 py-2 text-center text-sm font-medium transition-colors ${translateTo === option.value ? "border-dr-accent bg-dr-accent-light text-dr-accent" : "border-dr-border text-dr-text-muted hover:border-dr-accent/50"}`}>
+                  <input type='radio' name='translate-to' value={option.value} checked={translateTo === option.value} onChange={() => setTranslateTo(option.value)} className='sr-only' />{option.label}
+                </label>)}
+              </div>
+            </div>}
 
             {/* Writing style applies only to AI research. */}
             {mode === "ai" && (

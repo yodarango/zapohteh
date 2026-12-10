@@ -19,6 +19,14 @@ its upload and job submission have been confirmed. Temporary files can contain
 private documents and are deleted after processing or interruption; orphaned
 files are cleaned up after 24 hours.
 
+Virtual imports can optionally translate extracted PDF or article content into
+English, Italian, Spanish, or German. The original language is kept by default.
+Translation sends extracted text to the configured AI provider in chunks, may incur
+costs, and adds a translation step to creation progress. AI output may contain
+translation or formatting errors. A failed translation fails the job instead of
+silently saving the original as translated; partial reserved lessons may remain.
+Existing Virtuals are not modified by this creation-time option.
+
 Optional course-ready emails use the existing `SMTP_HOST`, `SMTP_PORT`,
 `SMTP_USERNAME`, `SMTP_PASSWORD`, and `FROM_EMAIL` settings. Set `BASE_URL` to
 the public absolute application URL. Email is attempted independently of course

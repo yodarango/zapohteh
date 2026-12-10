@@ -86,6 +86,97 @@ func (r *Research) importContentInstructions() string {
 	return fmt.Sprintf("If the source material is not written in %s, translate it faithfully into %s, preserving every detail; otherwise keep the original words.", lang, lang)
 }
 
+// ValidImportTranslationLanguage restricts the target to the languages offered by the import form.
+func ValidImportTranslationLanguage(language string) bool {
+	switch language {
+	case "English", "Italian", "Spanish", "German":
+		return true
+	}
+	return false
+}
+
+// TranslateSource translates extracted content in order before it is saved. Image
+// markers must survive unchanged so the import cannot silently lose images.
+func (r *Research) TranslateSource(language string, progress func(int, int)) error {
+	if !ValidImportTranslationLanguage(language) {
+		return fmt.Errorf("unsupported translation language")
+	}
+	batches := translationSourceBatches(r.SourceContent, 7000)
+	if len(batches) == 0 {
+		return fmt.Errorf("no content could be extracted from the source")
+	}
+	service := lib.NewOpenAIService()
+	translated := make([]string, 0, len(batches))
+	prompt := fmt.Sprintf("Translate the following document faithfully into %s. Preserve all content and its order, Markdown headings, links, formatting, and every [IMAGE_N] marker exactly. Do not summarize, add commentary, or wrap the result in a code fence. If already in the target language, retain the original text. Return only the translated document fragment.", language)
+	for i, batch := range batches {
+		if progress != nil {
+			progress(i+1, len(batches))
+		}
+		result, err := service.Ask(prompt, batch)
+		if err != nil {
+			return fmt.Errorf("translation failed on part %d of %d: %w", i+1, len(batches), err)
+		}
+		originalMarkers := imageTokenPattern.FindAllString(batch, -1)
+		translatedMarkers := imageTokenPattern.FindAllString(result, -1)
+		if len(originalMarkers) != len(translatedMarkers) {
+			return fmt.Errorf("translation failed on part %d: image markers were changed", i+1)
+		}
+		for j := range originalMarkers {
+			if originalMarkers[j] != translatedMarkers[j] {
+				return fmt.Errorf("translation failed on part %d: image markers were changed", i+1)
+			}
+		}
+		if strings.TrimSpace(result) == "" {
+			return fmt.Errorf("translation returned empty content for part %d", i+1)
+		}
+		translated = append(translated, result)
+	}
+	r.SourceContent = strings.Join(translated, "\n\n")
+	return nil
+}
+
+// Prefer line and word boundaries, and never cut through an image marker.
+func translationSourceBatches(content string, size int) []string {
+	runes := []rune(content)
+	var batches []string
+	for len(runes) > size {
+		end := size
+		for i := size - 1; i >= size/2; i-- {
+			if runes[i] == '\n' {
+				end = i + 1
+				break
+			}
+		}
+		if end == size {
+			for i := size - 1; i >= size/2; i-- {
+				if unicode.IsSpace(runes[i]) {
+					end = i + 1
+					break
+				}
+			}
+		}
+		boundary := string(runes[max(0, end-64):min(len(runes), end+64)])
+		boundaryStart := max(0, end-64)
+		for _, marker := range imageTokenPattern.FindAllStringIndex(boundary, -1) {
+			start := boundaryStart + utf8.RuneCountInString(boundary[:marker[0]])
+			finish := boundaryStart + utf8.RuneCountInString(boundary[:marker[1]])
+			if start < end && finish > end {
+				end = start
+				break
+			}
+		}
+		if end == 0 {
+			end = size
+		}
+		batches = append(batches, string(runes[:end]))
+		runes = runes[end:]
+	}
+	if len(runes) > 0 {
+		batches = append(batches, string(runes))
+	}
+	return batches
+}
+
 /**************************************************************************************
 * runImport saves extracted source content directly, without generating or rewriting it.
 **************************************************************************************/
