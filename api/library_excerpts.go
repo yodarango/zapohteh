@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"zapohteh/internal/imagecompression"
+	"zapohteh/internal/lib"
 	"zapohteh/internal/utils"
 )
 
@@ -177,6 +178,17 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 				sendJobResponse(w, 500, nil, "Could not check highlight category")
 				return
 			}
+		}
+		if r.Method == http.MethodPost {
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+			polished, polishErr := lib.NewOpenAIService().PolishExcerpt(ctx, input.Content)
+			cancel()
+			if polishErr != nil {
+				log.Printf("could not polish book excerpt: %v", polishErr)
+				sendJobResponse(w, 502, nil, "Could not polish excerpt with AI. Your draft has not been saved; please try again.")
+				return
+			}
+			input.Content = polished
 		}
 		if r.Method == http.MethodPost && photo != nil {
 			librarySaveExcerptPhoto(w, r, bookID, input.Content, input.PageReference, input.HighlightID, photo)

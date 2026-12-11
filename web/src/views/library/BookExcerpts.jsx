@@ -80,7 +80,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
   const save = async (event) => {
     event.preventDefault();
     if (busy) return;
-    setBusy("Saving excerpt…");
+    setBusy(editing ? "Saving excerpt…" : "Polishing and saving excerpt…");
     setError("");
     try {
       let body;
@@ -198,6 +198,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
         ) : (
           <form onSubmit={save} className='space-y-4'>
             <LibraryField label='Quote'><textarea required maxLength={10000} rows={5} value={content} onChange={(event) => setContent(event.target.value)} disabled={!!busy} className={libraryControl} /></LibraryField>
+            {!editing && <p className='text-xs text-dr-text-muted'>When you save, the quote text is sent to OpenAI for proofreading. Review the saved quote for accuracy; you can edit it afterward.</p>}
             <LibraryField label='Page or location (optional)'><input maxLength={100} value={pageReference} onChange={(event) => setPageReference(event.target.value)} disabled={!!busy} placeholder='e.g. page 42' className={libraryControl} /></LibraryField>
             <Select label='Highlight category (optional)' value={highlightId} onChange={setHighlightId} disabled={!!busy || !!highlightError || highlightsLoading} options={[{ value: "", label: highlightsLoading ? "Loading highlight categories…" : "No highlight category" }, ...highlights.map((item) => ({ value: String(item.id), label: item.label, color: item.color }))]} />
             {highlightError && <p role='alert' className='text-sm text-dr-danger'>{highlightError}. Reopen this page to try again.</p>}
