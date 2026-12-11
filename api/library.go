@@ -903,7 +903,7 @@ func LibraryAIHandler(w http.ResponseWriter, r *http.Request) {
 		input.ISBN = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(input.ISBN)))
 		input.PublicationDate = strings.TrimSpace(input.PublicationDate)
 		if input.Title == "" || input.Author == "" || utf8.RuneCountInString(input.Title) > 500 || utf8.RuneCountInString(input.Author) > 500 || !validLibraryISBN(input.ISBN) || !validLibraryDate(input.PublicationDate) {
-			sendJobResponse(w, 400, nil, "Enter a title and author and a valid ISBN and publication date before generating chapters")
+			sendJobResponse(w, 400, nil, "Enter a title and author, and use a valid ISBN or publication date if provided, before generating chapters")
 			return
 		}
 		result, err := lib.NewOpenAIService().SuggestBookChapters(r.Context(), input.Title, input.Author, input.ISBN, input.PublicationDate)
