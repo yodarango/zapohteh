@@ -14,6 +14,7 @@ import {
 import { useGet, authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 import { categoryPath, descendantIds } from "../library/libraryApi";
+import { OrganizationLists } from "./OrganizationLists";
 
 const isValidColor = (color) => {
   const trimmed = color.trim();
@@ -291,7 +292,7 @@ export const SubjectsView = () => {
     <section>
       <h1 className='mb-1 text-2xl font-bold text-dr-text'>Organization</h1>
       <p className='mb-6 text-sm text-dr-text-muted'>
-        Manage subjects and reusable highlight styles.
+        Manage subjects, reusable highlight styles, and book lists.
       </p>
 
       <div className='mb-6 flex items-center gap-2'>
@@ -306,6 +307,12 @@ export const SubjectsView = () => {
           onClick={() => setActiveTab("highlights")}
         >
           Highlights
+        </TabButton>
+        <TabButton
+          active={activeTab === "lists"}
+          onClick={() => setActiveTab("lists")}
+        >
+          Lists
         </TabButton>
       </div>
 
@@ -407,6 +414,8 @@ export const SubjectsView = () => {
           )}
         </>
       )}
+
+      {activeTab === "lists" && <OrganizationLists />}
 
       {activeTab === "highlights" && (
         <>

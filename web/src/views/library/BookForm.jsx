@@ -161,6 +161,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
   const aiAccordion = !book && tab === "ai" && aiDetailsReady;
   const showBookDetails = book || tab === "manual" || (aiAccordion && aiDetailsOpen);
   const readyToSave = !!form.title.trim() && !!form.author.trim() && form.chapters.every((chapter) => chapter.title.trim() && chapter.summary.trim());
+  const saving = busy === "Saving book…" || busy === "Selecting subjects with AI…";
 
   return (
     <LibraryDialog title={book ? "Edit book" : "Add to My Library"} onClose={onClose} busy={!!busy} inline={inline}>
@@ -259,7 +260,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
         </div>
           <footer className='flex justify-end gap-3 border-t border-dr-border pt-4'>
             <Button secondary type='button' disabled={!!busy} onClick={onClose}>Cancel</Button>
-            <Button primary type='submit' disabled={!!busy || !readyToSave}>{busy === "Saving book…" ? "Saving…" : book ? "Save changes" : "Save book"}</Button>
+            <Button primary type='submit' disabled={!!busy || !readyToSave} isLoading={saving} loadingColor='white' aria-busy={saving} aria-label={saving ? busy : undefined} className='min-w-28'>{book ? "Save changes" : "Save book"}</Button>
           </footer>
         </form>}
         </>}
