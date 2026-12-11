@@ -203,6 +203,12 @@ func (s *OpenAIService) bookRequest(ctx context.Context, endpoint, contentType s
 		return nil, fmt.Errorf("AI response exceeded the size limit")
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		if response.StatusCode == http.StatusGatewayTimeout || response.StatusCode == 524 {
+			return nil, fmt.Errorf("The AI provider took too long to respond (gateway timeout 524). Your photo and book information are still available; try again or use manual entry")
+		}
+		if response.StatusCode == http.StatusBadGateway || response.StatusCode == http.StatusServiceUnavailable {
+			return nil, fmt.Errorf("The AI provider is temporarily unavailable. Try again or use manual entry")
+		}
 		var result responseResult
 		if json.Unmarshal(data, &result) == nil && result.Error != nil {
 			return nil, fmt.Errorf("AI request failed: %s", result.Error.Message)

@@ -90,16 +90,16 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
           metadata = Object.fromEntries(Object.entries(result).filter(([key]) => key !== "warning"));
           setForm((current) => ({ ...current, ...metadata }));
           identified = true;
-          if (result.title && result.author) {
-            try {
-              await generateChapters(result, controller.signal);
-            } catch (err) {
-              if (err.name === "AbortError") throw err;
-              setWarning((current) => `${current} Chapter summaries could not be generated: ${err.message}`);
-            }
-          }
+          // Keep cover identification fast and reliable. Chapter research is
+          // available from the details panel and must not block cover creation.
         }
-        if (metadata.title && metadata.author) await generate(imageId, metadata.title, metadata.author, controller.signal);
+        // Do not block book creation on synchronous image generation. A proxy
+        // such as Cloudflare can time out before the AI cover is ready. The
+        // source photo remains selected, and the user can generate a cover from
+        // the details panel after the book information has been identified.
+        if (metadata.title && metadata.author) {
+          setWarning("Book information was identified. The source photo is being used as the cover; you can generate an AI cover from the book details.");
+        }
       }
     } catch (err) {
       if (err.name !== "AbortError") {
@@ -179,7 +179,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
         {!batch && <>
         {tab === "ai" && !busy && <section className='mb-5 rounded-xl border border-dashed border-dr-border bg-dr-bg p-4'>
           <h3 className='font-semibold'>Start with a cover photograph</h3>
-          <p className='my-2 text-sm text-dr-text-muted'>Photograph the front cover clearly. AI proposes the book details and a flat reconstruction of this edition. Verify all results; an exact replica is not guaranteed. A compressed copy of your photo is retained.</p>
+          <p className='my-2 text-sm text-dr-text-muted'>Photograph the front cover clearly. AI proposes the book details, and the source photo is kept as the initial cover. You can optionally generate a flat reconstruction after the details are ready. Verify all results; an exact replica is not guaranteed. A compressed copy of your photo is retained.</p>
           <div className='my-3 flex items-center gap-3 text-sm'>
             <Switch id='book-artistic-cover' size='small' checked={artistic} disabled={!!busy} onChange={setArtistic} />
             <label htmlFor='book-artistic-cover'>This old book has no illustrated cover; allow original artistic artwork instead.</label>

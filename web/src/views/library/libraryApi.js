@@ -2,13 +2,46 @@ import { API_LIBRARY } from "@constants";
 import { authHeaders } from "@utils";
 
 export async function libraryRequest(path = "", options = {}) {
-  const response = await fetch(`${API_LIBRARY}${path}`, {
-    ...options,
-    headers: authHeaders(options.body instanceof FormData ? null : "application/json"),
-  });
-  const result = await response.json().catch(() => null);
+  const operation = {
+    "/images": "uploading the cover photo",
+    "/ai/identify": "identifying the book and edition",
+    "/ai/chapters": "researching chapter summaries",
+    "/ai/cover": "generating the AI cover",
+  }[path] || "processing the library request";
+  let response;
+  try {
+    response = await fetch(`${API_LIBRARY}${path}`, {
+      ...options,
+      headers: authHeaders(options.body instanceof FormData ? null : "application/json"),
+    });
+  } catch (error) {
+    if (error.name === "AbortError") throw error;
+    throw new Error(`Network connection failed while ${operation}. Check your connection and try again.`);
+  }
+
+  const contentType = response.headers.get("content-type") || "";
+  const body = await response.text();
+  let result = null;
+  if (contentType.includes("application/json") && body) {
+    try { result = JSON.parse(body); } catch { /* Use the status-specific message below. */ }
+  }
   if (!response.ok || !result?.success) {
-    throw new Error(result?.errors || result?.error || `Library request failed (${response.status}). Please try again.`);
+    if (response.status === 524) {
+      throw new Error(`The AI service took too long while ${operation} (gateway timeout 524). Your uploaded photo is still available; try again or use manual entry.`);
+    }
+    if (response.status === 429) {
+      throw new Error(`Another AI request is already running. Wait for it to finish before ${operation}.`);
+    }
+    if (response.status === 413) {
+      throw new Error("The cover photo is too large. Choose a JPEG or PNG image up to 10 MB.");
+    }
+    if (response.status === 502) {
+      throw new Error(result?.errors || result?.error || `The AI provider could not complete ${operation}. Try again or use manual entry.`);
+    }
+    if (response.status >= 500) {
+      throw new Error(`The server could not finish ${operation} (HTTP ${response.status}). Try again shortly.`);
+    }
+    throw new Error(result?.errors || result?.error || `Could not finish ${operation} (HTTP ${response.status}).`);
   }
   return result.data;
 }
