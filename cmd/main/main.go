@@ -9,23 +9,31 @@ import (
 	"zapohteh/api"
 	"zapohteh/config"
 	"zapohteh/internal/db"
+	"zapohteh/internal/logger"
 	"zapohteh/internal/models"
 	"zapohteh/repo"
 )
 
 func main() {
+	errorLogger, err := logger.New("logs")
+	if err != nil {
+		log.Fatalf("Unable to initialize error logger: %v", err)
+	}
+	defer errorLogger.Close()
+	log.SetOutput(errorLogger)
+	log.SetFlags(log.Ldate | log.Ltime | log.Lmicroseconds | log.Lshortfile)
 
 	// set up the db
 	conn, err := db.DBConnection()
 
 	// there is no point to continue after this if the db fails
 	if err != nil {
-		panic(err)
+		log.Fatalf("database connection failed: %v", err)
 	}
 
 	// Schema changes are an explicit deployment step, before workers start.
 	if err := db.CheckSchema(conn); err != nil {
-		panic(err)
+		log.Fatalf("database schema check failed: %v", err)
 	}
 
 	dbConfig := db.NewDBConnection(conn)
@@ -45,7 +53,7 @@ func main() {
 	models.SetModelsConfig(appRepo)
 	api.StartVirtualNarrationWorkers()
 	if err := api.StartCourseJobWorkers(); err != nil {
-		log.Fatalf("Unable to start course job workers: %v", err)
+		log.Fatalf("unable to start course job workers: %v", err)
 	}
 
 	// inizialize the server
@@ -61,7 +69,6 @@ func main() {
 
 	err = server.ListenAndServe()
 	if err != nil {
-		log.Fatalf("Error starting server: %v", err)
-		os.Exit(1)
+		log.Fatalf("error starting server: %v", err)
 	}
 }

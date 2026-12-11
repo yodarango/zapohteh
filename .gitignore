@@ -13,3 +13,4 @@ data/
 *.db-wal
 job-uploads/
 .course-job-uploads/
+logs/

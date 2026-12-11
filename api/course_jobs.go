@@ -84,6 +84,9 @@ func scanCourseJob(row interface{ Scan(...interface{}) error }) (courseJob, erro
 }
 
 func sendJobResponse(w http.ResponseWriter, status int, data interface{}, message string) {
+	if status >= http.StatusBadRequest {
+		log.Printf("API error response %d: %s", status, message)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(models.HttpResponse{Success: message == "", Data: data, Error: message})

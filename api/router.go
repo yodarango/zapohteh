@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"zapohteh/constants"
+	"zapohteh/internal/logger"
 	"zapohteh/internal/models"
 	"zapohteh/internal/utils"
 )
@@ -147,7 +148,7 @@ func Router() http.Handler {
 	spa := spaHandler{staticPath: staticPath, indexPath: "index.html"}
 	mux.Handle("/", spa)
 
-	return utils.EnableCORS(mux)
+	return utils.EnableCORS(logger.Middleware(mux))
 }
 
 // spaHandler implements the http.Handler interface for serving a SPA
