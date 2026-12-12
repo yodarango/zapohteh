@@ -11,11 +11,12 @@ const STORAGE_KEY = "chatWidgetSize";
 // parent overflow and always floats above the page content.
 export const ChatWidget = ({ topic, chapters }) => {
   const [open, setOpen] = useState(false);
+  const [usage, setUsage] = useState({ status: "loading" });
   const [size, setSize] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
       if (saved && saved.width && saved.height) return saved;
-    } catch (e) {
+    } catch {
       // ignore malformed stored size
     }
     return { width: 380, height: 520 };
@@ -24,6 +25,12 @@ export const ChatWidget = ({ topic, chapters }) => {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(size));
   }, [size]);
+
+  useEffect(() => { setUsage({ status: "loading" }); }, [topic]);
+  const percent = usage.status === "ready" ? usage.inputTokens / usage.contextWindow * 100 : null;
+  const usageMessage = percent == null
+    ? usage.status === "error" ? "Token usage unavailable" : usage.status === "unknown-limit" ? "Context limit not configured" : "Counting tokens…"
+    : percent >= 100 ? "Context limit reached; requests may fail" : percent >= 80 ? `Approaching context limit (${percent.toFixed(1)}%)` : `${percent.toFixed(1)}% of context used`;
 
   // Anchored bottom-right, so dragging the top-left handle outward grows the
   // window: width/height increase as the pointer moves left/up.
@@ -72,14 +79,17 @@ export const ChatWidget = ({ topic, chapters }) => {
           </div>
 
           {/* Header */}
-          <div className='flex items-center justify-between border-b border-dr-border bg-dr-surface-light px-4 py-3'>
-            <span className='flex items-center gap-2 text-sm font-semibold text-dr-text'>
-              <ion-icon
-                name='sparkles-outline'
-                className='text-dr-accent'
-              ></ion-icon>
-              Assistant
-            </span>
+          <div className='relative flex items-center justify-between border-b border-dr-border bg-dr-surface-light px-4 pb-3 pt-4'>
+            <div role='progressbar' aria-label='Assistant context usage' aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent == null ? undefined : Math.min(100, Math.round(percent))} aria-valuetext={usageMessage} className='absolute inset-x-0 top-0 h-[3px] bg-dr-border'>
+              {percent != null && <div className={`h-full ${percent >= 100 ? "bg-red-500" : percent >= 80 ? "bg-yellow-500" : "bg-green-500"}`} style={{ width: `${Math.min(100, percent)}%` }} />}
+            </div>
+            <div>
+              <span className='flex items-center gap-2 text-sm font-semibold text-dr-text'>
+                <ion-icon name='sparkles-outline' className='text-dr-accent' />
+                Assistant
+              </span>
+              <p role='status' className={`text-xs ${percent >= 100 ? "text-dr-danger" : percent >= 80 ? "text-yellow-700" : "text-dr-text-muted"}`} title={usage.model && usage.inputTokens != null ? `${usage.inputTokens.toLocaleString()} input tokens · ${usage.model}. Input only; the response also needs space.` : undefined}>{usageMessage}</p>
+            </div>
             <button
               type='button'
               onClick={() => setOpen(false)}
@@ -92,7 +102,7 @@ export const ChatWidget = ({ topic, chapters }) => {
 
           {/* Chat body */}
           <div className='min-h-0 flex-1 overflow-hidden p-4'>
-            <ChatPanel topic={topic} chapters={chapters} />
+            <ChatPanel key={topic} topic={topic} chapters={chapters} onUsageChange={setUsage} />
           </div>
         </div>
       ) : (

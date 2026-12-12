@@ -11,6 +11,7 @@ export const useStoredFilters = (storageKey) => {
   const [selectedStatus, setSelectedStatus] = useState(() =>
     ["complete", "incomplete"].includes(saved.selectedStatus) ? saved.selectedStatus : "",
   );
+  const [unreadOnly, setUnreadOnly] = useState(() => saved.unreadOnly === true);
   const [selectedYears, setSelectedYears] = useState(() =>
     new Set(Array.isArray(saved.selectedYears) ? saved.selectedYears.filter(Number.isInteger) : []),
   );
@@ -28,19 +29,21 @@ export const useStoredFilters = (storageKey) => {
       query,
       selectedSubjects: [...selectedSubjects],
       selectedStatus,
+      unreadOnly,
       selectedYears: [...selectedYears],
       selectedMonths: [...selectedMonths],
     });
-  }, [storageKey, query, selectedSubjects, selectedStatus, selectedYears, selectedMonths]);
+  }, [storageKey, query, selectedSubjects, selectedStatus, unreadOnly, selectedYears, selectedMonths]);
 
   const hasFilters = Boolean(query || debouncedQuery || selectedSubjects.size ||
-    selectedStatus || selectedYears.size || selectedMonths.size);
+    selectedStatus || unreadOnly || selectedYears.size || selectedMonths.size);
 
   const clearFilters = () => {
     setQuery("");
     setDebouncedQuery("");
     setSelectedSubjects(new Set());
     setSelectedStatus("");
+    setUnreadOnly(false);
     setSelectedYears(new Set());
     setSelectedMonths(new Set());
   };
@@ -49,6 +52,7 @@ export const useStoredFilters = (storageKey) => {
     query, setQuery, debouncedQuery,
     selectedSubjects, setSelectedSubjects,
     selectedStatus, setSelectedStatus,
+    unreadOnly, setUnreadOnly,
     selectedYears, setSelectedYears,
     selectedMonths, setSelectedMonths,
     hasFilters, clearFilters,

@@ -24,6 +24,8 @@ export const FilterDropdowns = ({
   selectedStatus,
   showStatus = true,
   setSelectedStatus,
+  unreadOnly,
+  setUnreadOnly,
   selectedYears,
   setSelectedYears,
   selectedMonths,
@@ -55,6 +57,16 @@ export const FilterDropdowns = ({
         { value: "incomplete", label: "Incomplete" },
       ]}
       className='w-[calc(50%-0.25rem)] sm:w-40'
+    />}
+    {setUnreadOnly && <Select
+      aria-label='Filter by read status'
+      value={unreadOnly ? "unread" : "all"}
+      onChange={(value) => setUnreadOnly(value === "unread")}
+      options={[
+        { value: "all", label: "All reading states" },
+        { value: "unread", label: "Unread / unfinished" },
+      ]}
+      className='w-[calc(50%-0.25rem)] sm:w-48'
     />}
     <Select
       aria-label='Filter by years'

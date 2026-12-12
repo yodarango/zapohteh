@@ -50,13 +50,23 @@ function RatingEditor({ path, label }) {
   const [attempt, setAttempt] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
   const origin = useRef({});
+  const remotePending = useRef(false);
+  const ratingRef = useRef(rating);
+  const draftRef = useRef(draft);
+  const savingRef = useRef(false);
+  const errorRef = useRef(error);
+  ratingRef.current = rating;
+  draftRef.current = draft;
+  errorRef.current = error;
 
   useEffect(() => {
     const controller = new AbortController();
+    let synced = false;
     setLoading(true);
     setError("");
     requestRating(path, { signal: controller.signal })
       .then((value) => {
+        if (synced) return;
         setRating(value);
         setDraft(value);
       })
@@ -69,7 +79,9 @@ function RatingEditor({ path, label }) {
     const sync = (event) => {
       if (event.detail.path !== path || event.detail.origin === origin.current)
         return;
-      setRating(event.detail.rating);
+      synced = true;
+      remotePending.current = !!event.detail.optimistic;
+      if (!event.detail.optimistic) setRating(event.detail.rating);
       setDraft(event.detail.rating);
     };
     window.addEventListener("content-rating-saved", sync);
@@ -80,6 +92,8 @@ function RatingEditor({ path, label }) {
   }, [path, attempt]);
 
   const save = async (value) => {
+    const previous = rating;
+    savingRef.current = true;
     setSaving(true);
     setError("");
     setMessage("");
@@ -97,21 +111,32 @@ function RatingEditor({ path, label }) {
         }),
       );
     } catch (err) {
-      if (value === null) setDraft(rating);
+      setRating(previous);
+      setDraft(previous);
+      window.dispatchEvent(new CustomEvent("content-rating-saved", { detail: { path, rating: previous, origin: origin.current } }));
       setError(err.message);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
 
   useEffect(() => {
-    if (loading || saving || error || draft === rating || draft === null)
+    if (loading || saving || error || remotePending.current || draft === rating || draft === null)
       return;
     const timer = setTimeout(() => save(draft), 2000);
     return () => clearTimeout(timer);
     // Serialize saves so that a newer draft cannot be overwritten by an older request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft, rating, loading, saving, error, path]);
+
+  useEffect(() => () => {
+    const value = draftRef.current;
+    if (savingRef.current || errorRef.current || remotePending.current || value === null || value === ratingRef.current) return;
+    requestRating(path, { method: "PUT", body: JSON.stringify({ rating: value }) })
+      .then((saved) => window.dispatchEvent(new CustomEvent("content-rating-saved", { detail: { path, rating: saved, origin: origin.current } })))
+      .catch(() => window.dispatchEvent(new CustomEvent("content-rating-saved", { detail: { path, rating: ratingRef.current, origin: origin.current } })));
+  }, [path]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -123,7 +148,9 @@ function RatingEditor({ path, label }) {
   }, [isOpen]);
 
   const updateDraft = (value) => {
+    remotePending.current = false;
     setDraft(value);
+    window.dispatchEvent(new CustomEvent("content-rating-saved", { detail: { path, rating: value, origin: origin.current, optimistic: true } }));
     setMessage("");
     setError("");
   };

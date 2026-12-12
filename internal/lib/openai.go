@@ -2,6 +2,7 @@ package lib
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -114,6 +115,10 @@ func (s *OpenAIService) Ask(systemPrompt, userPrompt string) (string, error) {
 // CountInputTokens counts the same instructions and user input as Ask, using the
 // requested baseline model without changing the model used for generation.
 func (s *OpenAIService) CountInputTokens(model, systemPrompt, userPrompt string) (int, error) {
+	return s.CountInputTokensContext(context.Background(), model, systemPrompt, userPrompt)
+}
+
+func (s *OpenAIService) CountInputTokensContext(ctx context.Context, model, systemPrompt, userPrompt string) (int, error) {
 	if s.APIKey == "" {
 		return 0, fmt.Errorf("OpenAI API key is not configured")
 	}
@@ -126,7 +131,7 @@ func (s *OpenAIService) CountInputTokens(model, systemPrompt, userPrompt string)
 		return 0, fmt.Errorf("could not prepare token count: %w", err)
 	}
 	endpoint := strings.TrimRight(getOpenAIResponsesURL(), "/") + "/input_tokens"
-	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return 0, fmt.Errorf("could not create token count request: %w", err)
 	}

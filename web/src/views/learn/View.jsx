@@ -244,10 +244,9 @@ export const LearnView = () => {
   const [courseImages, setCourseImages] = useState([]);
   const [selectedCoverImage, setSelectedCoverImage] = useState("");
   const [highlights, setHighlights] = useState([]);
+  const highlightSession = useRef({ topic: null, confirmed: [], pending: [], running: false, ready: false });
   const [userHighlights, setUserHighlights] = useState([]);
   const [touchHighlightId, setTouchHighlightId] = useState(null);
-  const [savingTouchHighlight, setSavingTouchHighlight] = useState(false);
-  const touchSaveInFlight = useRef(false);
   const [showHighlightPopup, setShowHighlightPopup] = useState(false);
   const [highlightValidationAttempted, setHighlightValidationAttempted] = useState(false);
   const [pendingHighlight, setPendingHighlight] = useState(null);
@@ -751,6 +750,8 @@ export const LearnView = () => {
       setIsImportedLesson(false);
       setReadChapters(new Set());
       setHighlights([]);
+      const session = { topic: routeTopic, confirmed: [], pending: [], running: false, ready: false };
+      highlightSession.current = session;
       try {
         const [topicRes, progressRes, subjectsRes, courseSubjectsRes] =
           await Promise.all([
@@ -821,7 +822,9 @@ export const LearnView = () => {
           const highlightsResult = await highlightsRes.json();
           const userHighlightsResult = await userHighlightsRes.json();
           if (highlightsRes.ok && highlightsResult.data?.highlights) {
-            setHighlights(highlightsResult.data.highlights);
+            session.confirmed = highlightsResult.data.highlights;
+            session.ready = true;
+            if (highlightSession.current === session) setHighlights(session.pending.reduce((items, operation) => operation.change(items), session.confirmed));
           }
           if (
             userHighlightsRes.ok &&
@@ -916,30 +919,41 @@ export const LearnView = () => {
     }
   };
 
-  const saveHighlights = async (newHighlights, message = "Highlight saved") => {
-    try {
-      const res = await fetch(API_PUT_COURSE_HIGHLIGHTS, {
-        method: "PUT",
-        headers: authHeaders(),
-        body: JSON.stringify({
-          topic,
-          highlights: newHighlights,
-        }),
-      });
-      const result = await res.json();
-      if (!res.ok || !result.success || result.error || result.errors) {
-        throw new Error(result.error || result.errors || "Failed to save highlights");
-      }
-      setHighlights(newHighlights);
-      showToast({ type: "success", message });
-      return true;
-    } catch (err) {
-      showToast({
-        type: "danger",
-        message: err.message || "Failed to save highlights",
-      });
+  const saveHighlights = (change, message = "Highlight saved") => {
+    const session = highlightSession.current;
+    if (!session.ready) {
+      showToast({ type: "danger", message: "Highlights could not be loaded. Reload the lesson before editing them." });
       return false;
     }
+    session.pending.push({ change, message });
+    const render = () => {
+      if (highlightSession.current === session) setHighlights(session.pending.reduce((items, operation) => operation.change(items), session.confirmed));
+    };
+    render();
+    if (session.running) return true;
+    session.running = true;
+    (async () => {
+      while (session.pending.length) {
+        const operation = session.pending[0];
+        const next = operation.change(session.confirmed);
+        try {
+          const res = await fetch(API_PUT_COURSE_HIGHLIGHTS, {
+            method: "PUT",
+            headers: authHeaders(),
+            body: JSON.stringify({ topic: session.topic, highlights: next }),
+          });
+          const result = await res.json();
+          if (!res.ok || !result.success || result.error || result.errors) throw new Error(result.error || result.errors || "Failed to save highlights");
+          session.confirmed = next;
+        } catch (err) {
+          showToast({ type: "danger", message: err.message || "Failed to save highlights" });
+        }
+        session.pending.shift();
+        render();
+      }
+      session.running = false;
+    })();
+    return true;
   };
 
   const savePendingHighlight = (withNote) => {
@@ -950,27 +964,26 @@ export const LearnView = () => {
       note: withNote ? highlightNote.trim() : "",
     };
 
-    let newHighlights;
-    if (editingHighlight) {
-      newHighlights = highlights.map((h) =>
-        h.text === editingHighlight.text &&
-        h.highlightId === editingHighlight.highlightId &&
-        h.chapter === editingHighlight.chapter
+    const original = editingHighlight;
+    const change = original
+      ? (items) => items.map((h) =>
+        h.text === original.text &&
+        h.highlightId === original.highlightId &&
+        h.chapter === original.chapter
           ? newHighlight
           : h,
-      );
-    } else {
-      newHighlights = [...highlights, newHighlight];
-    }
+      )
+      : (items) => [...items, newHighlight];
 
-    saveHighlights(
-      newHighlights,
+    const accepted = saveHighlights(
+      change,
       editingHighlight
         ? "Highlight updated"
         : withNote
           ? "Highlight and note saved"
           : "Highlight saved",
     );
+    if (!accepted) return;
     setShowHighlightPopup(false);
     setEditingHighlight(null);
     setPendingHighlight(null);
@@ -1365,11 +1378,10 @@ export const LearnView = () => {
 
   const deleteHighlight = (text, highlightId, chapter) => {
     const id = Number(highlightId);
-    const newHighlights = highlights.filter(
+    saveHighlights((items) => items.filter(
       (h) =>
         !(h.text === text && h.highlightId === id && h.chapter === chapter),
-    );
-    saveHighlights(newHighlights, "Highlight removed");
+    ), "Highlight removed");
   };
 
   const getChapterFromSelection = (selection) => {
@@ -1591,18 +1603,12 @@ export const LearnView = () => {
         readerRef={readingRef}
         active={!!touchHighlightActive && !!touchHighlightId && !loading}
         color={userHighlights.find((item) => item.id === touchHighlightId)?.color || "#ffeb3b"}
-        saving={savingTouchHighlight}
+        saving={false}
         onCancel={() => setTouchHighlightActive?.(false)}
-        onSave={async (text, chapterIndex, note) => {
-          if (touchSaveInFlight.current || !touchHighlightId) return false;
-          touchSaveInFlight.current = true;
-          setSavingTouchHighlight(true);
-          try {
-            return await saveHighlights([...highlights, { text, chapter: chapterIndex == null ? "" : chapters[Number(chapterIndex)]?.title || "", highlightId: touchHighlightId, note }], note ? "Highlight and note saved" : "Highlight saved");
-          } finally {
-            touchSaveInFlight.current = false;
-            setSavingTouchHighlight(false);
-          }
+        onSave={(text, chapterIndex, note) => {
+          if (!touchHighlightId) return false;
+          const item = { text, chapter: chapterIndex == null ? "" : chapters[Number(chapterIndex)]?.title || "", highlightId: touchHighlightId, note };
+          return saveHighlights((items) => [...items, item], note ? "Highlight and note saved" : "Highlight saved");
         }}
       />
 

@@ -168,14 +168,14 @@ export const SubjectsView = () => {
   const [savingHighlight, setSavingHighlight] = useState(false);
   const [deletingHighlightId, setDeletingHighlightId] = useState(null);
   const [isDeletingHighlight, setIsDeletingHighlight] = useState(false);
+  const [highlightChanges, setHighlightChanges] = useState({});
 
   const {
     data: highlightsData,
     loading: highlightsLoading,
     error: highlightsError,
-    refetch: refetchHighlights,
   } = useGet({ url: API_GET_HIGHLIGHTS });
-  const highlights = highlightsData || [];
+  const highlights = (highlightsData || []).map((item) => highlightChanges[item.id] === undefined ? item : highlightChanges[item.id]).filter(Boolean).concat(Object.values(highlightChanges).filter((item) => item && !(highlightsData || []).some((existing) => existing.id === item.id)));
 
   useEffect(() => {
     if (highlightsError) {
@@ -215,8 +215,12 @@ export const SubjectsView = () => {
     }
 
     setSavingHighlight(true);
+    const isEditing = editingHighlightId != null;
+    const id = isEditing ? editingHighlightId : `pending-${Date.now()}`;
+    const previous = highlights.find((item) => item.id === id);
+    const optimistic = { ...previous, id, label: label.trim(), color: highlightColor.trim(), description: highlightDescription.trim() };
+    setHighlightChanges((current) => ({ ...current, [id]: optimistic }));
     try {
-      const isEditing = editingHighlightId != null;
       const url = isEditing
         ? `${API_PUT_HIGHLIGHTS}/${editingHighlightId}`
         : API_POST_HIGHLIGHTS;
@@ -230,20 +234,22 @@ export const SubjectsView = () => {
         }),
       });
       const result = await res.json();
-      if (result.error || !result.success) {
+      if (!res.ok || result.error || !result.success || (!isEditing && !result.data?.id)) {
+        setHighlightChanges((current) => { const next = { ...current }; if (previous) next[id] = previous; else delete next[id]; return next; });
         showToast({
           type: "danger",
           message: String(result.error || "Failed to save highlight"),
         });
       } else {
+        if (!isEditing) setHighlightChanges((current) => { const next = { ...current }; delete next[id]; next[result.data.id] = { ...optimistic, id: result.data.id }; return next; });
         showToast({
           type: "success",
           message: isEditing ? "Highlight updated" : "Highlight created",
         });
         resetHighlightForm();
-        refetchHighlights();
       }
     } catch (err) {
+      setHighlightChanges((current) => { const next = { ...current }; if (previous) next[id] = previous; else delete next[id]; return next; });
       showToast({
         type: "danger",
         message: err.message || "Something went wrong",
@@ -255,29 +261,34 @@ export const SubjectsView = () => {
 
   const handleHighlightDelete = async () => {
     if (!deletingHighlightId) return;
+    const id = deletingHighlightId;
+    const previous = highlights.find((item) => item.id === id);
+    setHighlightChanges((current) => ({ ...current, [id]: null }));
+    setDeletingHighlightId(null);
     setIsDeletingHighlight(true);
     try {
       const res = await fetch(
-        `${API_DELETE_HIGHLIGHTS}/${deletingHighlightId}`,
+        `${API_DELETE_HIGHLIGHTS}/${id}`,
         {
           method: "DELETE",
           headers: authHeaders(),
         },
       );
       const result = await res.json();
-      if (result.error || !result.success) {
+      if (!res.ok || result.error || !result.success) {
+        setHighlightChanges((current) => ({ ...current, [id]: previous }));
         showToast({
           type: "danger",
           message: String(result.error || "Failed to delete highlight"),
         });
       } else {
         showToast({ type: "success", message: "Highlight deleted" });
-        if (editingHighlightId === deletingHighlightId) {
+        if (editingHighlightId === id) {
           resetHighlightForm();
         }
-        refetchHighlights();
       }
     } catch (err) {
+      setHighlightChanges((current) => ({ ...current, [id]: previous }));
       showToast({
         type: "danger",
         message: err.message || "Something went wrong",
@@ -529,6 +540,7 @@ export const SubjectsView = () => {
                     <div className='flex shrink-0 items-center gap-1'>
                       <button
                         type='button'
+                        disabled={savingHighlight || isDeletingHighlight || typeof highlight.id === "string"}
                         onClick={() => startEditHighlight(highlight)}
                         className='flex h-8 w-8 items-center justify-center rounded-lg border-none bg-transparent text-dr-accent transition-colors hover:bg-dr-accent-light'
                         aria-label='Edit highlight'
@@ -538,6 +550,7 @@ export const SubjectsView = () => {
                       </button>
                       <button
                         type='button'
+                        disabled={savingHighlight || isDeletingHighlight || typeof highlight.id === "string"}
                         onClick={() => setDeletingHighlightId(highlight.id)}
                         className='flex h-8 w-8 items-center justify-center rounded-lg border-none bg-transparent text-dr-danger transition-colors hover:bg-dr-danger/10'
                         aria-label='Delete highlight'

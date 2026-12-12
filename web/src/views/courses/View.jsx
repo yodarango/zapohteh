@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { ContentRating, CompletionButton } from "@components/shared";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -242,6 +242,7 @@ export const CoursesView = ({ virtuals = false }) => {
     query, setQuery, debouncedQuery,
     selectedSubjects, setSelectedSubjects,
     selectedStatus, setSelectedStatus,
+    unreadOnly, setUnreadOnly,
     selectedYears, setSelectedYears,
     selectedMonths, setSelectedMonths,
     hasFilters, clearFilters,
@@ -285,6 +286,30 @@ export const CoursesView = ({ virtuals = false }) => {
     url: searchUrl,
   });
   const courses = useMemo(() => data || [], [data]);
+  const [readOverrides, setReadOverrides] = useState({});
+  const completionTimers = useRef(new Map());
+
+  useEffect(() => {
+    const timers = completionTimers.current;
+    const sync = (event) => {
+      if (event.detail.kind !== (virtuals ? "virtual" : "course")) return;
+      const { id, topic, completed } = event.detail;
+      const key = id != null ? `id:${id}` : `topic:${topic}`;
+      clearTimeout(timers.get(key));
+      const apply = () => {
+        timers.delete(key);
+        setReadOverrides((current) => ({ ...current, ...(id != null ? { [`id:${id}`]: completed } : {}), ...(topic ? { [`topic:${topic}`]: completed } : {}) }));
+      };
+      if (completed && unreadOnly) timers.set(key, setTimeout(apply, 3500));
+      else apply();
+    };
+    window.addEventListener("asset-completion-saved", sync);
+    return () => window.removeEventListener("asset-completion-saved", sync);
+  }, [virtuals, unreadOnly]);
+  useEffect(() => {
+    const timers = completionTimers.current;
+    return () => timers.forEach(clearTimeout);
+  }, []);
 
   // Fetch the full, unfiltered course list so year options remain available
   // regardless of other active filters.
@@ -369,7 +394,7 @@ export const CoursesView = ({ virtuals = false }) => {
   }, [sortBy, virtuals]);
 
   const sortedCourses = useMemo(() => {
-    const sorted = [...courses];
+    const sorted = courses.filter((course) => !unreadOnly || !(readOverrides[`id:${course.databaseId}`] ?? readOverrides[`topic:${course.id}`] ?? course.isRead));
     switch (sortBy) {
       case "title":
         sorted.sort((a, b) => a.name.localeCompare(b.name));
@@ -399,7 +424,7 @@ export const CoursesView = ({ virtuals = false }) => {
         break;
     }
     return sorted;
-  }, [courses, sortBy]);
+  }, [courses, sortBy, unreadOnly, readOverrides]);
 
   useEffect(() => {
     if (error) {
@@ -560,6 +585,8 @@ export const CoursesView = ({ virtuals = false }) => {
         selectedStatus={selectedStatus}
         showStatus={!virtuals}
         setSelectedStatus={setSelectedStatus}
+        unreadOnly={unreadOnly}
+        setUnreadOnly={setUnreadOnly}
         selectedYears={selectedYears}
         setSelectedYears={setSelectedYears}
         selectedMonths={selectedMonths}
@@ -574,13 +601,13 @@ export const CoursesView = ({ virtuals = false }) => {
         </div>
       )}
 
-      {!loading && courses.length === 0 && (
+      {!loading && sortedCourses.length === 0 && (
         <p className='py-20 text-center text-dr-text-muted'>
-          {virtuals ? "No Virtuals found. Import a PDF or web article to get started." : "No courses found. Research a topic to get started."}
+          {hasFilters ? "No matching items found. Try clearing your filters." : virtuals ? "No Virtuals found. Import a PDF or web article to get started." : "No courses found. Research a topic to get started."}
         </p>
       )}
 
-      {!loading && courses.length > 0 && (
+      {!loading && sortedCourses.length > 0 && (
         <div className='grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4'>
           {sortedCourses.map((course, index) => (
             <CourseCard

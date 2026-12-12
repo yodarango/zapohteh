@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useMatch, useNavigate, useSearchParams } from "react-router-dom";
 import { ROUTE_CREATE, ROUTE_LIBRARY_BOOKS, ROUTE_LIBRARY_LISTS, bookPath } from "@constants";
 import { Button, Select } from "@ds";
@@ -28,11 +28,13 @@ export function LibraryView() {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [location, setLocation] = useState("");
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const [sort, setSort] = useState("recent");
   const [editor, setEditor] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const completionTimers = useRef(new Map());
 
   const load = useCallback(async (signal) => {
     setLoading(true);
@@ -50,6 +52,27 @@ export function LibraryView() {
     load(controller.signal);
     return () => controller.abort();
   }, [load]);
+
+  useEffect(() => {
+    const timers = completionTimers.current;
+    const sync = (event) => {
+      if (event.detail.kind !== "book") return;
+      const { id, completed } = event.detail;
+      clearTimeout(timers.get(id));
+      const apply = () => {
+        timers.delete(id);
+        setData((current) => ({ ...current, books: current.books.map((book) => String(book.id) === String(id) ? { ...book, isRead: completed } : book) }));
+      };
+      if (completed && unreadOnly) timers.set(id, setTimeout(apply, 3500));
+      else apply();
+    };
+    window.addEventListener("asset-completion-saved", sync);
+    return () => window.removeEventListener("asset-completion-saved", sync);
+  }, [unreadOnly]);
+  useEffect(() => {
+    const timers = completionTimers.current;
+    return () => timers.forEach(clearTimeout);
+  }, []);
 
   const saved = () => {
     setEditor(null);
@@ -82,6 +105,7 @@ export function LibraryView() {
           (!descendants ||
             book.categoryIds.some((id) => descendants.has(id))) &&
           (!list || book.listIds.includes(Number(list))) &&
+          (!unreadOnly || !book.isRead) &&
           (!location ||
             (location === "__none__"
               ? !book.location
@@ -94,7 +118,7 @@ export function LibraryView() {
             ? a.author.localeCompare(b.author)
             : b.id - a.id,
       );
-  }, [data, query, category, list, location, sort]);
+  }, [data, query, category, list, location, sort, unreadOnly]);
 
   const remove = async () => {
     if (busy || !deleting) return;
@@ -233,6 +257,16 @@ export function LibraryView() {
                   { value: "", label: "All locations" },
                   { value: "__none__", label: "No location" },
                   ...locations.map((item) => ({ value: item, label: item })),
+                ]}
+                className='sm:w-48'
+              />
+              <Select
+                aria-label='Filter by read status'
+                value={unreadOnly ? "unread" : "all"}
+                onChange={(value) => setUnreadOnly(value === "unread")}
+                options={[
+                  { value: "all", label: "All reading states" },
+                  { value: "unread", label: "Unread / unfinished" },
                 ]}
                 className='sm:w-48'
               />

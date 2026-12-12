@@ -66,6 +66,26 @@ export const HighlightsView = () => {
   }, [debouncedQuery, selectedSubjects, selectedStatus, selectedYears, selectedMonths]);
 
   const refreshHighlights = () => setRefreshVersion((version) => version + 1);
+  const removeHighlight = (item) => {
+    const session = sessionRef.current;
+    const index = highlights.findIndex((highlight) => highlight.id === item.id);
+    setHighlights((current) => current.filter((highlight) => highlight.id !== item.id));
+    setTotal((current) => Math.max(0, current - 1));
+    if (session) session.nextOffset = Math.max(0, session.nextOffset - 1);
+    return () => {
+      if (sessionRef.current !== session) return;
+      setHighlights((current) => { if (current.some((highlight) => highlight.id === item.id)) return current; const next = [...current]; next.splice(Math.max(0, index), 0, item); return next; });
+      setTotal((current) => current + 1);
+      if (session) session.nextOffset += 1;
+    };
+  };
+  const updateHighlight = (item, changes) => {
+    const session = sessionRef.current;
+    setHighlights((current) => current.map((highlight) => highlight.id === item.id ? { ...highlight, ...changes } : highlight));
+    return () => {
+      if (sessionRef.current === session) setHighlights((current) => current.map((highlight) => highlight.id === item.id && highlight.text === changes.text && highlight.note === changes.note && highlight.highlightId === changes.highlightId ? item : highlight));
+    };
+  };
 
   const fetchPage = useCallback(
     async (session, currentOffset) => {
@@ -285,8 +305,8 @@ export const HighlightsView = () => {
               key={highlight.id}
               highlight={highlight}
               userHighlights={userHighlights}
-              onDelete={refreshHighlights}
-              onUpdate={refreshHighlights}
+              onDelete={removeHighlight}
+              onUpdate={updateHighlight}
             />
           ))}
         </div>

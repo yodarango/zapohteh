@@ -8,6 +8,15 @@ import {
 import { authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 
+const courseSaves = new Map();
+function queueCourseSave(course, operation) {
+  const previous = courseSaves.get(course) || Promise.resolve();
+  const request = previous.catch(() => {}).then(operation);
+  courseSaves.set(course, request);
+  request.finally(() => { if (courseSaves.get(course) === request) courseSaves.delete(course); }).catch(() => {});
+  return request;
+}
+
 export const HighlightCard = ({
   highlight,
   userHighlights,
@@ -39,16 +48,21 @@ export const HighlightCard = ({
       return;
     }
     setIsSaving(true);
+    const changes = { text: editText.trim(), highlightId: Number(editHighlightId), note: editNote.trim(), color: userHighlights.find((item) => item.id === Number(editHighlightId))?.color || highlight.color };
+    const rollback = onUpdate(highlight, changes);
+    setShowEditModal(false);
     try {
+      await queueCourseSave(highlight.courseTitle, async () => {
       const res = await fetch(
         `${API_GET_COURSE_HIGHLIGHTS}?topic=${encodeURIComponent(highlight.courseTitle)}`,
         { headers: authHeaders() },
       );
       const result = await res.json();
-      if (!res.ok || result.error) {
+      if (!res.ok || !result.success || result.error || result.errors) {
         throw new Error(result.error || "Failed to load course highlights");
       }
       const courseHighlights = result.data?.highlights || [];
+      if (!courseHighlights.some((h) => h.text === highlight.text && h.highlightId === highlight.highlightId && h.chapter === highlight.chapter)) throw new Error("Highlight no longer exists. Refresh and try again.");
       const updatedHighlights = courseHighlights.map((h) =>
         h.text === highlight.text &&
         h.highlightId === highlight.highlightId &&
@@ -70,13 +84,13 @@ export const HighlightCard = ({
         }),
       });
       const saveResult = await saveRes.json();
-      if (!saveRes.ok || saveResult.error) {
+      if (!saveRes.ok || !saveResult.success || saveResult.error || saveResult.errors) {
         throw new Error(saveResult.error || "Failed to save highlights");
       }
+      });
       showToast({ type: "success", message: "Highlight updated" });
-      setShowEditModal(false);
-      onUpdate();
     } catch (err) {
+      rollback();
       showToast({
         type: "danger",
         message: err.message || "Failed to update highlight",
@@ -88,21 +102,30 @@ export const HighlightCard = ({
 
   const handleDelete = async () => {
     setIsDeleting(true);
+    const rollback = onDelete(highlight);
+    setShowDeleteModal(false);
     try {
+      await queueCourseSave(highlight.courseTitle, async () => {
+      const currentRes = await fetch(`${API_GET_COURSE_HIGHLIGHTS}?topic=${encodeURIComponent(highlight.courseTitle)}`, { headers: authHeaders() });
+      const current = await currentRes.json();
+      if (!currentRes.ok || !current.success) throw new Error(current.error || current.errors || "Failed to load highlights");
+      const match = (current.data?.highlights || []).find((h) => h.text === highlight.text && h.highlightId === highlight.highlightId && h.chapter === highlight.chapter);
+      if (!match) throw new Error("Highlight no longer exists. Refresh and try again.");
       const res = await fetch(
-        `${API_DELETE_COURSE_HIGHLIGHTS}/${highlight.id}`,
+        `${API_DELETE_COURSE_HIGHLIGHTS}/${match.id}`,
         {
           method: "DELETE",
           headers: authHeaders(),
         },
       );
       const result = await res.json();
-      if (!res.ok || result.error) {
+      if (!res.ok || !result.success || result.error || result.errors) {
         throw new Error(result.error || "Failed to delete highlight");
       }
+      });
       showToast({ type: "success", message: "Highlight deleted" });
-      onDelete(highlight.id);
     } catch (err) {
+      rollback();
       showToast({
         type: "danger",
         message: err.message || "Failed to delete highlight",
@@ -145,6 +168,7 @@ export const HighlightCard = ({
             <button
               type='button'
               onClick={openEditModal}
+              disabled={isSaving}
               className='flex h-8 w-8 items-center justify-center rounded-lg border-none bg-transparent p-0 text-dr-accent transition-colors hover:bg-dr-accent/10'
               aria-label='Edit highlight'
               title='Edit highlight'
@@ -154,6 +178,7 @@ export const HighlightCard = ({
             <button
               type='button'
               onClick={() => setShowDeleteModal(true)}
+              disabled={isSaving}
               className='flex h-8 w-8 items-center justify-center rounded-lg border-none bg-transparent p-0 text-red-500 transition-colors hover:bg-red-50'
               aria-label='Delete highlight'
               title='Delete highlight'

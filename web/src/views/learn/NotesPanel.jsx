@@ -25,6 +25,10 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
   const [creating, setCreating] = useState(false);
   const notesRef = useRef(null);
   const savesRef = useRef(new Map());
+  const creationsRef = useRef(new Map());
+  const confirmedRef = useRef(new Map());
+  const currentNotes = useRef(notes);
+  currentNotes.current = notes;
   const notesURL = bookId ? `${API_LIBRARY}/books/${encodeURIComponent(bookId)}/notes` : API_GET_NOTES;
   const collectionURL = bookId ? notesURL : `${API_GET_NOTES}?course=${encodeURIComponent(topic)}`;
 
@@ -62,7 +66,11 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
         if (!res.ok || !result.success || result.error || result.errors) {
           throw new Error(result.error || result.errors || 'Failed to load notes');
         }
-        if (!cancelled) setNotes(Array.isArray(result.data) ? result.data : []);
+        if (!cancelled) {
+          const loaded = Array.isArray(result.data) ? result.data : [];
+          confirmedRef.current = new Map(loaded.map((note) => [note.id, note]));
+          setNotes(loaded);
+        }
       } catch (err) {
         if (!cancelled) {
           showToast({
@@ -83,6 +91,15 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
     if (creating || loading) return;
     setCreating(true);
     const newNote = { body: '', color: newColor, comment: '' };
+    const temporaryId = `pending-${Date.now()}-${Math.random()}`;
+    const now = new Date().toISOString();
+    confirmedRef.current.set(temporaryId, newNote);
+    setNotes((prev) => [{ ...newNote, id: temporaryId, clientKey: temporaryId, userId: state.user?.id, authorUsername: state.user?.username || '', authorAvatar: state.user?.avatar || '', createdAt: now, updatedAt: now }, ...prev]);
+    setChoosingColor(false);
+    setNewColor('');
+    let resolveCreation;
+    const creation = new Promise((resolve) => { resolveCreation = resolve; });
+    creationsRef.current.set(temporaryId, creation);
     try {
       const res = await fetch(
         bookId ? notesURL : `${API_POST_NOTES}?course=${encodeURIComponent(topic)}`,
@@ -110,11 +127,13 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
         authorUsername: state.user?.username || '',
         authorAvatar: state.user?.avatar || '',
       };
-      setNotes((prev) => [created, ...prev]);
-      setChoosingColor(false);
-      setNewColor('');
+      setNotes((prev) => prev.map((note) => note.id === temporaryId ? { ...created, body: note.body, comment: note.comment, color: note.color, clientKey: temporaryId } : note));
+      confirmedRef.current.set(created.id, newNote);
+      resolveCreation(created.id);
       showToast({ type: 'success', message: 'Note added' });
     } catch (err) {
+      setNotes((prev) => prev.filter((note) => note.id !== temporaryId));
+      resolveCreation(null);
       showToast({
         type: 'danger',
         message: err.message || 'Failed to create note',
@@ -123,10 +142,14 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
   };
 
   const updateNote = (id, changes) => {
-    const previous = savesRef.current.get(id) || Promise.resolve();
+    const key = currentNotes.current.find((note) => note.id === id || note.clientKey === id)?.clientKey || id;
+    setNotes((prev) => prev.map((note) => note.id === id || note.clientKey === id ? { ...note, ...changes } : note));
+    const previous = savesRef.current.get(key) || Promise.resolve();
     const request = previous.then(async () => {
       try {
-        const res = await fetch(`${bookId ? notesURL : API_PUT_NOTES}/${id}`, {
+        const resolvedId = creationsRef.current.has(key) ? await creationsRef.current.get(key) : id;
+        if (!resolvedId) return false;
+        const res = await fetch(`${bookId ? notesURL : API_PUT_NOTES}/${resolvedId}`, {
           method: 'PUT',
           headers: { ...authHeaders(), 'Content-Type': 'application/json' },
           body: JSON.stringify(changes),
@@ -135,11 +158,20 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
         if (!res.ok || !result.success || result.error || result.errors) {
           throw new Error(result.error || result.errors || 'Failed to save note');
         }
-        setNotes((prev) =>
-          prev.map((n) => (n.id === id ? { ...n, ...changes } : n)),
-        );
+        const confirmed = { ...confirmedRef.current.get(resolvedId), ...changes };
+        confirmedRef.current.set(resolvedId, confirmed);
+        confirmedRef.current.set(id, confirmed);
+        confirmedRef.current.set(key, confirmed);
         return true;
       } catch (err) {
+        const before = confirmedRef.current.get(key) || {};
+        setNotes((prev) => prev.map((note) => {
+          if (note.id !== id && note.clientKey !== key) return note;
+          const restored = { ...note };
+          for (const key of Object.keys(changes)) if (restored[key] === changes[key]) restored[key] = before[key] ?? '';
+          restored.rollback = { body: restored.body, comment: restored.comment };
+          return restored;
+        }));
         showToast({
           type: 'danger',
           message: err.message || 'Failed to save note',
@@ -147,15 +179,22 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
         return false;
       }
     });
-    savesRef.current.set(id, request);
-    request.finally(() => { if (savesRef.current.get(id) === request) savesRef.current.delete(id); });
+    savesRef.current.set(key, request);
+    request.finally(() => { if (savesRef.current.get(key) === request) savesRef.current.delete(key); });
     return request;
   };
 
   const deleteNote = async (id) => {
+    const snapshot = currentNotes.current.find((note) => note.id === id);
+    const index = currentNotes.current.findIndex((note) => note.id === id);
+    const key = snapshot?.clientKey || id;
+    setNotes((prev) => prev.filter((note) => note.id !== id));
+    let resolvedId = id;
     try {
-      await savesRef.current.get(id);
-      const res = await fetch(`${bookId ? notesURL : API_DELETE_NOTES}/${id}`, {
+      await savesRef.current.get(key);
+      resolvedId = creationsRef.current.has(key) ? await creationsRef.current.get(key) : id;
+      if (!resolvedId) return true;
+      const res = await fetch(`${bookId ? notesURL : API_DELETE_NOTES}/${resolvedId}`, {
         method: 'DELETE',
         headers: authHeaders(),
       });
@@ -165,10 +204,10 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
           result.error || result.errors || 'Failed to delete note',
         );
       }
-      setNotes((prev) => prev.filter((n) => n.id !== id));
       showToast({ type: 'success', message: 'Note deleted' });
       return true;
     } catch (err) {
+      if (snapshot) setNotes((prev) => { const next = [...prev]; next.splice(Math.max(0, index), 0, { ...snapshot, id: resolvedId || id }); return next; });
       showToast({
         type: 'danger',
         message: err.message || 'Failed to delete note',
@@ -208,11 +247,12 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
       <div ref={notesRef} className='flex flex-col gap-3'>
         {notes.map((note) => (
           <NoteCard
-            key={note.id}
+            key={note.clientKey || note.id}
             note={note}
             selected={String(note.id) === String(searchNoteId)}
             currentUserId={state.user?.id}
             highlights={highlights}
+            onDraft={(id, changes) => setNotes((prev) => prev.map((item) => item.id === id || item.clientKey === id ? { ...item, ...changes } : item))}
             onUpdate={updateNote}
             onDelete={deleteNote}
           />
@@ -229,7 +269,7 @@ const ColorPicker = ({ highlights, value, onChange }) => (
   </div>
 );
 
-const NoteCard = ({ note, selected, currentUserId, highlights, onUpdate, onDelete }) => {
+const NoteCard = ({ note, selected, currentUserId, highlights, onDraft, onUpdate, onDelete }) => {
   const [expanded, setExpanded] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [body, setBody] = useState(note.body || '');
@@ -248,6 +288,12 @@ const NoteCard = ({ note, selected, currentUserId, highlights, onUpdate, onDelet
   const colorStyle = useMemo(() => noteColorStyle(note.color), [note.color]);
 
   useEffect(() => {
+    if (!note.rollback) return;
+    setBody(note.rollback.body || '');
+    setComment(note.rollback.comment || '');
+  }, [note.rollback]);
+
+  useEffect(() => {
     return () => {
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
@@ -261,6 +307,7 @@ const NoteCard = ({ note, selected, currentUserId, highlights, onUpdate, onDelet
   }, []);
 
   const scheduleSave = (changes) => {
+    onDraft(note.id, changes);
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
     }
@@ -354,14 +401,7 @@ const NoteCard = ({ note, selected, currentUserId, highlights, onUpdate, onDelet
                 pendingSaveRef.current = null;
                 const deleted = await onDelete(note.id);
                 if (!deleted) {
-                  pendingSaveRef.current = pending;
-                  if (pending) {
-                    debounceTimerRef.current = setTimeout(() => {
-                      pendingSaveRef.current = null;
-                      debounceTimerRef.current = null;
-                      pending.save(pending.id, pending.value);
-                    }, DEBOUNCE_MS);
-                  }
+                  if (pending) pending.save(pending.id, pending.value);
                   setDeleting(false);
                 }
               }}

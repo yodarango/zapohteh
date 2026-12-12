@@ -134,6 +134,7 @@ func Router() http.Handler {
 
 	// lesson chat routes (GET and POST share the same path)
 	mux.HandleFunc(constants.ROUTE_GET_CHAT, models.Authenticate(ChatHandler))
+	mux.HandleFunc("POST /api/chat/tokens", models.Authenticate(ChatTokenCount))
 
 	// notes
 	mux.HandleFunc(constants.ROUTE_GET_NOTES, models.Authenticate(NotesHandler))
@@ -1937,6 +1938,26 @@ func ChatHandler(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
+}
+
+// ChatTokenCount reports the prospective request's input usage without saving it.
+func ChatTokenCount(w http.ResponseWriter, r *http.Request) {
+	var payload struct {
+		Course  string `json:"course"`
+		Chapter string `json:"chapter"`
+		Content string `json:"content"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || strings.TrimSpace(payload.Course) == "" {
+		sendJobResponse(w, http.StatusBadRequest, nil, "Invalid token count request")
+		return
+	}
+	usage, err := models.ChatTokenCount(r.Context(), libraryUser(r), payload.Course, payload.Chapter, payload.Content)
+	if err != nil {
+		sendJobResponse(w, http.StatusBadGateway, nil, "Could not count chat tokens")
+		return
+	}
+	sendJobResponse(w, http.StatusOK, usage, "")
 }
 
 /************************************************************************

@@ -82,6 +82,12 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
     if (busy) return;
     setBusy(editing ? "Saving excerpt…" : "Polishing and saving excerpt…");
     setError("");
+    const previous = editing ? excerpts.find((item) => item.id === editing) : null;
+    if (previous) {
+      const selectedHighlight = highlights.find((item) => String(item.id) === highlightId);
+      setExcerpts((current) => current.map((item) => item.id === editing ? { ...item, content, pageReference, ...(!highlightError && !highlightsLoading && { highlightId: selectedHighlight?.id || null, highlightColor: selectedHighlight?.color || "" }) } : item));
+      setEntryMode("");
+    }
     try {
       let body;
       if (!editing && photo) {
@@ -95,8 +101,12 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
       }
       await libraryRequest(`${path}${editing ? `/${editing}` : ""}`, { method: editing ? "PUT" : "POST", body });
       reset();
-      await load();
+      if (!previous) await load();
     } catch (err) {
+      if (previous) {
+        setExcerpts((current) => current.map((item) => item.id === previous.id ? previous : item));
+        setEntryMode("manual");
+      }
       setError(err.message);
     } finally {
       setBusy("");
@@ -272,12 +282,14 @@ function ExcerptCard({ item, path, selected, busy, onEdit, onDelete, onCommentSa
   const saveComment = async () => {
     if (saving) return;
     if (comment === (item.comment || "")) { setEditingComment(false); return; }
+    const previous = item.comment || "";
+    const next = comment;
     setSaving(true); setError("");
+    onCommentSaved(next);
+    setEditingComment(false);
     try {
-      await libraryRequest(`${path}/${item.id}/comment`, { method: "PUT", body: JSON.stringify({ comment }) });
-      onCommentSaved(comment);
-      setEditingComment(false);
-    } catch (err) { setError(err.message); }
+      await libraryRequest(`${path}/${item.id}/comment`, { method: "PUT", body: JSON.stringify({ comment: next }) });
+    } catch (err) { onCommentSaved(previous); setComment(previous); setError(err.message); }
     finally { setSaving(false); }
   };
 
@@ -295,8 +307,9 @@ function ExcerptCard({ item, path, selected, busy, onEdit, onDelete, onCommentSa
         <div className='flex justify-end gap-3 text-xs font-semibold'><button type='button' disabled={saving} onClick={() => { setComment(item.comment || ""); setError(""); setEditingComment(false); }}>Cancel</button><button type='button' disabled={saving} onClick={saveComment}>{saving ? "Saving…" : "Save"}</button></div>
       </div> : <div className='flex items-end gap-2'>
         {comment && <div className='min-w-0 flex-1 space-y-1 break-words text-sm italic opacity-70'>{commentBlocks(marked.lexer(comment))}</div>}
-        <button type='button' disabled={busy} onClick={() => setEditingComment(true)} aria-label={comment ? "Edit excerpt comment" : "Add excerpt comment"} title={comment ? "Edit comment" : "Add comment"} className='ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-inherit hover:bg-black/10 disabled:opacity-40'><ion-icon name={comment ? "create-outline" : "add-outline"} className='text-lg' aria-hidden='true' /></button>
+        <button type='button' disabled={busy || saving} onClick={() => setEditingComment(true)} aria-label={comment ? "Edit excerpt comment" : "Add excerpt comment"} title={comment ? "Edit comment" : "Add comment"} className='ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-inherit hover:bg-black/10 disabled:opacity-40'><ion-icon name={comment ? "create-outline" : "add-outline"} className='text-lg' aria-hidden='true' /></button>
       </div>}
+      {!editingComment && error && <p role='alert' className='text-sm font-medium'>{error}</p>}
     </footer>
   </li>;
 }
