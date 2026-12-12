@@ -1,24 +1,50 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useImperativeHandle } from "react";
 import { marked } from "marked";
-import { Button, Select, TextArea } from "@ds";
+import { Button, TextArea } from "@ds";
 import { API_GET_CHAT, API_POST_CHAT } from "@constants";
 import { useAppContext } from "@views/context/appContextProvider";
 
-export const ChatPanel = ({ topic, chapters, onUsageChange }) => {
+export const ChatPanel = ({ topic, model, onBusyChange, initialConversationId, onConversationChange, onUsageChange, ref }) => {
   const { showToast } = useAppContext();
   const [messages, setMessages] = useState([]);
-  const [chapterIndex, setChapterIndex] = useState("generic");
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [historyAttempt, setHistoryAttempt] = useState(0);
   const [historyError, setHistoryError] = useState("");
+  const [conversationId, setConversationId] = useState(initialConversationId);
+  const [showingHistory, setShowingHistory] = useState(false);
+  const [conversations, setConversations] = useState([]);
+  const [conversationsLoading, setConversationsLoading] = useState(false);
+  const [conversationsError, setConversationsError] = useState("");
+  const [usageAttempt, setUsageAttempt] = useState(0);
+  const [usageFailed, setUsageFailed] = useState(false);
+  const [conversationsAttempt, setConversationsAttempt] = useState(0);
   const messagesContainerRef = useRef(null);
+  const pendingSend = useRef(false);
+  const conversationRef = useRef(conversationId);
+  conversationRef.current = conversationId;
 
-  const chapterTitle =
-    chapterIndex === "generic"
-      ? "generic"
-      : chapters[Number(chapterIndex)]?.title || "generic";
+  const newConversation = () => {
+    if (pendingSend.current) { showToast({ type: "danger", message: "Wait for the current reply before switching conversations." }); return; }
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    setInput("");
+    setShowingHistory(false);
+    onUsageChange({ status: "loading" });
+    setHistoryLoaded(false);
+    conversationRef.current = id;
+    onConversationChange(id);
+    setConversationId(id);
+  };
+
+  useImperativeHandle(ref, () => ({
+    newConversation,
+    showHistory: () => { if (pendingSend.current) showToast({ type: "danger", message: "Wait for the current reply before switching conversations." }); else setShowingHistory((current) => !current); },
+  }));
 
   const authHeaders = () => ({
     Authorization: "Bearer " + localStorage.getItem("auth"),
@@ -26,24 +52,24 @@ export const ChatPanel = ({ topic, chapters, onUsageChange }) => {
 
   useEffect(() => {
     let cancelled = false;
+    const requestedConversation = conversationId;
     setHistoryLoaded(false);
     setHistoryError("");
     setMessages([]);
     (async () => {
       try {
         const res = await fetch(
-          `${API_GET_CHAT}?course=${encodeURIComponent(topic)}`,
+          `${API_GET_CHAT}?course=${encodeURIComponent(topic)}&conversationId=${encodeURIComponent(conversationId)}`,
           { headers: authHeaders() },
         );
         const result = await res.json();
         if (!res.ok || !result.success || !Array.isArray(result.data)) throw new Error(result.errors || result.error || "Could not load chat history");
-        if (!cancelled) {
+        if (!cancelled && conversationRef.current === requestedConversation) {
           setMessages(result.data);
           setHistoryLoaded(true);
         }
       } catch (err) {
-        if (!cancelled) {
-          onUsageChange({ status: "error" });
+        if (!cancelled && conversationRef.current === requestedConversation) {
           setHistoryError(err.message || "Could not load chat history");
           showToast({ type: "danger", message: err.message || "Could not load chat history" });
         }
@@ -52,29 +78,50 @@ export const ChatPanel = ({ topic, chapters, onUsageChange }) => {
     return () => {
       cancelled = true;
     };
-  }, [topic, showToast, onUsageChange, historyAttempt]);
+  }, [topic, conversationId, showToast, onUsageChange, historyAttempt]);
 
   useEffect(() => {
-    if (!historyLoaded || loading) return;
+    if (!showingHistory) return;
     const controller = new AbortController();
-    onUsageChange({ status: "loading" });
+    setConversationsLoading(true);
+    setConversationsError("");
+    fetch(`${API_GET_CHAT}/conversations?course=${encodeURIComponent(topic)}`, { headers: authHeaders(), signal: controller.signal })
+      .then(async (res) => { const result = await res.json(); if (!res.ok || !result.success || !Array.isArray(result.data)) throw new Error(result.errors || result.error || "Could not load conversations"); setConversations(result.data); })
+      .catch((err) => { if (err.name !== "AbortError") setConversationsError(err.message); })
+      .finally(() => { if (!controller.signal.aborted) setConversationsLoading(false); });
+    return () => controller.abort();
+  }, [topic, showingHistory, conversationsAttempt]);
+
+  useEffect(() => {
+    if (!historyLoaded || loading || !model) return;
+    const controller = new AbortController();
+    onUsageChange((current) => current.model === model && current.contextWindow > 0 ? { ...current, status: "updating" } : { status: "loading" });
     const timer = setTimeout(async () => {
+      let timedOut = false;
+      const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 12000);
       try {
         const res = await fetch(`${API_POST_CHAT}/tokens`, {
           method: "POST",
           headers: { "Content-Type": "application/json", ...authHeaders() },
-          body: JSON.stringify({ course: topic, chapter: chapterTitle, content: input.trim() }),
+          body: JSON.stringify({ course: topic, chapter: "generic", content: input.trim(), conversationId, model }),
           signal: controller.signal,
         });
         const result = await res.json();
         if (!res.ok || !result.success || !result.data || !Number.isFinite(result.data.inputTokens)) throw new Error("Token count unavailable");
+        if (controller.signal.aborted) {
+          if (timedOut) { setUsageFailed(true); onUsageChange((current) => ({ ...current, model, status: "error" })); }
+          return;
+        }
+        setUsageFailed(false);
         onUsageChange({ status: result.data.contextWindow > 0 ? "ready" : "unknown-limit", ...result.data });
       } catch (err) {
-        if (err.name !== "AbortError") onUsageChange({ status: "error" });
+        if (err.name !== "AbortError" || timedOut) { setUsageFailed(true); onUsageChange((current) => ({ ...current, model, status: "error" })); }
+      } finally {
+        clearTimeout(timeout);
       }
-    }, 1200);
+    }, 700);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [topic, chapterTitle, input, messages, historyLoaded, loading, onUsageChange]);
+  }, [topic, conversationId, model, input, messages, historyLoaded, loading, onUsageChange, usageAttempt]);
 
   useEffect(() => {
     const container = messagesContainerRef.current;
@@ -84,8 +131,10 @@ export const ChatPanel = ({ topic, chapters, onUsageChange }) => {
   }, [messages]);
 
   const send = async () => {
-    if (!input.trim() || loading || !historyLoaded) return;
+    if (!input.trim() || loading || !historyLoaded || !model) return;
     const trimmed = input.trim();
+    pendingSend.current = true;
+    onBusyChange(true);
     setLoading(true);
     try {
       const res = await fetch(API_POST_CHAT, {
@@ -96,12 +145,14 @@ export const ChatPanel = ({ topic, chapters, onUsageChange }) => {
         },
         body: JSON.stringify({
           course: topic,
-          chapter: chapterTitle,
+          chapter: "generic",
+          conversationId,
+          model,
           content: trimmed,
         }),
       });
       const result = await res.json();
-      if (!res.ok || result.errors || result.error || !result.success) {
+      if (!res.ok || result.errors || result.error || !result.success || !result.data) {
         showToast({
           type: "danger",
           message: String(result.errors || result.error || "AI request failed"),
@@ -110,7 +161,7 @@ export const ChatPanel = ({ topic, chapters, onUsageChange }) => {
       }
       const userMsg = {
         role: "user",
-        chapter: chapterTitle,
+        chapter: "generic",
         content: trimmed,
         id: Date.now(),
       };
@@ -123,17 +174,28 @@ export const ChatPanel = ({ topic, chapters, onUsageChange }) => {
         message: err.message || "AI request failed",
       });
     } finally {
+      pendingSend.current = false;
+      onBusyChange(false);
       setLoading(false);
     }
   };
 
   return (
     <div className='flex h-full flex-col'>
+      {showingHistory ? <div className='min-h-0 flex-1 overflow-y-auto'>
+        <h3 className='mb-3 text-sm font-semibold text-dr-text'>Previous conversations</h3>
+        {conversationsLoading && <p role='status' className='text-sm text-dr-text-muted'>Loading conversations…</p>}
+        {conversationsError && <p role='alert' className='text-sm text-dr-danger'>{conversationsError} <button type='button' className='underline' onClick={() => setConversationsAttempt((attempt) => attempt + 1)}>Retry</button></p>}
+        {!conversationsLoading && !conversationsError && !conversations.length && <p className='text-sm text-dr-text-muted'>No previous conversations yet.</p>}
+        <ul className='space-y-2'>{conversations.map((item) => <li key={item.id || "legacy"}><button type='button' onClick={() => { setInput(""); if (item.id !== conversationId) { conversationRef.current = item.id; setHistoryLoaded(false); setConversationId(item.id); onConversationChange(item.id); onUsageChange({ status: "loading" }); } setShowingHistory(false); }} className='w-full rounded-xl border border-dr-border p-3 text-left text-sm hover:border-dr-accent'><span className='block truncate font-medium'>{item.title}</span><span className='mt-1 block text-xs text-dr-text-muted'>{new Date(item.updatedAt).toLocaleString()}</span></button></li>)}</ul>
+        <button type='button' onClick={() => setShowingHistory(false)} className='mt-4 text-sm text-dr-accent'>Back to conversation</button>
+      </div> : <>
       <div
         ref={messagesContainerRef}
         className='mb-3 min-h-0 flex-1 overflow-y-auto'
       >
         {historyError && <p role='alert' className='mb-3 text-sm text-dr-danger'>{historyError} <button type='button' className='underline' onClick={() => setHistoryAttempt((attempt) => attempt + 1)}>Retry</button></p>}
+        {!historyError && historyLoaded && messages.length === 0 && <p className='text-sm text-dr-text-muted'>Start a conversation about this lesson.</p>}
         {messages.map((msg, idx) => (
             <div
               key={msg.id || idx}
@@ -160,21 +222,7 @@ export const ChatPanel = ({ topic, chapters, onUsageChange }) => {
       </div>
 
       <div className='flex flex-col gap-2'>
-        <div className='mb-3'>
-          <Select
-            label='Question context'
-            value={chapterIndex}
-            onChange={(val) => setChapterIndex(val)}
-            placeholder='Select lesson context'
-            options={[
-              { value: "generic", label: "Full lesson" },
-              ...chapters.map((c, idx) => ({
-                value: String(idx),
-                label: `${idx + 1}. ${c.title}`,
-              })),
-            ]}
-          />
-        </div>
+        {usageFailed && <p role='alert' className='text-xs text-dr-danger'>Could not update token usage. <button type='button' onClick={() => setUsageAttempt((attempt) => attempt + 1)} className='underline'>Retry</button></p>}
         <TextArea
           value={input}
           onChange={(e) => setInput(e.target.value)}
@@ -194,13 +242,14 @@ export const ChatPanel = ({ topic, chapters, onUsageChange }) => {
           primary
           className='w-full'
           onClick={send}
-          disabled={!historyLoaded || loading || !input.trim()}
+          disabled={!historyLoaded || loading || !input.trim() || !model}
           isLoading={loading}
           loadingColor='white'
         >
           Send
         </Button>
       </div>
+      </>}
     </div>
   );
 };

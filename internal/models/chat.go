@@ -2,14 +2,62 @@ package models
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
-	"strconv"
+	"regexp"
 	"strings"
 	"time"
 
 	"zapohteh/internal/lib"
 )
+
+var chatConversationPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// The empty identifier denotes the original per-lesson conversation.
+func chatConversationValue(id string) (any, error) {
+	if id == "" {
+		return nil, nil
+	}
+	if !chatConversationPattern.MatchString(id) {
+		return nil, fmt.Errorf("invalid conversation identifier")
+	}
+	return id, nil
+}
+
+type ChatConversation struct {
+	ID        string    `json:"id"`
+	Title     string    `json:"title"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+func ListChatConversations(userID uint, courseTitle string) ([]ChatConversation, error) {
+	_, courseID, _, err := ResolveCourseAccess(userID, courseTitle)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := ModelsRepo.DB.Conn.Query(`SELECT COALESCE(m.conversation_id,''), MAX(m.created_at), COALESCE((SELECT c.content FROM chat_messages c WHERE c.user_id=m.user_id AND c.course_id=m.course_id AND c.conversation_id <=> m.conversation_id AND c.role='user' ORDER BY c.id LIMIT 1),'Conversation') FROM chat_messages m WHERE m.user_id=? AND m.course_id=? GROUP BY m.user_id,m.course_id,m.conversation_id ORDER BY MAX(m.id) DESC`, userID, courseID)
+	if err != nil {
+		return nil, fmt.Errorf("could not load conversations: %w", err)
+	}
+	defer rows.Close()
+	conversations := []ChatConversation{}
+	for rows.Next() {
+		var item ChatConversation
+		if err := rows.Scan(&item.ID, &item.UpdatedAt, &item.Title); err != nil {
+			return nil, err
+		}
+		item.Title = strings.Join(strings.Fields(item.Title), " ")
+		if item.Title == "" {
+			item.Title = "Conversation"
+		}
+		if len([]rune(item.Title)) > 80 {
+			item.Title = string([]rune(item.Title)[:80]) + "…"
+		}
+		conversations = append(conversations, item)
+	}
+	return conversations, rows.Err()
+}
 
 // ChatMessage represents a single message in a lesson chat thread.
 type ChatMessage struct {
@@ -43,18 +91,22 @@ func (c *ChatMessage) Create() error {
 // GetChatMessagesByCourse returns every message for a user's course, ordered oldest
 // first. Chat threads are private to each participant: on a collaborated course the
 // caller reads their own thread stored against the owner's course.
-func GetChatMessagesByCourse(userId uint, courseTitle string) ([]ChatMessage, error) {
+func GetChatMessagesByCourse(userId uint, courseTitle, conversationID string) ([]ChatMessage, error) {
 	_, courseId, _, err := ResolveCourseAccess(userId, courseTitle)
+	if err != nil {
+		return nil, err
+	}
+	conversation, err := chatConversationValue(conversationID)
 	if err != nil {
 		return nil, err
 	}
 	query := `
 		SELECT id, user_id, course_id, chapter, role, content, created_at
 		FROM chat_messages
-		WHERE user_id = ? AND course_id = ?
+		WHERE user_id = ? AND course_id = ? AND conversation_id <=> ?
 		ORDER BY id ASC
 	`
-	rows, err := ModelsRepo.DB.Conn.Query(query, userId, courseId)
+	rows, err := ModelsRepo.DB.Conn.Query(query, userId, courseId, conversation)
 	if err != nil {
 		return nil, fmt.Errorf("could not load chat messages: %w", err)
 	}
@@ -178,7 +230,11 @@ func buildChapterChatSystemPrompt(title, chapter, chapterBody, recentConversatio
 // buildChatPrompt creates the system prompt and user prompt for the AI tutor. The
 // lesson content is read from the owner's folder while the conversation history is
 // scoped to the asking user, since each participant keeps their own chat thread.
-func buildChatPrompt(ownerId, userId uint, courseId, beforeID int, courseTitle, chapter, question string, counter *lib.OpenAIService) (string, string, error) {
+func buildChatPrompt(ownerId, userId uint, courseId int, courseTitle, chapter, question, conversationID string) (string, string, error) {
+	conversation, err := chatConversationValue(conversationID)
+	if err != nil {
+		return "", "", err
+	}
 	research := Research{Title: courseTitle, UserID: ownerId}
 	content, err := research.ReadContent()
 	if err != nil {
@@ -191,7 +247,7 @@ func buildChatPrompt(ownerId, userId uint, courseId, beforeID int, courseTitle, 
 		}
 		content = chapterContent
 	}
-	rows, err := ModelsRepo.DB.Conn.Query(`SELECT chapter, role, content FROM chat_messages WHERE user_id=? AND course_id=? AND (?=0 OR id<?) ORDER BY id ASC`, userId, courseId, beforeID, beforeID)
+	rows, err := ModelsRepo.DB.Conn.Query(`SELECT chapter, role, content FROM chat_messages WHERE user_id=? AND course_id=? AND conversation_id <=> ? ORDER BY id ASC`, userId, courseId, conversation)
 	if err != nil {
 		return "", "", fmt.Errorf("could not load conversation: %w", err)
 	}
@@ -258,45 +314,50 @@ type ChatTokenUsage struct {
 
 // ChatTokenCount counts exactly the instructions and input used for the next turn.
 // Unknown models require an explicit context-window setting rather than guessing.
-func ChatTokenCount(ctx context.Context, userID uint, course, chapter, question string) (*ChatTokenUsage, error) {
+func ChatTokenCount(ctx context.Context, userID uint, course, chapter, question, conversationID, model string) (*ChatTokenUsage, error) {
 	ownerID, courseID, _, err := ResolveCourseAccess(userID, course)
 	if err != nil {
 		return nil, err
 	}
 	service := lib.NewOpenAIService()
-	system, input, err := buildChatPrompt(ownerID, userID, courseID, 0, course, chapter, question, service)
+	if err := service.ValidateModel(ctx, model); err != nil {
+		return nil, err
+	}
+	system, input, err := buildChatPrompt(ownerID, userID, courseID, course, chapter, question, conversationID)
 	if err != nil {
 		return nil, err
 	}
-	count, err := service.CountInputTokensContext(ctx, service.Model, system, input)
+	count, err := service.CountInputTokensContext(ctx, model, system, input)
 	if err != nil {
 		return nil, err
 	}
-	window, _ := strconv.Atoi(os.Getenv("OPENAI_CONTEXT_WINDOW"))
-	if window <= 0 {
-		switch service.Model {
-		case "gpt-5.6-luna":
-			window = 1050000
-		case "gpt-5":
-			window = 400000
-		default:
-			window = 0
-		}
+	window := 0
+	var windows map[string]int
+	if json.Unmarshal([]byte(os.Getenv("OPENAI_MODEL_CONTEXT_WINDOWS")), &windows) == nil && windows[model] > 0 {
+		window = windows[model]
 	}
-	return &ChatTokenUsage{InputTokens: count, ContextWindow: window, Model: service.Model}, nil
+	return &ChatTokenUsage{InputTokens: count, ContextWindow: window, Model: model}, nil
 }
 
 // AskChat queries the AI and saves the completed exchange atomically.
 // On a collaborated course the messages are stored against the owner's
 // course under the caller's user id, keeping each participant's thread private.
-func AskChat(userId uint, courseTitle, chapter, question string) (*ChatMessage, error) {
+func AskChat(ctx context.Context, userId uint, courseTitle, chapter, question, conversationID, model string) (*ChatMessage, error) {
 	ownerId, courseId, _, err := ResolveCourseAccess(userId, courseTitle)
 	if err != nil {
 		return nil, err
 	}
 
 	service := lib.NewOpenAIService()
-	systemPrompt, userPrompt, err := buildChatPrompt(ownerId, userId, courseId, 0, courseTitle, chapter, question, service)
+	conversation, err := chatConversationValue(conversationID)
+	if err != nil {
+		return nil, err
+	}
+	if err := service.ValidateModel(ctx, model); err != nil {
+		return nil, err
+	}
+	service.Model = model
+	systemPrompt, userPrompt, err := buildChatPrompt(ownerId, userId, courseId, courseTitle, chapter, question, conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -325,7 +386,7 @@ func AskChat(userId uint, courseTitle, chapter, question string) (*ChatMessage, 
 	}
 	defer tx.Rollback()
 	for _, message := range []*ChatMessage{&userMsg, &assistantMsg} {
-		result, err := tx.Exec(`INSERT INTO chat_messages (user_id, course_id, chapter, role, content) VALUES (?, ?, ?, ?, ?)`, message.UserID, message.CourseID, message.Chapter, message.Role, message.Content)
+		result, err := tx.Exec(`INSERT INTO chat_messages (user_id, course_id, chapter, role, content, conversation_id) VALUES (?, ?, ?, ?, ?, ?)`, message.UserID, message.CourseID, message.Chapter, message.Role, message.Content, conversation)
 		if err != nil {
 			return nil, fmt.Errorf("could not save chat exchange: %w", err)
 		}

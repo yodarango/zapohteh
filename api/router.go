@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"zapohteh/constants"
+	"zapohteh/internal/lib"
 	"zapohteh/internal/logger"
 	"zapohteh/internal/models"
 	"zapohteh/internal/utils"
@@ -135,6 +136,8 @@ func Router() http.Handler {
 	// lesson chat routes (GET and POST share the same path)
 	mux.HandleFunc(constants.ROUTE_GET_CHAT, models.Authenticate(ChatHandler))
 	mux.HandleFunc("POST /api/chat/tokens", models.Authenticate(ChatTokenCount))
+	mux.HandleFunc("GET /api/chat/conversations", models.Authenticate(ListChatConversations))
+	mux.HandleFunc("GET /api/chat/models", models.Authenticate(ListChatModels))
 
 	// notes
 	mux.HandleFunc(constants.ROUTE_GET_NOTES, models.Authenticate(NotesHandler))
@@ -1940,19 +1943,48 @@ func ChatHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ListChatModels returns models accessible to the configured OpenAI account.
+func ListChatModels(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	items, err := lib.NewOpenAIService().ListModels(r.Context())
+	if err != nil {
+		log.Printf("could not load assistant models: %v", err)
+		sendJobResponse(w, http.StatusBadGateway, nil, "Could not load OpenAI models. Check the server configuration and try again.")
+		return
+	}
+	sendJobResponse(w, http.StatusOK, items, "")
+}
+
+// ListChatConversations returns the user's private conversations for a lesson.
+func ListChatConversations(w http.ResponseWriter, r *http.Request) {
+	course := strings.TrimSpace(r.URL.Query().Get("course"))
+	if course == "" {
+		sendJobResponse(w, http.StatusBadRequest, nil, "course is required")
+		return
+	}
+	conversations, err := models.ListChatConversations(libraryUser(r), course)
+	if err != nil {
+		sendJobResponse(w, http.StatusBadRequest, nil, "Could not load conversations")
+		return
+	}
+	sendJobResponse(w, http.StatusOK, conversations, "")
+}
+
 // ChatTokenCount reports the prospective request's input usage without saving it.
 func ChatTokenCount(w http.ResponseWriter, r *http.Request) {
 	var payload struct {
-		Course  string `json:"course"`
-		Chapter string `json:"chapter"`
-		Content string `json:"content"`
+		Course         string `json:"course"`
+		Chapter        string `json:"chapter"`
+		Content        string `json:"content"`
+		ConversationID string `json:"conversationId"`
+		Model          string `json:"model"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || strings.TrimSpace(payload.Course) == "" {
 		sendJobResponse(w, http.StatusBadRequest, nil, "Invalid token count request")
 		return
 	}
-	usage, err := models.ChatTokenCount(r.Context(), libraryUser(r), payload.Course, payload.Chapter, payload.Content)
+	usage, err := models.ChatTokenCount(r.Context(), libraryUser(r), payload.Course, payload.Chapter, payload.Content, payload.ConversationID, payload.Model)
 	if err != nil {
 		sendJobResponse(w, http.StatusBadGateway, nil, "Could not count chat tokens")
 		return
@@ -1984,7 +2016,7 @@ func GetChatMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	messages, err := models.GetChatMessagesByCourse(authUser.Id, course)
+	messages, err := models.GetChatMessagesByCourse(authUser.Id, course, r.URL.Query().Get("conversationId"))
 	if err != nil {
 		httpResponse.Error = fmt.Sprintf("%v", err)
 		httpResponse.Success = false
@@ -2015,9 +2047,11 @@ func CreateChatMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var payload struct {
-		Course  string `json:"course"`
-		Chapter string `json:"chapter"`
-		Content string `json:"content"`
+		Course         string `json:"course"`
+		Chapter        string `json:"chapter"`
+		Content        string `json:"content"`
+		ConversationID string `json:"conversationId"`
+		Model          string `json:"model"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
@@ -2040,7 +2074,7 @@ func CreateChatMessage(w http.ResponseWriter, r *http.Request) {
 		payload.Chapter = "generic"
 	}
 
-	msg, err := models.AskChat(authUser.Id, payload.Course, payload.Chapter, payload.Content)
+	msg, err := models.AskChat(r.Context(), authUser.Id, payload.Course, payload.Chapter, payload.Content, payload.ConversationID, payload.Model)
 	if err != nil {
 		httpResponse.Error = fmt.Sprintf("%v", err)
 		httpResponse.Success = false

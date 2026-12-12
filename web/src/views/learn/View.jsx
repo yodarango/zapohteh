@@ -1933,7 +1933,7 @@ export const LearnView = () => {
         </Modal>
       </div>
 
-      <ChatWidget topic={topic} chapters={chapters} />
+      <ChatWidget topic={topic} />
 
       {role === "owner" && (
         <CollaborateModal

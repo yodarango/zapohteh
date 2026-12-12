@@ -122,6 +122,10 @@ func (s *OpenAIService) CountInputTokensContext(ctx context.Context, model, syst
 	if s.APIKey == "" {
 		return 0, fmt.Errorf("OpenAI API key is not configured")
 	}
+	// Count a minimal placeholder when there is not yet a question to send.
+	if userPrompt == "" {
+		userPrompt = " "
+	}
 	payload, err := json.Marshal(responseRequest{
 		Model:        model,
 		Input:        []responseInputMessage{{Role: "user", Content: userPrompt}},
@@ -137,7 +141,7 @@ func (s *OpenAIService) CountInputTokensContext(ctx context.Context, model, syst
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+s.APIKey)
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
 		return 0, fmt.Errorf("could not count input tokens: %w", err)

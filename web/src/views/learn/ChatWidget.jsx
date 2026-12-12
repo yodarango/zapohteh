@@ -1,5 +1,6 @@
-import { useState, useEffect } from "react";
-import { Portal } from "@ds";
+import { useState, useEffect, useRef } from "react";
+import { Portal, Select } from "@ds";
+import { API_GET_CHAT } from "@constants";
 import { ChatPanel } from "./ChatPanel";
 
 const MIN_W = 300;
@@ -9,9 +10,17 @@ const STORAGE_KEY = "chatWidgetSize";
 // Floating assistant: a bubble anchored to the bottom-right corner that opens a
 // resizable chat window. Rendered through a Portal so it is never clipped by
 // parent overflow and always floats above the page content.
-export const ChatWidget = ({ topic, chapters }) => {
+export const ChatWidget = ({ topic }) => {
   const [open, setOpen] = useState(false);
   const [usage, setUsage] = useState({ status: "loading" });
+  const [selectedConversation, setSelectedConversation] = useState({ topic, id: "" });
+  const [models, setModels] = useState([]);
+  const [model, setModel] = useState("");
+  const [modelStatus, setModelStatus] = useState("loading");
+  const [modelAttempt, setModelAttempt] = useState(0);
+  const [chatBusy, setChatBusy] = useState(false);
+  const chatRef = useRef(null);
+  const modelChanged = (value) => { setUsage({ status: value ? "loading" : "no-model", model: value }); setModel(value); };
   const [size, setSize] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
@@ -27,10 +36,27 @@ export const ChatWidget = ({ topic, chapters }) => {
   }, [size]);
 
   useEffect(() => { setUsage({ status: "loading" }); }, [topic]);
-  const percent = usage.status === "ready" ? usage.inputTokens / usage.contextWindow * 100 : null;
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    setModelStatus("loading");
+    fetch(`${API_GET_CHAT}/models`, { headers: { Authorization: "Bearer " + localStorage.getItem("auth") }, signal: controller.signal })
+      .then(async (res) => {
+        const result = await res.json();
+        if (!res.ok || !result.success || !Array.isArray(result.data)) throw new Error("Could not load models");
+        const ids = result.data.map((item) => item.id).filter((id) => typeof id === "string" && id);
+        setModels(ids);
+        setModel((current) => ids.includes(current) ? current : ids.includes("gpt-6-luna") ? "gpt-6-luna" : ids.includes("luna-6") ? "luna-6" : "");
+        setModelStatus("ready");
+      })
+      .catch((err) => { if (err.name !== "AbortError") { setModelStatus("error"); setModel(""); setModels([]); } });
+    return () => controller.abort();
+  }, [open, modelAttempt]);
+  const modelUsage = usage.model === model ? usage : { status: model ? "loading" : "no-model" };
+  const percent = modelUsage.contextWindow > 0 && Number.isFinite(modelUsage.inputTokens) ? modelUsage.inputTokens / modelUsage.contextWindow * 100 : null;
   const usageMessage = percent == null
-    ? usage.status === "error" ? "Token usage unavailable" : usage.status === "unknown-limit" ? "Context limit not configured" : "Counting tokens…"
-    : percent >= 100 ? "Context limit reached; requests may fail" : percent >= 80 ? `Approaching context limit (${percent.toFixed(1)}%)` : `${percent.toFixed(1)}% of context used`;
+    ? modelUsage.status === "error" ? "Token count unavailable" : modelUsage.status === "unknown-limit" ? `${modelUsage.inputTokens.toLocaleString()} input tokens · context limit unavailable` : modelUsage.status === "no-model" ? "Select a model" : "Counting tokens…"
+    : `${percent >= 100 ? "Context limit reached; requests may fail" : percent >= 80 ? `Approaching context limit (${percent.toFixed(1)}%)` : `${percent.toFixed(1)}% of context used`}${modelUsage.status === "updating" ? " · updating…" : modelUsage.status === "error" ? " · update failed" : ""}`;
 
   // Anchored bottom-right, so dragging the top-left handle outward grows the
   // window: width/height increase as the pointer moves left/up.
@@ -79,17 +105,21 @@ export const ChatWidget = ({ topic, chapters }) => {
           </div>
 
           {/* Header */}
-          <div className='relative flex items-center justify-between border-b border-dr-border bg-dr-surface-light px-4 pb-3 pt-4'>
+          <div className='relative border-b border-dr-border bg-dr-surface-light px-4 pb-3 pt-4'>
             <div role='progressbar' aria-label='Assistant context usage' aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent == null ? undefined : Math.min(100, Math.round(percent))} aria-valuetext={usageMessage} className='absolute inset-x-0 top-0 h-[3px] bg-dr-border'>
               {percent != null && <div className={`h-full ${percent >= 100 ? "bg-red-500" : percent >= 80 ? "bg-yellow-500" : "bg-green-500"}`} style={{ width: `${Math.min(100, percent)}%` }} />}
             </div>
-            <div>
-              <span className='flex items-center gap-2 text-sm font-semibold text-dr-text'>
-                <ion-icon name='sparkles-outline' className='text-dr-accent' />
-                Assistant
-              </span>
-              <p role='status' className={`text-xs ${percent >= 100 ? "text-dr-danger" : percent >= 80 ? "text-yellow-700" : "text-dr-text-muted"}`} title={usage.model && usage.inputTokens != null ? `${usage.inputTokens.toLocaleString()} input tokens · ${usage.model}. Input only; the response also needs space.` : undefined}>{usageMessage}</p>
-            </div>
+            <div className='flex items-center justify-between gap-2'>
+              <div className='min-w-0'>
+                <span className='flex items-center gap-2 text-sm font-semibold text-dr-text'>
+                  <ion-icon name='sparkles-outline' className='text-dr-accent' />
+                  Assistant
+                </span>
+                <p role='status' className={`text-xs ${percent >= 100 ? "text-dr-danger" : percent >= 80 ? "text-yellow-700" : "text-dr-text-muted"}`} title={modelUsage.model && modelUsage.inputTokens != null ? `${modelUsage.inputTokens.toLocaleString()} input tokens · ${modelUsage.model}. Input only; the response also needs space.` : undefined}>{usageMessage}</p>
+              </div>
+              <div className='flex shrink-0 items-center gap-1'>
+            <button type='button' onClick={() => chatRef.current?.newConversation()} aria-label='New conversation' title='New conversation' className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-text-muted hover:bg-dr-surface'><ion-icon name='add-outline' className='text-xl' /></button>
+            <button type='button' onClick={() => chatRef.current?.showHistory()} aria-label='Conversation history' title='Conversation history' className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-text-muted hover:bg-dr-surface'><ion-icon name='time-outline' className='text-xl' /></button>
             <button
               type='button'
               onClick={() => setOpen(false)}
@@ -98,11 +128,16 @@ export const ChatWidget = ({ topic, chapters }) => {
             >
               <ion-icon name='close-outline' className='text-xl'></ion-icon>
             </button>
+              </div>
+            </div>
+            <Select aria-label='Assistant model' value={model} onChange={modelChanged} options={models.map((id) => ({ value: id, label: id }))} placeholder={modelStatus === "loading" ? "Loading models…" : "Select a model"} disabled={modelStatus !== "ready" || chatBusy} className='mt-2 w-full' />
+            {modelStatus === "error" && <p role='alert' className='mt-1 text-xs text-dr-danger'>Could not load OpenAI models. <button type='button' onClick={() => setModelAttempt((attempt) => attempt + 1)} className='underline'>Retry</button></p>}
+            {modelStatus === "ready" && models.length === 0 && <p role='status' className='mt-1 text-xs text-dr-text-muted'>No models are available to this account.</p>}
           </div>
 
           {/* Chat body */}
           <div className='min-h-0 flex-1 overflow-hidden p-4'>
-            <ChatPanel key={topic} topic={topic} chapters={chapters} onUsageChange={setUsage} />
+            <ChatPanel key={topic} ref={chatRef} topic={topic} model={model} onBusyChange={setChatBusy} initialConversationId={selectedConversation.topic === topic ? selectedConversation.id : ""} onConversationChange={(id) => setSelectedConversation({ topic, id })} onUsageChange={setUsage} />
           </div>
         </div>
       ) : (

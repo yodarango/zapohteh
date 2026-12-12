@@ -235,6 +235,10 @@ func copyTable(source, target *sql.Tx, table string) error {
 		if table == "courses" && c.name == "material_type" {
 			continue
 		}
+		// Existing SQLite chat messages belong to the legacy conversation.
+		if table == "chat_messages" && c.name == "conversation_id" {
+			continue
+		}
 		columns = append(columns, c)
 	}
 	err = rows.Err()
