@@ -12,6 +12,7 @@ const STORAGE_KEY = "chatWidgetSize";
 // parent overflow and always floats above the page content.
 export const ChatWidget = ({ topic }) => {
   const [open, setOpen] = useState(false);
+  const [hasOpened, setHasOpened] = useState(false);
   const [usage, setUsage] = useState({ status: "loading" });
   const [selectedConversation, setSelectedConversation] = useState({ topic, id: "" });
   const [models, setModels] = useState([]);
@@ -90,9 +91,9 @@ export const ChatWidget = ({ topic }) => {
 
   return (
     <Portal>
-      {open ? (
+      {hasOpened && (
         <div
-          className='fixed bottom-6 right-6 z-40 flex flex-col overflow-hidden rounded-2xl border border-dr-border bg-dr-surface shadow-2xl'
+          className={`fixed bottom-6 right-6 z-40 flex-col overflow-hidden rounded-2xl border border-dr-border bg-dr-surface shadow-2xl ${open ? "flex" : "hidden"}`}
           style={{ width: size.width, height: size.height }}
         >
           {/* Resize handle (top-left corner) */}
@@ -137,13 +138,14 @@ export const ChatWidget = ({ topic }) => {
 
           {/* Chat body */}
           <div className='min-h-0 flex-1 overflow-hidden p-4'>
-            <ChatPanel key={topic} ref={chatRef} topic={topic} model={model} onBusyChange={setChatBusy} initialConversationId={selectedConversation.topic === topic ? selectedConversation.id : ""} onConversationChange={(id) => setSelectedConversation({ topic, id })} onUsageChange={setUsage} />
+            <ChatPanel key={topic} ref={chatRef} topic={topic} model={model} onBusyChange={setChatBusy} initialConversationId={selectedConversation.topic === topic ? selectedConversation.id : ""} onConversationChange={(id) => setSelectedConversation({ topic, id })} onUsageChange={setUsage} visible={open} />
           </div>
         </div>
-      ) : (
+      )}
+      {!open && (
         <button
           type='button'
-          onClick={() => setOpen(true)}
+          onClick={() => { setHasOpened(true); setOpen(true); }}
           className='fixed bottom-6 right-6 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-dr-accent text-white shadow-lg transition-transform hover:scale-105'
           aria-label='Open assistant'
         >

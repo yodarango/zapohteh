@@ -4,11 +4,46 @@ import { Button, TextArea } from "@ds";
 import { API_GET_CHAT, API_POST_CHAT } from "@constants";
 import { useAppContext } from "@views/context/appContextProvider";
 
-export const ChatPanel = ({ topic, model, onBusyChange, initialConversationId, onConversationChange, onUsageChange, ref }) => {
+const CopyMessageButton = ({ content }) => {
+  const { showToast } = useAppContext();
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef(null);
+  const mountedRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(content || "");
+      if (!mountedRef.current) return;
+      clearTimeout(timerRef.current);
+      setCopied(true);
+      timerRef.current = setTimeout(() => setCopied(false), 3000);
+    } catch {
+      if (mountedRef.current) showToast({ type: "danger", message: "Could not copy message to clipboard" });
+    }
+  };
+
+  return <div className='mt-1 flex justify-end'>
+    <button type='button' onClick={copy} aria-label={copied ? "Message copied" : "Copy message"} title={copied ? "Copied" : "Copy message"} className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-black/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dr-accent ${copied ? "text-dr-success" : "opacity-50 hover:opacity-100"}`}>
+      <ion-icon name={copied ? "checkmark-outline" : "copy-outline"} className='text-base' aria-hidden='true' />
+    </button>
+    <span className='sr-only' role='status'>{copied ? "Message copied to clipboard" : ""}</span>
+  </div>;
+};
+
+export const ChatPanel = ({ topic, model, onBusyChange, initialConversationId, onConversationChange, onUsageChange, visible = true, ref }) => {
   const { showToast } = useAppContext();
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [retry, setRetry] = useState(false);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [historyAttempt, setHistoryAttempt] = useState(0);
   const [historyError, setHistoryError] = useState("");
@@ -33,6 +68,7 @@ export const ChatPanel = ({ topic, model, onBusyChange, initialConversationId, o
     const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
     const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
     setInput("");
+    setRetry(false);
     setShowingHistory(false);
     onUsageChange({ status: "loading" });
     setHistoryLoaded(false);
@@ -128,14 +164,24 @@ export const ChatPanel = ({ topic, model, onBusyChange, initialConversationId, o
     if (container) {
       container.scrollTop = container.scrollHeight;
     }
-  }, [messages]);
+  }, [messages, showingHistory, visible]);
 
   const send = async () => {
-    if (!input.trim() || loading || !historyLoaded || !model) return;
-    const trimmed = input.trim();
+    if (!input.trim() || pendingSend.current || loading || !historyLoaded || !model) return;
+    const draft = input;
+    const trimmed = draft.trim();
+    const userMsg = {
+      role: "user",
+      chapter: "generic",
+      content: trimmed,
+      id: `pending-${Date.now()}`,
+    };
     pendingSend.current = true;
     onBusyChange(true);
     setLoading(true);
+    setRetry(false);
+    setInput("");
+    setMessages((prev) => [...prev, userMsg]);
     try {
       const res = await fetch(API_POST_CHAT, {
         method: "POST",
@@ -153,22 +199,14 @@ export const ChatPanel = ({ topic, model, onBusyChange, initialConversationId, o
       });
       const result = await res.json();
       if (!res.ok || result.errors || result.error || !result.success || !result.data) {
-        showToast({
-          type: "danger",
-          message: String(result.errors || result.error || "AI request failed"),
-        });
-        return;
+        throw new Error(String(result.errors || result.error || "AI request failed"));
       }
-      const userMsg = {
-        role: "user",
-        chapter: "generic",
-        content: trimmed,
-        id: Date.now(),
-      };
       const assistantMsg = result.data;
-      setMessages((prev) => [...prev, userMsg, assistantMsg]);
-      setInput("");
+      setMessages((prev) => [...prev, assistantMsg]);
     } catch (err) {
+      setMessages((prev) => prev.filter((message) => message.id !== userMsg.id));
+      setInput(draft);
+      setRetry(true);
       showToast({
         type: "danger",
         message: err.message || "AI request failed",
@@ -187,7 +225,7 @@ export const ChatPanel = ({ topic, model, onBusyChange, initialConversationId, o
         {conversationsLoading && <p role='status' className='text-sm text-dr-text-muted'>Loading conversations…</p>}
         {conversationsError && <p role='alert' className='text-sm text-dr-danger'>{conversationsError} <button type='button' className='underline' onClick={() => setConversationsAttempt((attempt) => attempt + 1)}>Retry</button></p>}
         {!conversationsLoading && !conversationsError && !conversations.length && <p className='text-sm text-dr-text-muted'>No previous conversations yet.</p>}
-        <ul className='space-y-2'>{conversations.map((item) => <li key={item.id || "legacy"}><button type='button' onClick={() => { setInput(""); if (item.id !== conversationId) { conversationRef.current = item.id; setHistoryLoaded(false); setConversationId(item.id); onConversationChange(item.id); onUsageChange({ status: "loading" }); } setShowingHistory(false); }} className='w-full rounded-xl border border-dr-border p-3 text-left text-sm hover:border-dr-accent'><span className='block truncate font-medium'>{item.title}</span><span className='mt-1 block text-xs text-dr-text-muted'>{new Date(item.updatedAt).toLocaleString()}</span></button></li>)}</ul>
+        <ul className='space-y-2'>{conversations.map((item) => <li key={item.id || "legacy"}><button type='button' onClick={() => { setInput(""); setRetry(false); if (item.id !== conversationId) { conversationRef.current = item.id; setHistoryLoaded(false); setConversationId(item.id); onConversationChange(item.id); onUsageChange({ status: "loading" }); } setShowingHistory(false); }} className='w-full rounded-xl border border-dr-border p-3 text-left text-sm hover:border-dr-accent'><span className='block truncate font-medium'>{item.title}</span><span className='mt-1 block text-xs text-dr-text-muted'>{new Date(item.updatedAt).toLocaleString()}</span></button></li>)}</ul>
         <button type='button' onClick={() => setShowingHistory(false)} className='mt-4 text-sm text-dr-accent'>Back to conversation</button>
       </div> : <>
       <div
@@ -217,6 +255,7 @@ export const ChatPanel = ({ topic, model, onBusyChange, initialConversationId, o
                   __html: marked.parse(msg.content || "", { async: false }),
                 }}
               />
+              <CopyMessageButton content={msg.content} />
             </div>
           ))}
       </div>
@@ -246,7 +285,7 @@ export const ChatPanel = ({ topic, model, onBusyChange, initialConversationId, o
           isLoading={loading}
           loadingColor='white'
         >
-          Send
+          {retry ? "Retry" : "Send"}
         </Button>
       </div>
       </>}

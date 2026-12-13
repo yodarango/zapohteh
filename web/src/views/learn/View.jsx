@@ -1278,6 +1278,7 @@ export const LearnView = () => {
               result.error || result.errors || "Failed to save highlights",
             );
           session.confirmed = next;
+          window.dispatchEvent(new CustomEvent("course-highlights-saved", { detail: { topic: session.topic } }));
         } catch (err) {
           showToast({
             type: "danger",

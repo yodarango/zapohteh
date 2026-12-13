@@ -5,9 +5,11 @@ import {
   API_PUT_NOTES,
   API_DELETE_NOTES,
   API_GET_HIGHLIGHTS,
+  API_GET_COURSE_HIGHLIGHTS,
   API_LIBRARY,
 } from '@constants';
 import { marked } from 'marked';
+import { Tabs, TabItem } from '@ds';
 import { authHeaders } from '@utils';
 import { noteColorStyle } from '../../utils/noteColor';
 import { useAppContext } from '@views/context/appContextProvider';
@@ -20,6 +22,11 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
   const [notes, setNotes] = useState([]);
   const [loading, setLoading] = useState(false);
   const [highlights, setHighlights] = useState([]);
+  const [passages, setPassages] = useState([]);
+  const [passagesLoading, setPassagesLoading] = useState(false);
+  const [passagesError, setPassagesError] = useState('');
+  const [passagesVersion, setPassagesVersion] = useState(0);
+  const [filter, setFilter] = useState(0);
   const [choosingColor, setChoosingColor] = useState(false);
   const [newColor, setNewColor] = useState('');
   const [creating, setCreating] = useState(false);
@@ -48,10 +55,45 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
   }, [showToast]);
 
   useEffect(() => {
-    if (!searchNoteId || loading) return;
+    if (searchNoteId) setFilter(0);
+  }, [searchNoteId]);
+
+  useEffect(() => {
+    if (!searchNoteId || loading || (!bookId && filter === 2)) return;
     const target = notesRef.current?.querySelector(`[data-note-id="${Number(searchNoteId)}"]`);
     target?.scrollIntoView({ block: 'center' });
-  }, [loading, searchNoteId]);
+  }, [bookId, filter, loading, searchNoteId]);
+
+  useEffect(() => {
+    if (bookId || !topic) return;
+    const refresh = (event) => {
+      if (event.detail?.topic === topic) setPassagesVersion((version) => version + 1);
+    };
+    window.addEventListener('course-highlights-saved', refresh);
+    return () => window.removeEventListener('course-highlights-saved', refresh);
+  }, [bookId, topic]);
+
+  useEffect(() => {
+    if (bookId || !topic) return;
+    const controller = new AbortController();
+    setPassagesLoading(true);
+    setPassagesError('');
+    (async () => {
+      try {
+        const res = await fetch(`${API_GET_COURSE_HIGHLIGHTS}?topic=${encodeURIComponent(topic)}`, { headers: authHeaders(), signal: controller.signal });
+        const result = await res.json();
+        if (!res.ok || !result.success || result.error || result.errors || !Array.isArray(result.data?.highlights)) {
+          throw new Error(result.error || result.errors || 'Failed to load highlights');
+        }
+        if (!controller.signal.aborted) setPassages(result.data.highlights);
+      } catch (err) {
+        if (!controller.signal.aborted) setPassagesError(err.message || 'Failed to load highlights');
+      } finally {
+        if (!controller.signal.aborted) setPassagesLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [bookId, topic, passagesVersion]);
 
   useEffect(() => {
     let cancelled = false;
@@ -218,6 +260,10 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
 
   return (
     <div className='flex flex-col gap-3 px-1 pb-4 pt-2'>
+      {!bookId && <Tabs aria-label='Filter notes and highlights' activeIndex={filter} onChange={setFilter} compact vertical>
+        <TabItem>All</TabItem><TabItem>Notes</TabItem><TabItem>Highlights</TabItem>
+      </Tabs>}
+      <div className={!bookId && filter === 2 ? 'hidden' : 'flex flex-col gap-3'}>
       <button
         type='button'
         onClick={() => setChoosingColor((value) => !value)}
@@ -258,6 +304,23 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
           />
         ))}
       </div>
+      </div>
+      {!bookId && filter !== 1 && <div className='flex flex-col gap-3'>
+        {passagesLoading && passages.length === 0 && <p role='status' className='text-center text-xs text-dr-text-muted'>Loading highlights...</p>}
+        {passagesError && <div role='alert' className='text-sm text-dr-danger'>
+          <p>Could not load highlights: {passagesError}</p>
+          <button type='button' onClick={() => setPassagesVersion((version) => version + 1)} className='underline'>Try again</button>
+        </div>}
+        {!passagesLoading && !passagesError && passages.length === 0 && <p className='text-center text-xs text-dr-text-muted'>No highlights yet.</p>}
+        {passages.map((passage, index) => {
+          const color = highlights.find((item) => item.id === passage.highlightId)?.color;
+          return <article key={passage.id || `${passage.chapter}-${index}`} style={{ backgroundColor: color || '#fff' }} className='min-w-0 rounded-xl border border-black/10 p-3 shadow-sm'>
+            {passage.chapter && <p className='mb-2 break-words text-xs font-semibold text-black/60'>{passage.chapter}</p>}
+            <blockquote className='whitespace-pre-wrap break-words text-sm italic text-black/80'>{passage.text}</blockquote>
+            {passage.note && <p className='mt-3 whitespace-pre-wrap break-words border-t border-black/10 pt-2 text-sm text-black'>{passage.note}</p>}
+          </article>;
+        })}
+      </div>}
     </div>
   );
 };
