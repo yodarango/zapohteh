@@ -199,7 +199,7 @@ export const AudioPlayerView = () => {
               onEnded={() => { setPlaying(false); setBuffering(false); }}
               onError={() => { setBuffering(false); setNotice("This audio could not be loaded. Try opening the player again."); }} />
             <section className='flex flex-1 flex-col items-center pt-5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:pt-8 md:pb-0' aria-label='Audio controls'>
-              <div className='relative w-full max-w-[min(72vw,330px)] overflow-hidden rounded-[2rem] bg-gradient-to-br from-dr-accent-light via-white to-[#cbd8ff] shadow-[0_20px_60px_rgba(47,107,255,0.18)] aspect-square'>
+              <div className='relative w-full max-w-[150px] sm:max-w-[min(72vw,330px)] overflow-hidden rounded-[2rem] bg-gradient-to-br from-dr-accent-light via-white to-[#cbd8ff] shadow-[0_20px_60px_rgba(47,107,255,0.18)] aspect-square'>
                 {player.coverImagePath ? <img src={assetUrl(player.coverImagePath)} alt='' className='h-full w-full object-cover' /> : <div className='flex h-full items-center justify-center text-8xl text-dr-accent/60'><ion-icon name='headset-outline' /></div>}
               </div>
               <div className='mt-8 w-full text-center'><p className='text-xs font-bold uppercase tracking-[0.2em] text-dr-accent'>Full narration</p><h1 className='mt-2 break-words text-2xl font-bold leading-tight sm:text-3xl'>{player.title}</h1><p className='mt-2 text-sm text-dr-text-muted'>{isAudible ? "Your audible, ready to listen" : "Your Virtual, ready to listen"}</p>{isAudible && <button type='button' disabled={deletingAudible} onClick={deleteAudible} className='mt-3 text-sm text-dr-danger disabled:opacity-50'>Delete audible</button>}</div>
