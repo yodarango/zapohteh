@@ -1,10 +1,12 @@
+/* eslint-disable react/prop-types */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ROUTE_LIBRARY_BOOKS } from "@constants";
 import { Button } from "@ds";
+import { CompletionButton } from "@components/shared";
 import { BookDetailsPanel } from "./BookDetailsPanel";
 import { BookExcerpts } from "./BookExcerpts";
-import { LibraryDialog } from "./LibraryDialog";
+import { LibraryDialog, LibraryField, libraryControl } from "./LibraryDialog";
 import { libraryRequest } from "./libraryApi";
 
 export function LibraryBookView() {
@@ -45,6 +47,15 @@ export function LibraryBookView() {
   useEffect(() => {
     if (location.state?.searchExcerptId) setTab("excerpts");
   }, [location.key, location.state]);
+  useEffect(() => {
+    const sync = (event) => {
+      if (event.detail.kind !== "book" || String(event.detail.id) !== id) return;
+      const { completed, started, currentPage, totalPages } = event.detail;
+      setData((current) => current && ({ ...current, books: current.books.map((item) => String(item.id) === id ? { ...item, isRead: completed, readingStarted: started ?? item.readingStarted, currentPage: currentPage ?? item.currentPage, totalPages: totalPages ?? item.totalPages } : item) }));
+    };
+    window.addEventListener("asset-completion-saved", sync);
+    return () => window.removeEventListener("asset-completion-saved", sync);
+  }, [id]);
 
   const book = data?.books.find((item) => String(item.id) === id);
   const activeTab = book?.reviewRequired ? "summary" : tab;
@@ -119,12 +130,16 @@ export function LibraryBookView() {
     <div className='flex h-full min-w-0 overflow-x-hidden'>
       <main className='h-[calc(100vh-72px)] min-w-0 flex-1 overflow-auto px-4 py-6 lg:px-8 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden'>
         <div className='mx-auto w-full max-w-[1200px] space-y-6'>
-          <header>
-            <h1 className='mt-2 break-words text-3xl font-bold text-dr-text'>
-              {book.title}
-            </h1>
-            <p className='mt-2 break-words text-dr-text-muted'>{book.author}</p>
+          <header className='flex items-start justify-between gap-4'>
+            <div>
+              <h1 className='mt-2 break-words text-3xl font-bold text-dr-text'>
+                {book.title}
+              </h1>
+              <p className='mt-2 break-words text-dr-text-muted'>{book.author}</p>
+            </div>
+            {!book.reviewRequired && <CompletionButton kind='book' id={book.id} />}
           </header>
+          {!book.reviewRequired && <BookPageProgress key={book.id} book={book} />}
           <div className='grid min-w-0 gap-5 sm:grid-cols-[8rem_minmax(0,1fr)]'>
             <div className='border-l border-dr-border'>
               <div
@@ -309,4 +324,39 @@ export function LibraryBookView() {
       )}
     </div>
   );
+}
+
+function BookPageProgress({ book }) {
+  const [currentPage, setCurrentPage] = useState(String(book.currentPage || 0));
+  const [totalPages, setTotalPages] = useState(book.totalPages ? String(book.totalPages) : "");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    setCurrentPage(String(book.currentPage || 0));
+    setTotalPages(book.totalPages ? String(book.totalPages) : "");
+  }, [book.currentPage, book.totalPages]);
+  const save = async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true); setMessage("");
+    try {
+      const result = await libraryRequest(`/books/${book.id}/progress`, { method: "PUT", body: JSON.stringify({ currentPage: Number(currentPage), totalPages: Number(totalPages) }) });
+      window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { ...result, kind: "book" } }));
+      setMessage("Reading progress saved.");
+    } catch (err) { setMessage(err.message); }
+    finally { setBusy(false); }
+  };
+  const percent = book.totalPages ? Math.round(100 * book.currentPage / book.totalPages) : 0;
+  return <section className='rounded-xl border border-dr-border bg-dr-surface p-4' aria-label='Reading progress'>
+    <h2 className='font-semibold'>Reading progress</h2>
+    <p className='mt-1 text-sm text-dr-text-muted'>{book.isRead ? "Finished" : book.readingStarted ? "In progress" : "Not started"}{book.totalPages ? ` · ${book.currentPage} of ${book.totalPages} pages (${percent}%)` : " · Enter the page count for your edition."}</p>
+    {book.totalPages && <div role='progressbar' aria-label='Pages read' aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className='mt-2 h-2 overflow-hidden rounded-full bg-dr-border'><div className='h-full bg-dr-accent' style={{ width: `${percent}%` }} /></div>}
+    <form onSubmit={save} className='mt-3 flex flex-wrap items-end gap-3'>
+      <div className='w-32'><LibraryField label='Current page'><input type='number' required min='0' max={totalPages || 1000000} step='1' value={currentPage} onChange={(event) => setCurrentPage(event.target.value)} className={libraryControl} /></LibraryField></div>
+      <div className='w-32'><LibraryField label='Total pages'><input type='number' required min='1' max='1000000' step='1' value={totalPages} onChange={(event) => setTotalPages(event.target.value)} className={libraryControl} /></LibraryField></div>
+      <Button secondary type='submit' disabled={busy}>{busy ? "Saving…" : "Save progress"}</Button>
+    </form>
+    <p className='mt-2 text-xs text-dr-text-muted'>Use the status button to mark this book finished or reset it.</p>
+    {message && <p role='status' className='mt-2 text-sm'>{message}</p>}
+  </section>;
 }

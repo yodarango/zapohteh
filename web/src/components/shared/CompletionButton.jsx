@@ -6,6 +6,7 @@ import { Confetti } from "@ds";
 
 export function CompletionButton({ kind, id, byTitle = false, className = "", action = false, visible = true, showLabel = true, onStatusChange }) {
   const [completed, setCompleted] = useState(false);
+  const [started, setStarted] = useState(false);
   const [resolved, setResolved] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -18,7 +19,7 @@ export function CompletionButton({ kind, id, byTitle = false, className = "", ac
     fetch(path, { headers: authHeaders(), signal: controller.signal }).then(async (response) => {
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.errors || result.error || "Could not load read status");
-      setCompleted(result.data.completed); setResolved(result.data.id); onStatusChange?.(result.data.completed);
+      setCompleted(result.data.completed); setStarted(!!result.data.started); setResolved(result.data.id); onStatusChange?.(result.data.completed);
     }).catch((err) => { if (err.name !== "AbortError") setError(err.message); }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
     return () => controller.abort();
   }, [path, onStatusChange]);
@@ -28,6 +29,7 @@ export function CompletionButton({ kind, id, byTitle = false, className = "", ac
       if (event.detail.topic && byTitle && event.detail.topic === String(id)) { setCompleted(event.detail.completed); onStatusChange?.(event.detail.completed); return; }
       if (String(event.detail.id) !== String(resolved)) return;
       setCompleted(event.detail.completed);
+      setStarted(!!event.detail.started);
       onStatusChange?.(event.detail.completed);
       if (event.detail.firstCompletion && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) setCelebrate(true);
     };
@@ -43,18 +45,20 @@ export function CompletionButton({ kind, id, byTitle = false, className = "", ac
     if (busy) return;
     setBusy(true); setError("");
     try {
-      const response = await fetch(path, { method: completed ? "DELETE" : "PUT", headers: authHeaders() });
+      const response = await fetch(path, { method: completed ? "DELETE" : kind === "book" && !started ? "PATCH" : "PUT", headers: authHeaders() });
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.errors || result.error || "Could not save read status");
-      setCompleted(result.data.completed); setResolved(result.data.id); onStatusChange?.(result.data.completed);
+      setCompleted(result.data.completed); setStarted(!!result.data.started); setResolved(result.data.id); onStatusChange?.(result.data.completed);
       if (result.data.firstCompletion && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) setCelebrate(true);
       window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { ...result.data, kind, origin: origin.current } }));
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
+  const inProgress = kind === "book" && started && !completed;
+  const label = completed ? (kind === "book" ? "Finished. Mark not started" : "Mark unread") : inProgress ? "In progress. Mark finished" : kind === "book" ? "Not started. Start reading" : "Mark read";
   return <div className={className}>
     {celebrate && <Confetti />}
     <div hidden={!visible}>
-      <button type='button' onClick={toggle} disabled={busy} aria-label={completed ? "Mark unread" : "Mark read"} aria-pressed={completed} title={error || (completed ? "Mark unread" : "Mark read")} className={`flex items-center border disabled:opacity-50 ${action ? `min-h-10 rounded-xl text-sm font-semibold ${showLabel ? "w-full gap-2 px-3 py-2" : "w-12 justify-center"}` : "h-10 w-10 justify-center rounded-full shadow-sm"} ${completed ? "border-dr-success bg-dr-success text-white" : "border-dr-border bg-dr-surface text-dr-text-muted hover:text-dr-success"}`}><ion-icon name={completed ? "checkmark-outline" : "ellipse-outline"} className='shrink-0 text-xl' />{action && showLabel && <span>{completed ? "Mark unread" : "Mark read"}</span>}</button>
+      <button type='button' onClick={toggle} disabled={busy} aria-label={label} aria-pressed={kind === "book" ? undefined : completed} title={error || label} className={`flex items-center border disabled:opacity-50 ${action ? `min-h-10 rounded-xl text-sm font-semibold ${showLabel ? "w-full gap-2 px-3 py-2" : "w-12 justify-center"}` : "h-10 w-10 justify-center rounded-full shadow-sm"} ${completed ? "border-dr-success bg-dr-success text-white" : inProgress ? "border-yellow-400 bg-yellow-400 text-black" : "border-dr-border bg-dr-surface text-dr-text-muted hover:text-dr-success"}`}><ion-icon name={completed ? "checkmark-outline" : inProgress ? "hourglass-outline" : "ellipse-outline"} className='shrink-0 text-xl' aria-hidden='true' />{action && showLabel && <span>{label}</span>}</button>
       {error && <span role='alert' className='mt-1 block rounded-lg bg-dr-surface p-2 text-xs text-dr-danger shadow-lg'>{error}</span>}
     </div>
   </div>;

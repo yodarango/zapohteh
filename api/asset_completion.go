@@ -40,9 +40,10 @@ func AssetCompletionHandler(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	column := "course_id"
 	var found int64
+	var started bool
 	if kind == "book" {
 		column = "book_id"
-		err = tx.QueryRowContext(r.Context(), "SELECT id FROM books WHERE id=? AND user_id=? AND review_required=0 FOR SHARE", id, user).Scan(&found)
+		err = tx.QueryRowContext(r.Context(), "SELECT id, reading_started FROM books WHERE id=? AND user_id=? AND review_required=0 FOR UPDATE", id, user).Scan(&found, &started)
 	} else if kind == "audible" {
 		column = "audible_id"
 		err = tx.QueryRowContext(r.Context(), "SELECT id FROM audibles WHERE id=? AND user_id=? FOR SHARE", id, user).Scan(&found)
@@ -80,15 +81,40 @@ func AssetCompletionHandler(w http.ResponseWriter, r *http.Request) {
 		if err == nil && (kind == "course" || kind == "virtual") {
 			_, err = tx.ExecContext(r.Context(), "INSERT IGNORE INTO lesson_completions (user_id,course_id) VALUES (?,?)", user, id)
 		}
+		if err == nil && kind == "book" {
+			_, err = tx.ExecContext(r.Context(), "UPDATE books SET reading_started=1, current_page=COALESCE(total_pages,current_page) WHERE id=? AND user_id=?", id, user)
+			started = true
+		}
+	case http.MethodPatch:
+		if kind != "book" {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		_, err = tx.ExecContext(r.Context(), "UPDATE books SET reading_started=1 WHERE id=? AND user_id=?", id, user)
+		started = true
+		if err == nil {
+			var count int
+			err = tx.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM asset_read_status WHERE user_id=? AND book_id=?", user, id).Scan(&count)
+			completed = count > 0
+		}
 	case http.MethodDelete:
 		_, err = tx.ExecContext(r.Context(), "DELETE FROM asset_read_status WHERE user_id=? AND "+column+"=?", user, id)
+		if err == nil && kind == "book" {
+			_, err = tx.ExecContext(r.Context(), "UPDATE books SET reading_started=0, current_page=0 WHERE id=? AND user_id=?", id, user)
+			started = false
+		}
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
+	}
+	var currentPage int
+	var totalPages *int
+	if err == nil && kind == "book" {
+		err = tx.QueryRowContext(r.Context(), "SELECT current_page,total_pages FROM books WHERE id=? AND user_id=?", id, user).Scan(&currentPage, &totalPages)
 	}
 	if err != nil || tx.Commit() != nil {
 		sendJobResponse(w, 500, nil, "Could not save read status")
 		return
 	}
-	sendJobResponse(w, 200, map[string]any{"completed": completed, "firstCompletion": first, "id": id}, "")
+	sendJobResponse(w, 200, map[string]any{"completed": completed, "started": started, "currentPage": currentPage, "totalPages": totalPages, "firstCompletion": first, "id": id}, "")
 }

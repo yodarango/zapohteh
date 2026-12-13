@@ -1,3 +1,13 @@
+# Book reading progress
+
+Run `go run ./cmd/migrate` before restarting the backend after upgrading. Migration
+0021 adds per-book reading progress; existing read statuses are preserved.
+The book status button cycles from not started to in progress to finished and
+back to not started. Resetting clears the current page but keeps the total.
+On the book page, enter the total number of pages for your edition and the
+current page. Saving a nonzero page starts the book; reaching the last page
+does not automatically finish it. Use the status button to finish it.
+
 # My Library
 
 My Library catalogs physical books independently of courses and
