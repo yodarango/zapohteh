@@ -1,8 +1,8 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useRef, useState } from "react";
-import { Button, Switch } from "@ds";
+import { Button, Checkbox, Input, Switch, TextArea } from "@ds";
 import { CategoryTree } from "@components/shared";
-import { LibraryDialog, LibraryField, libraryControl } from "./LibraryDialog";
+import { LibraryDialog, LibraryField } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
 import { BookBatch } from "./BookBatch";
 import { libraryRequest } from "./libraryApi";
@@ -190,7 +190,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
             <span className='min-w-0 break-all'>{coverPhoto.name}</span>
           </div>}
           <div onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); upload(event.dataTransfer.files?.[0], true); }}>
-            <input ref={coverInput} type='file' accept='image/jpeg,image/png' className='sr-only' aria-label='Upload book cover photo' disabled={!!busy} onChange={(event) => { upload(event.target.files?.[0], true); event.target.value = ""; }} />
+            <Input ref={coverInput} type='file' accept='image/jpeg,image/png' className='sr-only' aria-label='Upload book cover photo' disabled={!!busy} onChange={(event) => { upload(event.target.files?.[0], true); event.target.value = ""; }} />
             <button type='button' disabled={!!busy} onClick={() => coverInput.current?.click()} className='flex h-[150px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-dr-border bg-dr-surface-light text-sm text-dr-text-muted transition-colors hover:border-dr-accent hover:text-dr-text disabled:opacity-50'>
               <ion-icon name='cloud-upload-outline' className='text-2xl' />
               {aiDetailsReady ? "Click or drop another cover photo" : "Click or drop a cover photo"}
@@ -222,17 +222,17 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
               {generated && <button type='button' className='block text-sm font-medium text-dr-accent' onClick={() => { update("coverImageId", generated.id); setCoverKind(generated.kind); }}>Use AI cover</button>}
               {form.coverImageId && <button type='button' className='block text-sm text-dr-text-muted' onClick={() => update("coverImageId", "")}>No thumbnail</button>}
               {form.originalImageId && <button type='button' disabled={!form.title.trim() || !form.author.trim()} className='block text-left text-sm font-medium text-dr-accent disabled:opacity-40' onClick={retryCover}>{generated ? "Regenerate" : "Generate"} cover</button>}
-              <LibraryField label='Upload thumbnail (optional)' hint='JPEG or PNG, up to 10 MB.'><input type='file' accept='image/jpeg,image/png' onChange={(event) => { upload(event.target.files?.[0], false); event.target.value = ""; }} className='w-full text-xs' /></LibraryField>
+              <LibraryField label='Upload thumbnail (optional)' hint='JPEG or PNG, up to 10 MB.'><Input type='file' accept='image/jpeg,image/png' onChange={(event) => { upload(event.target.files?.[0], false); event.target.value = ""; }} className='text-xs' /></LibraryField>
             </div>
             <div className='min-w-0 space-y-4'>
-              <LibraryField label='Name / title *'><input autoFocus={!!book || tab === "manual"} required maxLength={500} value={form.title} onChange={(event) => update("title", event.target.value)} className={libraryControl} /></LibraryField>
-              <LibraryField label='Author *'><input required maxLength={500} value={form.author} onChange={(event) => update("author", event.target.value)} className={libraryControl} /></LibraryField>
-              <LibraryField label='Description'><textarea rows={4} maxLength={15000} value={form.description} onChange={(event) => update("description", event.target.value)} className={libraryControl} /></LibraryField>
+              <LibraryField label='Name / title *'><Input autoFocus={!!book || tab === "manual"} required maxLength={500} value={form.title} onChange={(event) => update("title", event.target.value)} /></LibraryField>
+              <LibraryField label='Author *'><Input required maxLength={500} value={form.author} onChange={(event) => update("author", event.target.value)} /></LibraryField>
+              <LibraryField label='Description'><TextArea minRows={4} maxCharacters={15000} value={form.description} onChange={(event) => update("description", event.target.value)} /></LibraryField>
               <div className='grid gap-4 sm:grid-cols-2'>
-                <LibraryField label='ISBN (optional)'><input maxLength={20} value={form.isbn} onChange={(event) => update("isbn", event.target.value)} className={libraryControl} /></LibraryField>
-                <LibraryField label='Publication date (optional)' hint='YYYY, YYYY-MM, or YYYY-MM-DD'><input maxLength={10} placeholder='e.g. 1892' value={form.publicationDate} onChange={(event) => update("publicationDate", event.target.value)} className={libraryControl} /></LibraryField>
+                <LibraryField label='ISBN (optional)'><Input maxLength={20} value={form.isbn} onChange={(event) => update("isbn", event.target.value)} /></LibraryField>
+                <LibraryField label='Publication date (optional)' hint='YYYY, YYYY-MM, or YYYY-MM-DD'><Input maxLength={10} placeholder='e.g. 1892' value={form.publicationDate} onChange={(event) => update("publicationDate", event.target.value)} /></LibraryField>
               </div>
-              <LibraryField label='Physical location (optional)' hint='Leave blank for books you plan to buy.'><input maxLength={500} placeholder='Study · bookcase B · shelf 3' value={form.location} onChange={(event) => update("location", event.target.value)} className={libraryControl} /></LibraryField>
+              <LibraryField label='Physical location (optional)' hint='Leave blank for books you plan to buy.'><Input maxLength={500} placeholder='Study · bookcase B · shelf 3' value={form.location} onChange={(event) => update("location", event.target.value)} /></LibraryField>
             </div>
           </fieldset>
           <fieldset disabled={!!busy} className='space-y-3'>
@@ -242,18 +242,18 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
             </div>
             {form.chapters.map((chapter, index) => <div key={index} className='space-y-2 rounded-xl border border-dr-border p-3'>
               <div className='flex items-center justify-between gap-2'><span className='text-sm font-semibold'>Chapter {index + 1}</span><button type='button' onClick={() => update("chapters", form.chapters.filter((_, i) => i !== index))} className='text-sm text-dr-danger'>Remove</button></div>
-              <LibraryField label='Chapter title'><input required maxLength={500} value={chapter.title} onChange={(event) => update("chapters", form.chapters.map((item, i) => i === index ? { ...item, title: event.target.value } : item))} className={libraryControl} /></LibraryField>
-              {!aiAccordion && <LibraryField label='Summary'><textarea required rows={8} maxLength={8000} value={chapter.summary} onChange={(event) => update("chapters", form.chapters.map((item, i) => i === index ? { ...item, summary: event.target.value } : item))} className={libraryControl} /></LibraryField>}
+              <LibraryField label='Chapter title'><Input required maxLength={500} value={chapter.title} onChange={(event) => update("chapters", form.chapters.map((item, i) => i === index ? { ...item, title: event.target.value } : item))} /></LibraryField>
+              {!aiAccordion && <LibraryField label='Summary'><TextArea required minRows={8} maxCharacters={8000} value={chapter.summary} onChange={(event) => update("chapters", form.chapters.map((item, i) => i === index ? { ...item, summary: event.target.value } : item))} /></LibraryField>}
             </div>)}
             {!aiAccordion && <button type='button' disabled={form.chapters.length >= 200} onClick={() => update("chapters", [...form.chapters, { title: "", summary: "" }])} className='text-sm font-medium text-dr-accent disabled:opacity-40'>Add chapter</button>}
           </fieldset>
           <fieldset disabled={!!busy} className='grid gap-4 sm:grid-cols-2'>
-            <div><h3 className='mb-2 text-sm font-semibold'>Subjects</h3><div className='max-h-48 overflow-y-auto rounded-xl border border-dr-border p-3'>
+            <div><h3 className='mb-2 text-sm font-semibold'>Subjects</h3><div className='rounded-xl border border-dr-border p-3'>
               <CategoryTree categories={categories} selectedIds={form.categoryIds} onToggle={(id) => toggle("categoryIds", id)} disabled={!!busy} />
               {!categories.length && <p className='text-xs text-dr-text-muted'>Create subjects in Organization to organize books.</p>}
             </div></div>
             <div><h3 className='mb-2 text-sm font-semibold'>Lists</h3><div className='max-h-48 space-y-2 overflow-y-auto rounded-xl border border-dr-border p-3'>
-              {lists.map((list) => <label key={list.id} title={list.description} className='flex items-center gap-2 text-sm'><input type='checkbox' checked={form.listIds.includes(list.id)} onChange={() => toggle("listIds", list.id)} className='accent-dr-accent' /><ion-icon name={list.icon} aria-hidden='true' /><span>{list.name}</span></label>)}
+              {lists.map((list) => <Checkbox key={list.id} title={list.description} checked={form.listIds.includes(list.id)} onChange={() => toggle("listIds", list.id)} disabled={!!busy} className='flex'><ion-icon name={list.icon} aria-hidden='true' /><span>{list.name}</span></Checkbox>)}
               {!lists.length && <p className='text-xs text-dr-text-muted'>Create lists such as Favorites or To Buy from My Library.</p>}
             </div></div>
           </fieldset>

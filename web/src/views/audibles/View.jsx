@@ -1,12 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { API_BASE, ROUTE_AUDIBLES } from "@constants";
-import { CompletionButton, ContentRating, ContentLinks } from "@components/shared";
-import { Tooltip } from "@ds";
+import { CategoryTree, CompletionButton, ContentRating, ContentLinks } from "@components/shared";
+import { Button, Input, Select, Tooltip } from "@ds";
 import { authHeaders } from "@utils";
-import { categoryPath, libraryRequest } from "../library/libraryApi";
-
-const control = "w-full rounded-xl border border-dr-border bg-dr-surface px-3 py-2 text-dr-text";
+import { libraryRequest } from "../library/libraryApi";
 
 async function audibleRequest(path = "", options = {}) {
   const response = await fetch(`${API_BASE}/audibles${path}`, { ...options, headers: authHeaders(options.body instanceof FormData ? null : "application/json") });
@@ -26,7 +24,7 @@ export function AudiblesView() {
     return () => controller.abort();
   }, []);
   return <main className='mx-auto max-w-7xl p-5 sm:p-8'>
-    <header className='mb-6 flex items-center justify-between gap-4'><h1 className='text-2xl font-bold text-dr-text'>Audibles</h1><Link to={`${ROUTE_AUDIBLES}/new`} className='rounded-xl bg-dr-accent px-4 py-2 font-semibold text-white'>Create audible</Link></header>
+    <header className='mb-6 flex items-center gap-2'><h1 className='text-2xl font-bold text-dr-text'>Audibles</h1><Link to={`${ROUTE_AUDIBLES}/new`} aria-label='Add audible' title='Add audible' className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light'><ion-icon name='add-outline' className='text-2xl' aria-hidden='true' /></Link></header>
     {error && <p role='alert' className='mb-4 text-dr-danger'>{error}</p>}
     {loading ? <p role='status'>Loading audibles…</p> : !items.length ? <p className='text-dr-text-muted'>No audibles yet. Upload an audio file to get started.</p> : <div className='grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'>
       {items.map((item) => <article key={item.id} className='min-w-0'>
@@ -55,6 +53,7 @@ export function AudibleFormView() {
   }, [id]);
   const submit = async (event) => {
     event.preventDefault(); setError("");
+    if (!materialType || !subjectId) { setError("Choose a type and a subject."); return; }
     if (!id && (!file || file.size === 0 || file.size > 100 * 1024 * 1024)) { setError("Choose an audio file up to 100 MB."); return; }
     setBusy(true);
     try {
@@ -64,11 +63,11 @@ export function AudibleFormView() {
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
   return <main className='mx-auto max-w-2xl p-5 sm:p-8'><Link to={ROUTE_AUDIBLES} className='text-sm text-dr-accent'>Back to audibles</Link><h1 className='my-5 text-2xl font-bold'>{id ? "Edit audible" : "Create audible"}</h1>{error && <p role='alert' className='mb-4 text-dr-danger'>{error}</p>}{loading ? <p>Loading…</p> : <form onSubmit={submit} className='space-y-5'>
-    <label className='block space-y-1'><span className='font-semibold'>Type *</span><select required value={materialType} onChange={(event) => setMaterialType(event.target.value)} className={control}><option value=''>Choose a type</option><option value='book'>Book</option><option value='article'>Article</option><option value='blog'>Blog</option></select></label>
-    <label className='block space-y-1'><span className='font-semibold'>Name {id ? "*" : "(optional)"}</span><input required={!!id} maxLength={500} value={title} onChange={(event) => setTitle(event.target.value)} placeholder='Defaults to the filename' className={control} /></label>
-    <label className='block space-y-1'><span className='font-semibold'>Subject *</span><select required value={subjectId} onChange={(event) => setSubjectId(event.target.value)} className={control}><option value=''>Choose a subject</option>{categories.map((category) => <option key={category.id} value={category.id}>{categoryPath(category, categories)}</option>)}</select>{!categories.length && <span className='block text-sm text-dr-text-muted'>Create a subject in Organization first.</span>}</label>
-    {!id && <label className='block space-y-1'><span className='font-semibold'>Audio file * (100 MB maximum)</span><input required type='file' accept='audio/*,.mp3,.m4a,.wav,.ogg,.flac' onChange={(event) => setFile(event.target.files?.[0] || null)} className={control} /></label>}
+    <Select label='Type *' placeholder='Choose a type' value={materialType} onChange={setMaterialType} disabled={busy} options={[{ value: "book", label: "Book" }, { value: "article", label: "Article" }, { value: "blog", label: "Blog" }]} />
+    <label className='block space-y-1'><span className='font-semibold'>Name {id ? "*" : "(optional)"}</span><Input required={!!id} maxLength={500} value={title} onChange={(event) => setTitle(event.target.value)} placeholder='Defaults to the filename' disabled={busy} /></label>
+    <fieldset disabled={busy} className='space-y-2'><legend className='font-semibold'>Subject * <span className='text-sm font-normal text-dr-text-muted'>(choose one)</span></legend>{categories.length ? <CategoryTree categories={categories} selectedIds={subjectId ? [Number(subjectId)] : []} onToggle={(value) => setSubjectId((current) => current === String(value) ? "" : String(value))} disabled={busy} /> : <p className='text-sm text-dr-text-muted'>Create a subject in Organization first.</p>}</fieldset>
+    {!id && <label className='block space-y-1'><span className='font-semibold'>Audio file * (100 MB maximum)</span><Input required type='file' accept='audio/*,.mp3,.m4a,.wav,.ogg,.flac' onChange={(event) => setFile(event.target.files?.[0] || null)} disabled={busy} /></label>}
     {id && <ContentLinks kind='audible' id={id} />}
-    <button type='submit' disabled={busy} className='rounded-xl bg-dr-accent px-5 py-2 font-semibold text-white disabled:opacity-50'>{busy ? "Saving…" : "Save audible"}</button>
+    <Button primary type='submit' disabled={busy}>{busy ? "Saving…" : "Save audible"}</Button>
   </form>}</main>;
 }

@@ -2,11 +2,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ROUTE_LIBRARY_BOOKS } from "@constants";
-import { Button } from "@ds";
+import { Button, Input } from "@ds";
 import { CompletionButton } from "@components/shared";
 import { BookDetailsPanel } from "./BookDetailsPanel";
 import { BookExcerpts } from "./BookExcerpts";
-import { LibraryDialog, LibraryField, libraryControl } from "./LibraryDialog";
+import { LibraryDialog, LibraryField } from "./LibraryDialog";
 import { libraryRequest } from "./libraryApi";
 
 export function LibraryBookView() {
@@ -352,8 +352,8 @@ function BookPageProgress({ book }) {
     <p className='mt-1 text-sm text-dr-text-muted'>{book.isRead ? "Finished" : book.readingStarted ? "In progress" : "Not started"}{book.totalPages ? ` · ${book.currentPage} of ${book.totalPages} pages (${percent}%)` : " · Enter the page count for your edition."}</p>
     {book.totalPages && <div role='progressbar' aria-label='Pages read' aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className='mt-2 h-2 overflow-hidden rounded-full bg-dr-border'><div className='h-full bg-dr-accent' style={{ width: `${percent}%` }} /></div>}
     <form onSubmit={save} className='mt-3 flex flex-wrap items-end gap-3'>
-      <div className='w-32'><LibraryField label='Current page'><input type='number' required min='0' max={totalPages || 1000000} step='1' value={currentPage} onChange={(event) => setCurrentPage(event.target.value)} className={libraryControl} /></LibraryField></div>
-      <div className='w-32'><LibraryField label='Total pages'><input type='number' required min='1' max='1000000' step='1' value={totalPages} onChange={(event) => setTotalPages(event.target.value)} className={libraryControl} /></LibraryField></div>
+      <div className='w-32'><LibraryField label='Current page'><Input type='number' required min='0' max={totalPages || 1000000} step='1' value={currentPage} onChange={(event) => setCurrentPage(event.target.value)} /></LibraryField></div>
+      <div className='w-32'><LibraryField label='Total pages'><Input type='number' required min='1' max='1000000' step='1' value={totalPages} onChange={(event) => setTotalPages(event.target.value)} /></LibraryField></div>
       <Button secondary type='submit' disabled={busy}>{busy ? "Saving…" : "Save progress"}</Button>
     </form>
     <p className='mt-2 text-xs text-dr-text-muted'>Use the status button to mark this book finished or reset it.</p>

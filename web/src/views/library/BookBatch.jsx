@@ -1,7 +1,7 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useRef, useState } from "react";
 import { useBlocker } from "react-router-dom";
-import { Switch } from "@ds";
+import { Input, Switch } from "@ds";
 import { libraryRequest } from "./libraryApi";
 
 export function BookBatch({ onPendingChange, autoSubjects }) {
@@ -103,7 +103,7 @@ export function BookBatch({ onPendingChange, autoSubjects }) {
     <p className='text-sm text-dr-text-muted'>Add photos as quickly as you like. Books are processed one at a time and saved for review. Keep this page open until the queue finishes; leaving or refreshing loses unfinished photos.</p>
     <div className='flex items-center gap-3 text-sm'><Switch id='batch-artistic-cover' size='small' checked={artistic} onChange={setArtistic} /><label htmlFor='batch-artistic-cover'>Allow original artwork for photos added from now on.</label></div>
     <div onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); add(event.dataTransfer.files); }}>
-      <input ref={input} type='file' accept='image/jpeg,image/png' multiple className='sr-only' aria-label='Add book cover photos to queue' onChange={(event) => { add(event.target.files); event.target.value = ""; }} />
+      <Input ref={input} type='file' accept='image/jpeg,image/png' multiple className='sr-only' aria-label='Add book cover photos to queue' onChange={(event) => { add(event.target.files); event.target.value = ""; }} />
       <button type='button' onClick={() => input.current?.click()} className='flex min-h-28 w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-dr-border bg-dr-surface-light p-3 text-sm text-dr-text-muted hover:border-dr-accent'><ion-icon name='cloud-upload-outline' className='text-2xl' aria-hidden='true' />Click or drop cover photos to add to queue<span className='text-xs'>JPEG or PNG · Up to 10 MB each · Photos are sent to the compression service and AI provider</span></button>
     </div>
     {error && <p role='alert' className='text-sm text-dr-danger'>{error}</p>}
