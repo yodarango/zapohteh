@@ -24,3 +24,23 @@ the recording changes.
 Links are managed from each content item's editor. They apply to owner-owned items
 only, are saved separately from the surrounding form, and reject targets already in
 another group. Deleting an item clears its reference without deleting its reciprocals.
+
+## Tanjreen imports
+
+Back up the database before running `go run ./cmd/migrate` for migration 0022,
+then restart the backend and rebuild the web app. The From Tanjreen tab accepts a
+finished folder ZIP exported by Tanjreen, up to 150 MiB. It expects the audio,
+`<name>.txt`, `<name>.jpg`, and `<name>.description.txt` to share a basename.
+Tanjreen creates the cover and description during Audiobookshelf enrichment, so
+wait for that process to finish before downloading. Audio is limited to 100 MiB,
+cover to 10 MiB, and Virtual text to 25 MiB. The description and subject names
+are sent to the configured AI provider; the first matching subject is assigned
+to the audible, whose type is Book. Create subjects first.
+
+The optional Virtual is queued after the audible is saved. Its job appears on
+the Virtual import page; it uses the audible's title, subject, and cover without
+generating another cover or selecting subjects again. Tanjreen's exported text
+may already have been sanitized or translated, depending on its settings; it is
+not necessarily the unprocessed source. Covers are served as public image URLs,
+like existing Virtual covers. If queuing fails, the audible remains saved and
+the page reports that the Virtual must be imported separately.

@@ -24,6 +24,16 @@ files can be previewed and downloaded but not deleted from Assets. Image preview
 support zoom and pan. Generated lesson text is stored as lesson content, not as an
 attachment, and is not listed as a separate file.
 
+PDF previews use the browser's built-in PDF viewer without an iframe sandbox,
+because Chromium blocks its PDF viewer inside sandboxed frames. Only open PDFs
+you trust; browser-specific PDF features and security settings apply. HTML and
+other preview isolation is unchanged.
+
+New Virtuals imported from a PDF also retain the original PDF in Assets using
+its uploaded filename. It is a regular private attachment: the owner can delete
+it, and accepted collaborators can preview or download it. This does not recover
+PDFs from older imports whose temporary uploads have already been removed.
+
 ## Storage and deployment
 
 MySQL migration `0003_lesson_files.sql` adds attachment metadata, not file blobs.

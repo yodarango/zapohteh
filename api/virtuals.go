@@ -74,5 +74,9 @@ func VirtualCheckpointHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("Could not record lesson completion: %v", err)
 	}
-	sendJobResponse(w, http.StatusOK, map[string]interface{}{"revision": checkpoint.Revision, "wordIndex": checkpoint.WordIndex, "wordCount": checkpoint.WordCount, "firstCompletion": firstCompletion}, "")
+	var targets []models.LinkedStatusTarget
+	if firstCompletion {
+		targets, _ = models.ReadLinkedStatusTargets(r.Context(), user.Id, "virtual", int64(courseID))
+	}
+	sendJobResponse(w, http.StatusOK, map[string]interface{}{"revision": checkpoint.Revision, "wordIndex": checkpoint.WordIndex, "wordCount": checkpoint.WordCount, "firstCompletion": firstCompletion, "targets": targets}, "")
 }

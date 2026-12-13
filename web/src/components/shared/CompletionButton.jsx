@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { API_BASE } from "@constants";
 import { authHeaders } from "@utils";
 import { Confetti } from "@ds";
+import { isLinkedTarget, notifyLinkedCompletion } from "./linkedStatus";
 
 export function CompletionButton({ kind, id, byTitle = false, className = "", action = false, visible = true, showLabel = true, onStatusChange }) {
   const [completed, setCompleted] = useState(false);
@@ -37,6 +38,18 @@ export function CompletionButton({ kind, id, byTitle = false, className = "", ac
     return () => window.removeEventListener("asset-completion-saved", sync);
   }, [kind, resolved, byTitle, id, onStatusChange]);
   useEffect(() => {
+    const refresh = (event) => {
+      if (!isLinkedTarget(event.detail.targets, kind, resolved)) return;
+      fetch(path, { headers: authHeaders() }).then((response) => response.json()).then((result) => {
+        if (!result.success) return;
+        setCompleted(result.data.completed); setStarted(!!result.data.started); onStatusChange?.(result.data.completed);
+        window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { ...result.data, kind, origin: origin.current } }));
+      }).catch(() => {});
+    };
+    window.addEventListener("linked-status-refresh", refresh);
+    return () => window.removeEventListener("linked-status-refresh", refresh);
+  }, [kind, resolved, path, onStatusChange]);
+  useEffect(() => {
     if (!celebrate) return;
     const timer = setTimeout(() => setCelebrate(false), 3500);
     return () => clearTimeout(timer);
@@ -50,7 +63,9 @@ export function CompletionButton({ kind, id, byTitle = false, className = "", ac
       if (!response.ok || !result.success) throw new Error(result.errors || result.error || "Could not save read status");
       setCompleted(result.data.completed); setStarted(!!result.data.started); setResolved(result.data.id); onStatusChange?.(result.data.completed);
       if (result.data.firstCompletion && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) setCelebrate(true);
-      window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { ...result.data, kind, origin: origin.current } }));
+      const source = { ...result.data, kind, origin: origin.current };
+      if (result.data.targets?.length) notifyLinkedCompletion(result.data.targets, result.data.completed, source);
+      else window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: source }));
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
   const inProgress = kind === "book" && started && !completed;

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
@@ -169,6 +170,11 @@ func syncNarratedAudible(courseID int64, owner uint, title, material string, sub
 	}
 	if err != nil {
 		return err
+	}
+	if groupID == 0 || !existing.Valid {
+		if err = models.ReconcileLinkedStatus(context.Background(), tx, owner, "virtual", courseID); err != nil {
+			return err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return err

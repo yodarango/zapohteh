@@ -152,9 +152,18 @@ func ContentLinksHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 409, nil, "Could not save links; content may already be linked")
 		return
 	}
+	if err = models.ReconcileLinkedStatus(r.Context(), tx, user, kind, id); err != nil {
+		sendJobResponse(w, 500, nil, "Could not synchronize linked content")
+		return
+	}
+	targets, err := models.LinkedStatusTargets(r.Context(), tx, user, kind, id)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not load linked content")
+		return
+	}
 	if tx.Commit() != nil {
 		sendJobResponse(w, 500, nil, "Could not save links")
 		return
 	}
-	sendJobResponse(w, 200, nil, "")
+	sendJobResponse(w, 200, map[string]any{"targets": targets}, "")
 }

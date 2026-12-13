@@ -44,6 +44,8 @@ type Research struct {
 	// SourceContent is the text extracted from the import source. Web image
 	// placeholders become [IMAGE_N] tokens after the images are saved.
 	SourceContent string `json:"-"`
+	// SkipCoverGeneration is used when an import already has a cover.
+	SkipCoverGeneration bool `json:"-"`
 	// SourceImages holds the images extracted from the import source. Each
 	// Token matches an [IMAGE_N] marker in SourceContent.
 	SourceImages []SourceImage `json:"-"`

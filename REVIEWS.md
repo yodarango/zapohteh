@@ -29,6 +29,15 @@ Authenticated routes:
 Books are owner-only. Lessons permit the owner and accepted collaborators, with
 each user restricted to their own review. Incorrect content types are rejected.
 
+For owner-linked books, courses, virtuals, and audibles, saving or clearing a
+rating applies to every item in the group. Marking any item finished or unread
+likewise updates the whole group; checkpoints and audio positions stay separate.
+On linking existing items, the most recently updated rating is retained and any
+finished item makes the group finished. Unlinking leaves each item's current
+rating and status in place. Collaborators' ratings and completion remain personal
+and do not propagate to the owner's linked items. Existing links are reconciled
+when their links are saved again or when a rating or completion is changed.
+
 ## Shared components
 
 `web/src/components/shared/StarRating.jsx` is a controlled, API-independent input

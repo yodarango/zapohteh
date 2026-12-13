@@ -4,6 +4,7 @@ import { API_BASE } from "@constants";
 import { Modal } from "@ds";
 import { authHeaders } from "@utils";
 import { StarRating } from "./StarRating";
+import { isLinkedTarget, notifyLinkedCompletion, notifyLinkedRefresh } from "./linkedStatus";
 
 async function requestRating(path, options = {}) {
   const response = await fetch(`${API_BASE}/reviews/${path}`, {
@@ -15,17 +16,10 @@ async function requestRating(path, options = {}) {
     throw new Error(
       result?.errors || "Could not save your rating. Please try again.",
     );
-  if (result.data.completed)
-    window.dispatchEvent(
-      new CustomEvent("asset-completion-saved", {
-        detail: {
-          kind: "course",
-          id: result.data.id,
-          completed: true,
-          firstCompletion: result.data.firstCompletion,
-        },
-      }),
-    );
+  if (options.method === "PUT" || options.method === "DELETE") {
+    if (result.data.completed) notifyLinkedCompletion(result.data.targets, true, { kind: "course", id: result.data.id, firstCompletion: result.data.firstCompletion });
+    notifyLinkedRefresh(result.data.targets);
+  }
   return result.data.rating;
 }
 
@@ -37,10 +31,10 @@ export function ContentRating({
 }) {
   const path = `${contentType}/${encodeURIComponent(contentId)}${byTitle ? "?byTitle=1" : ""}`;
   // Keyed children keep old requests from updating a newly navigated item.
-  return <RatingEditor key={path} path={path} label={label} />;
+  return <RatingEditor key={path} path={path} label={label} contentType={contentType} contentId={contentId} byTitle={byTitle} />;
 }
 
-function RatingEditor({ path, label }) {
+function RatingEditor({ path, label, contentType, contentId, byTitle }) {
   const [rating, setRating] = useState(null);
   const [draft, setDraft] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -51,6 +45,7 @@ function RatingEditor({ path, label }) {
   const [isOpen, setIsOpen] = useState(false);
   const origin = useRef({});
   const remotePending = useRef(false);
+  const refreshPending = useRef(false);
   const ratingRef = useRef(rating);
   const draftRef = useRef(draft);
   const savingRef = useRef(false);
@@ -90,6 +85,29 @@ function RatingEditor({ path, label }) {
       window.removeEventListener("content-rating-saved", sync);
     };
   }, [path, attempt]);
+
+  useEffect(() => {
+    const refresh = (event) => {
+      // Title routes use a different identifier; refetch them conservatively.
+      if (!byTitle && !isLinkedTarget(event.detail.targets, contentType, contentId)) return;
+      if (savingRef.current || draftRef.current !== ratingRef.current) { refreshPending.current = true; return; }
+      requestRating(path).then((value) => {
+        if (savingRef.current || draftRef.current !== ratingRef.current) { refreshPending.current = true; return; }
+        setRating(value); setDraft(value);
+      }).catch(() => {});
+    };
+    window.addEventListener("linked-status-refresh", refresh);
+    return () => window.removeEventListener("linked-status-refresh", refresh);
+  }, [path, contentType, contentId, byTitle]);
+
+  useEffect(() => {
+    if (!refreshPending.current || saving || draft !== rating) return;
+    refreshPending.current = false;
+    requestRating(path).then((value) => {
+      if (savingRef.current || draftRef.current !== ratingRef.current) { refreshPending.current = true; return; }
+      setRating(value); setDraft(value);
+    }).catch(() => {});
+  }, [draft, rating, saving, path]);
 
   const save = async (value) => {
     const previous = rating;

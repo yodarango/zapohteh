@@ -280,6 +280,9 @@ func (r *Research) runImport() error {
 	// final step: create a cover image for the imported lesson, mirroring the
 	// AI research flow. Best-effort only: a failure here must not fail the
 	// import since the lesson content itself is already written.
+	if r.SkipCoverGeneration {
+		return nil
+	}
 	if r.OnCoverImage != nil {
 		r.OnCoverImage("start", "")
 	}

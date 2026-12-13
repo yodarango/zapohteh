@@ -23,20 +23,22 @@ import (
 )
 
 type courseJobInput struct {
-	Source       string `json:"source"`
-	Title        string `json:"title"`
-	Input        string `json:"input"`
-	URL          string `json:"url"`
-	Level        string `json:"level"`
-	Language     string `json:"language"`
-	TranslateTo  string `json:"translateTo"`
-	MaterialType string `json:"materialType"`
-	WritingStyle string `json:"writingStyle"`
-	SearchWeb    bool   `json:"searchWeb"`
-	SubjectIDs   []int  `json:"subjectIds"`
-	AutoSubjects bool   `json:"autoSubjects"`
-	NotifyEmail  bool   `json:"notifyEmail"`
-	RequestKey   string `json:"requestKey"`
+	Source            string `json:"source"`
+	Title             string `json:"title"`
+	Input             string `json:"input"`
+	URL               string `json:"url"`
+	Level             string `json:"level"`
+	Language          string `json:"language"`
+	TranslateTo       string `json:"translateTo"`
+	MaterialType      string `json:"materialType"`
+	WritingStyle      string `json:"writingStyle"`
+	SearchWeb         bool   `json:"searchWeb"`
+	SubjectIDs        []int  `json:"subjectIds"`
+	AutoSubjects      bool   `json:"autoSubjects"`
+	NotifyEmail       bool   `json:"notifyEmail"`
+	RequestKey        string `json:"requestKey"`
+	TanjreenAudibleID int64  `json:"tanjreenAudibleId,omitempty"`
+	OriginalFilename  string `json:"originalFilename,omitempty"`
 }
 
 // Prevent orphan cleanup from racing with a PDF upload before its job is recorded.
@@ -165,6 +167,7 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		input = courseJobInput{Source: "doc", Title: r.FormValue("title"), Language: r.FormValue("language"), TranslateTo: r.FormValue("translateTo"), MaterialType: r.FormValue("materialType"), WritingStyle: r.FormValue("writingStyle"), SubjectIDs: parseIntList(r.FormValue("subjectIds")), AutoSubjects: r.FormValue("autoSubjects") == "true", NotifyEmail: r.FormValue("notifyEmail") == "true", RequestKey: r.FormValue("requestKey")}
+		input.OriginalFilename = sourcePDFFilename(header.Filename)
 		if strings.TrimSpace(input.Title) == "" {
 			input.Title = strings.TrimSuffix(header.Filename, filepath.Ext(header.Filename))
 		}
@@ -210,6 +213,10 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 	} else {
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			sendJobResponse(w, 400, nil, "Invalid job request")
+			return
+		}
+		if input.TanjreenAudibleID != 0 {
 			sendJobResponse(w, 400, nil, "Invalid job request")
 			return
 		}
@@ -462,7 +469,16 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 	progress := func(phase, detail string) {
 		update(`UPDATE course_jobs SET phase=?,detail=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`, phase, detail)
 	}
-	research := models.Research{Title: input.Title, Topic: input.Input, Level: input.Level, Language: input.Language, WritingStyle: input.WritingStyle, SearchWeb: input.SearchWeb, SubjectIDs: input.SubjectIDs, UserID: userID}
+	var importedCover string
+	if input.TanjreenAudibleID != 0 {
+		var subject int
+		if err := db.QueryRow(`SELECT title,material_type,subject_id,COALESCE(cover_image_path,'') FROM audibles WHERE id=? AND user_id=?`, input.TanjreenAudibleID, userID).Scan(&input.Title, &input.MaterialType, &subject, &importedCover); err != nil {
+			return fmt.Errorf("could not load the imported audible: %w", err)
+		}
+		input.SubjectIDs = []int{subject}
+		input.AutoSubjects = false
+	}
+	research := models.Research{Title: input.Title, Topic: input.Input, Level: input.Level, Language: input.Language, WritingStyle: input.WritingStyle, SearchWeb: input.SearchWeb, SubjectIDs: input.SubjectIDs, UserID: userID, SkipCoverGeneration: input.TanjreenAudibleID != 0}
 	if input.Source != "ai" {
 		research.SourceType = input.Source
 		progress("extract", "Extracting source content")
@@ -472,7 +488,11 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 			var data []byte
 			data, err = os.ReadFile(uploadPath)
 			if err == nil {
-				err = research.ExtractPDFSource(data, extractProgress)
+				if input.TanjreenAudibleID != 0 {
+					research.SourceContent = string(data)
+				} else {
+					err = research.ExtractPDFSource(data, extractProgress)
+				}
 			}
 		} else {
 			err = research.ExtractWebSource(input.URL, extractProgress)
@@ -498,6 +518,30 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 	progress("reserve", "Reserving course title")
 	if err := models.CreateImportedCourse(userID, research.Title, research.Language, input.Source, input.MaterialType); err != nil {
 		return err
+	}
+	if input.Source == "doc" && input.TanjreenAudibleID == 0 {
+		progress("save", "Saving original PDF to assets")
+		file, err := os.Open(uploadPath)
+		if err != nil {
+			return fmt.Errorf("could not open original PDF for assets: %w", err)
+		}
+		name := input.OriginalFilename
+		if name == "" {
+			name = research.Title + ".pdf"
+		}
+		err = saveSourcePDF(context.Background(), userID, research.Title, name, file)
+		closeErr := file.Close()
+		if err != nil {
+			return fmt.Errorf("could not save original PDF to assets: %w", err)
+		}
+		if closeErr != nil {
+			return fmt.Errorf("could not close original PDF: %w", closeErr)
+		}
+	}
+	if input.TanjreenAudibleID != 0 {
+		if err := models.SetCoverImagePath(userID, research.Title, importedCover); err != nil {
+			return err
+		}
 	}
 	if input.Source == "web" {
 		if err := research.SaveWebSourceImages(func(_ string, detail string) { progress("extract", detail) }); err != nil {
@@ -536,6 +580,26 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 	}
 	if len(input.SubjectIDs) > 0 {
 		if err := models.SetCourseSubjects(userID, research.Title, input.SubjectIDs); err != nil {
+			return err
+		}
+	}
+	if input.TanjreenAudibleID != 0 {
+		tx, err := db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		result, err := tx.Exec(`INSERT INTO content_links (user_id,virtual_id,audible_id) SELECT ?,c.id,a.id FROM courses c JOIN audibles a ON a.user_id=c.user_id WHERE c.user_id=? AND c.title=? AND a.id=?`, userID, userID, research.Title, input.TanjreenAudibleID)
+		if err != nil {
+			return fmt.Errorf("virtual created but could not link it to the audible: %w", err)
+		}
+		if count, err := result.RowsAffected(); err != nil || count != 1 {
+			return fmt.Errorf("virtual created but the audible could not be linked")
+		}
+		if err = models.ReconcileLinkedStatus(context.Background(), tx, userID, "audible", input.TanjreenAudibleID); err != nil {
+			return err
+		}
+		if err = tx.Commit(); err != nil {
 			return err
 		}
 	}

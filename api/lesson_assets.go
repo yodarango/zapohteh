@@ -12,7 +12,7 @@ import (
 	"zapohteh/internal/utils"
 )
 
-var lessonAssetPath = regexp.MustCompile(`^user_[0-9]+/(?:[^/]+/sounds/narration\.mp3|[^/]+/images/[^/]+\.(png|webp|jpg|jpeg|gif)|images/courses/[^/]+/[^/]+\.(png|webp|jpg|jpeg|gif))$`)
+var lessonAssetPath = regexp.MustCompile(`^user_[0-9]+/(?:[^/]+/sounds/narration\.mp3|[^/]+/images/[^/]+\.(png|webp|jpg|jpeg|gif)|images/courses/[^/]+/[^/]+\.(png|webp|jpg|jpeg|gif)|images/audibles/[a-f0-9]{32}\.(png|jpg))$`)
 
 // serveLessonAsset preserves existing public media URLs without publishing the
 // database, source documents, directory listings, or executable uploaded content.

@@ -24,6 +24,7 @@ func Router() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/audibles", models.Authenticate(AudiblesHandler))
 	mux.HandleFunc("POST /api/audibles", models.Authenticate(AudiblesHandler))
+	mux.HandleFunc("POST /api/audibles/tanjreen", models.Authenticate(TanjreenImportHandler))
 	mux.HandleFunc("PUT /api/audibles/{id}", models.Authenticate(AudibleHandler))
 	mux.HandleFunc("DELETE /api/audibles/{id}", models.Authenticate(AudibleHandler))
 	mux.HandleFunc("GET /api/audibles/{id}/audio", models.Authenticate(AudibleAudioHandler))
@@ -1344,17 +1345,21 @@ func PostReadingProgress(w http.ResponseWriter, r *http.Request) {
 	}
 
 	firstCompletion := false
+	var completionTargets []models.LinkedStatusTarget
 	if requestBody.Read {
 		ownerID, courseID, _, accessErr := models.ResolveCourseAccess(authUser.Id, requestBody.Course)
 		if accessErr == nil {
 			var completionErr error
 			firstCompletion, completionErr = models.RecordLessonCompletion(authUser.Id, ownerID, courseID, requestBody.Course)
+			if firstCompletion {
+				completionTargets, _ = models.ReadLinkedStatusTargets(r.Context(), authUser.Id, "course", int64(courseID))
+			}
 			if completionErr != nil {
 				log.Printf("Could not record lesson completion: %v", completionErr)
 			}
 		}
 	}
-	httpResponse.Data = map[string]bool{"read": requestBody.Read, "firstCompletion": firstCompletion}
+	httpResponse.Data = map[string]any{"read": requestBody.Read, "firstCompletion": firstCompletion, "targets": completionTargets}
 	httpResponse.Success = true
 	httpResponse.Error = nil
 	httpResponse.Send(w)

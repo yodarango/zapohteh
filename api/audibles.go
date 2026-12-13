@@ -62,7 +62,7 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 	user := libraryUser(r)
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodGet {
-		rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT a.id,a.title,COALESCE(a.material_type,''),COALESCE(a.subject_id,0),COALESCE(c.cover_image_path,'') FROM audibles a LEFT JOIN courses c ON c.id=a.source_virtual_id WHERE a.user_id=? ORDER BY a.created_at DESC,a.id DESC`, user)
+		rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT a.id,a.title,COALESCE(a.material_type,''),COALESCE(a.subject_id,0),COALESCE(a.cover_image_path,c.cover_image_path,'') FROM audibles a LEFT JOIN courses c ON c.id=a.source_virtual_id WHERE a.user_id=? ORDER BY a.created_at DESC,a.id DESC`, user)
 		if err != nil {
 			sendJobResponse(w, 500, nil, "Could not load audibles")
 			return

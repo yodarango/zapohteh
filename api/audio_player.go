@@ -44,7 +44,7 @@ func resolveAudio(w http.ResponseWriter, r *http.Request) *audioContext {
 			return nil
 		}
 		ctx := &audioContext{userID: user.Id, audibleID: id}
-		err = models.ModelsRepo.DB.Conn.QueryRowContext(r.Context(), `SELECT a.title,a.storage_key,COALESCE(c.cover_image_path,'') FROM audibles a LEFT JOIN courses c ON c.id=a.source_virtual_id WHERE a.id=? AND a.user_id=?`, id, user.Id).Scan(&ctx.topic, &ctx.key, &ctx.cover)
+		err = models.ModelsRepo.DB.Conn.QueryRowContext(r.Context(), `SELECT a.title,a.storage_key,COALESCE(a.cover_image_path,c.cover_image_path,'') FROM audibles a LEFT JOIN courses c ON c.id=a.source_virtual_id WHERE a.id=? AND a.user_id=?`, id, user.Id).Scan(&ctx.topic, &ctx.key, &ctx.cover)
 		if err != nil {
 			if err == sql.ErrNoRows {
 				sendJobResponse(w, http.StatusNotFound, nil, "Audible not found")

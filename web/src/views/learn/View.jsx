@@ -702,7 +702,10 @@ export const LearnView = () => {
       if (controller.signal.aborted) return;
       if (!response.ok || !result.success) throw new Error(result.error || "Could not save reading checkpoint");
       setCheckpoint(result.data);
-      if (result.data?.firstCompletion) window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { kind: "virtual", topic: routeTopic, completed: true } }));
+      if (result.data?.firstCompletion) {
+        window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { kind: "virtual", topic: routeTopic, completed: true } }));
+        for (const target of result.data.targets || []) window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { ...target, completed: true, started: target.kind === "book" } }));
+      }
       if (result.data?.firstCompletion && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) setShowCompletionConfetti(true);
       cancelPendingHighlight();
       showToast({ type: "success", message: "Reading checkpoint saved" });
@@ -1086,7 +1089,10 @@ export const LearnView = () => {
       if (!response.ok || !result.success) {
         throw new Error(result.errors || "Failed to save reading progress");
       }
-      if (result.data?.firstCompletion) window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { kind: "course", topic: routeTopic, completed: true } }));
+      if (result.data?.firstCompletion) {
+        window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { kind: "course", topic: routeTopic, completed: true } }));
+        for (const target of result.data.targets || []) window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { ...target, completed: true, started: target.kind === "book" } }));
+      }
       if (result.data?.firstCompletion && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) setShowCompletionConfetti(true);
       showToast({
         type: "success",

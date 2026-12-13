@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { API_BASE } from "@constants";
+import { ConfirmationModal } from "@ds";
 import { authHeaders } from "@utils";
 
 const extensions = [".pdf", ".txt", ".md", ".png", ".jpg", ".jpeg", ".webp", ".svg", ".mp3", ".mp4", ".mov", ".html", ".htm"];
@@ -11,6 +12,7 @@ export function LessonAssets({ topic, canManage }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(null);
   const [uploadProgress, setUploadProgress] = useState(null);
   const { pathname } = useLocation();
   const input = useRef(null);
@@ -18,7 +20,7 @@ export function LessonAssets({ topic, canManage }) {
   const query = `topic=${encodeURIComponent(topic)}`;
   useEffect(() => {
     const controller = new AbortController();
-    setBusy(false); setUploadProgress(null); setError(""); setMessage("");
+    setBusy(false); setDeleting(null); setUploadProgress(null); setError(""); setMessage("");
     Promise.allSettled(["lesson-files", "lesson-generated-files"].map(async (endpoint) => {
       const response = await fetch(`${API_BASE}/${endpoint}?${query}`, { headers: authHeaders(), signal: controller.signal });
       const result = await response.json();
@@ -85,15 +87,16 @@ export function LessonAssets({ topic, canManage }) {
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
-  const remove = async (file) => {
-    if (!window.confirm(`Delete ${file.name}?`)) return;
+  const remove = async () => {
+    if (!deleting || busy) return;
+    const file = deleting;
     setBusy(true); setError("");
     try {
       const response = await fetch(`${API_BASE}/lesson-files/${file.id}?${query}`, { method: "DELETE", headers: authHeaders() });
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.errors || "Could not delete asset");
       setFiles((current) => current.filter((item) => item.id !== file.id));
-    } catch (err) { setError(err.message); } finally { setBusy(false); }
+    } catch (err) { setError(err.message); } finally { setDeleting(null); setBusy(false); }
   };
 
   return <div className='min-h-0 overflow-y-auto'>
@@ -107,7 +110,8 @@ export function LessonAssets({ topic, canManage }) {
     <ul className='space-y-2'>{files.map((file) => <li key={file.id} className='flex items-center rounded-xl border border-dr-border bg-dr-surface'>
       {busy ? <span className='flex min-w-0 flex-1 items-center gap-2 p-3 text-left text-sm opacity-50'><ion-icon name='document-attach-outline' className='shrink-0 text-lg text-dr-accent' /><span className='break-all'>{file.name}</span></span> : <Link to={`${pathname.replace(/\/$/, "")}/assets/${file.id}-${encodeURIComponent(file.name)}`} className='flex min-w-0 flex-1 items-center gap-2 p-3 text-left text-sm hover:bg-dr-surface-light'><ion-icon name='document-attach-outline' className='shrink-0 text-lg text-dr-accent' /><span className='break-all'>{file.name}{file.generated && <span className='ml-2 text-xs text-dr-text-muted'>(Lesson media)</span>}</span></Link>}
       <button type='button' disabled={busy} onClick={() => download(file)} aria-label={`Download ${file.name}`} className='p-3 text-dr-accent'><ion-icon name='download-outline' /></button>
-      {canManage && !file.generated && <button type='button' disabled={busy} onClick={() => remove(file)} aria-label={`Delete ${file.name}`} className='p-3 text-dr-danger'><ion-icon name='trash-outline' /></button>}
+      {canManage && !file.generated && <button type='button' disabled={busy} onClick={() => setDeleting(file)} aria-label={`Delete ${file.name}`} className='p-3 text-dr-danger'><ion-icon name='trash-outline' /></button>}
     </li>)}</ul>
+    <ConfirmationModal open={!!deleting} onClose={() => setDeleting(null)} onConfirm={remove} title='Delete asset?' message={`Are you sure you want to delete "${deleting?.name || ""}"? This action cannot be undone.`} confirmText='Delete' confirmVariant='danger' isLoading={busy} zIndex={60} />
   </div>;
 }

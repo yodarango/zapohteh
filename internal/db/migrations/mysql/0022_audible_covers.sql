@@ -1,0 +1,1 @@
+ALTER TABLE audibles ADD COLUMN cover_image_path VARCHAR(255) NULL;

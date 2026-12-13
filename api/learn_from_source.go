@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -40,6 +41,7 @@ func LearnFromSource(w http.ResponseWriter, r *http.Request) {
 		writingStyle string
 		subjectIDs   []int
 		pdfData      []byte
+		pdfFilename  string
 		webURL       string
 	)
 
@@ -50,9 +52,8 @@ func LearnFromSource(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "the file is too large or the form is invalid (25 MB max)", http.StatusBadRequest)
 			return
 		}
-		// The uploaded PDF is never persisted: it is processed in memory and any
-		// temporary files the multipart parser may have spilled to disk are removed
-		// when the request ends.
+		// Remove multipart temporary files when the request ends; the original is
+		// retained separately as a private lesson attachment after reservation.
 		defer func() {
 			if r.MultipartForm != nil {
 				r.MultipartForm.RemoveAll()
@@ -78,6 +79,7 @@ func LearnFromSource(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		pdfData = data
+		pdfFilename = sourcePDFFilename(header.Filename)
 		title = r.FormValue("title")
 		if strings.TrimSpace(title) == "" {
 			title = strings.TrimSuffix(header.Filename, filepath.Ext(header.Filename))
@@ -179,6 +181,12 @@ func LearnFromSource(w http.ResponseWriter, r *http.Request) {
 	if err := models.CreateImportedCourse(authUser.Id, name, research.Language, sourceType, materialType); err != nil {
 		sendEvent("error", fmt.Sprintf("%v", err))
 		return
+	}
+	if sourceType == models.CourseSourceDoc {
+		if err := saveSourcePDF(r.Context(), authUser.Id, name, pdfFilename, bytes.NewReader(pdfData)); err != nil {
+			sendEvent("error", fmt.Sprintf("could not save original PDF to assets: %v", err))
+			return
+		}
 	}
 	if sourceType == models.CourseSourceWeb {
 		if err := research.SaveWebSourceImages(progress); err != nil {

@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { API_BASE, ROUTE_AUDIBLES } from "@constants";
 import { CategoryTree, CompletionButton, ContentRating, ContentLinks } from "@components/shared";
-import { Button, Input, Select, Tooltip } from "@ds";
+import { Button, Input, Select, Switch, Tabs, TabItem, Tooltip } from "@ds";
 import { authHeaders } from "@utils";
 import { libraryRequest } from "../library/libraryApi";
+
+const assetUrl = (path) => path?.startsWith("/data/") ? `${API_BASE.replace(/\/api\/?$/, "")}${path}` : path;
 
 async function audibleRequest(path = "", options = {}) {
   const response = await fetch(`${API_BASE}/audibles${path}`, { ...options, headers: authHeaders(options.body instanceof FormData ? null : "application/json") });
@@ -29,7 +31,7 @@ export function AudiblesView() {
     {loading ? <p role='status'>Loading audibles…</p> : !items.length ? <p className='text-dr-text-muted'>No audibles yet. Upload an audio file to get started.</p> : <div className='grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'>
       {items.map((item) => <article key={item.id} className='min-w-0'>
         <div className='relative aspect-square overflow-hidden rounded-xl bg-dr-accent-light'>
-          <Link to={`${ROUTE_AUDIBLES}/${item.id}/audioplayer`} aria-label={`Play ${item.title}`} className='flex h-full w-full items-center justify-center text-dr-accent hover:bg-dr-accent/10'>{item.coverImagePath ? <img src={item.coverImagePath} alt='' className='h-full w-full object-cover' /> : <ion-icon name='headset-outline' className='text-6xl' aria-hidden='true' />}</Link>
+          <Link to={`${ROUTE_AUDIBLES}/${item.id}/audioplayer`} aria-label={`Play ${item.title}`} className='flex h-full w-full items-center justify-center text-dr-accent hover:bg-dr-accent/10'>{item.coverImagePath ? <img src={assetUrl(item.coverImagePath)} alt='' className='h-full w-full object-cover' /> : <ion-icon name='headset-outline' className='text-6xl' aria-hidden='true' />}</Link>
           <CompletionButton kind='audible' id={item.id} className='absolute right-2 top-2 z-10' />
         </div>
         <Tooltip align='auto' className='mt-2 w-full min-w-0 font-semibold text-dr-text' hoverTrigger={<span tabIndex={0} className='block w-full truncate'>{item.title}</span>}>{item.title}</Tooltip>
@@ -43,6 +45,8 @@ export function AudibleFormView() {
   const { id } = useParams(); const navigate = useNavigate();
   const [categories, setCategories] = useState([]); const [title, setTitle] = useState(""); const [materialType, setMaterialType] = useState(""); const [subjectId, setSubjectId] = useState(""); const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  const [tab, setTab] = useState(0); const [zip, setZip] = useState(null); const [createVirtual, setCreateVirtual] = useState(false); const [importMessage, setImportMessage] = useState("");
+  const zipInput = useRef(null);
   useEffect(() => {
     const controller = new AbortController();
     Promise.all([libraryRequest("", { signal: controller.signal }), id ? audibleRequest("", { signal: controller.signal }) : Promise.resolve([])]).then(([library, items]) => {
@@ -53,6 +57,18 @@ export function AudibleFormView() {
   }, [id]);
   const submit = async (event) => {
     event.preventDefault(); setError("");
+    if (!id && tab === 1) {
+      if (!zip || zip.size > 150 * 1024 * 1024) { setError("Choose a Tanjreen ZIP file up to 150 MB."); return; }
+      setBusy(true);
+      try {
+        const body = new FormData(); body.append("file", zip); body.append("createVirtual", String(createVirtual));
+        const result = await audibleRequest("/tanjreen", { method: "POST", body });
+        setImportMessage(result.warning || (createVirtual ? "Audible created. The Virtual has been queued; check creation jobs on the Virtual import page." : "Audible created."));
+        setZip(null);
+        if (zipInput.current) zipInput.current.value = "";
+      } catch (err) { setError(err.message); } finally { setBusy(false); }
+      return;
+    }
     if (!materialType || !subjectId) { setError("Choose a type and a subject."); return; }
     if (!id && (!file || file.size === 0 || file.size > 100 * 1024 * 1024)) { setError("Choose an audio file up to 100 MB."); return; }
     setBusy(true);
@@ -62,12 +78,19 @@ export function AudibleFormView() {
       navigate(ROUTE_AUDIBLES);
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
-  return <main className='mx-auto max-w-2xl p-5 sm:p-8'><Link to={ROUTE_AUDIBLES} className='text-sm text-dr-accent'>Back to audibles</Link><h1 className='my-5 text-2xl font-bold'>{id ? "Edit audible" : "Create audible"}</h1>{error && <p role='alert' className='mb-4 text-dr-danger'>{error}</p>}{loading ? <p>Loading…</p> : <form onSubmit={submit} className='space-y-5'>
+  return <main className='mx-auto max-w-2xl p-5 sm:p-8'><Link to={ROUTE_AUDIBLES} className='text-sm text-dr-accent'>Back to audibles</Link><h1 className='my-5 text-2xl font-bold'>{id ? "Edit audible" : "Create audible"}</h1>{error && <p role='alert' className='mb-4 text-dr-danger'>{error}</p>}{importMessage && <p role='status' className='mb-4 text-dr-text'>{importMessage}</p>}{loading ? <p>Loading…</p> : <>
+    {!id && <Tabs aria-label='Audible creation method' activeIndex={tab} onChange={(value) => { if (!busy) { setTab(value); setError(""); setImportMessage(""); } }}><TabItem>Manual entry</TabItem><TabItem>From Tanjreen</TabItem></Tabs>}
+    {!id && tab === 1 ? <form onSubmit={submit} className='space-y-5'>
+      <p className='text-sm text-dr-text-muted'>Upload a finished Tanjreen ZIP with its audio, text, cover and description. The description and your subjects are sent to the AI provider to select one subject. The audible type will be Book.</p>
+      <label className='block space-y-1'><span className='font-semibold'>Tanjreen ZIP * (150 MB maximum)</span><Input ref={zipInput} required type='file' accept='.zip,application/zip' onChange={(event) => { setZip(event.target.files?.[0] || null); setImportMessage(""); }} disabled={busy} /></label>
+      <div className='flex items-center gap-3 text-sm'><Switch id='tanjreen-create-virtual' size='small' checked={createVirtual} onChange={setCreateVirtual} disabled={busy} /><label htmlFor='tanjreen-create-virtual'>Create virtual from original</label></div>
+      <Button primary type='submit' disabled={busy || !zip}>{busy ? "Importing…" : "Import audible"}</Button>
+    </form> : <form onSubmit={submit} className='space-y-5'>
     <Select label='Type *' placeholder='Choose a type' value={materialType} onChange={setMaterialType} disabled={busy} options={[{ value: "book", label: "Book" }, { value: "article", label: "Article" }, { value: "blog", label: "Blog" }]} />
     <label className='block space-y-1'><span className='font-semibold'>Name {id ? "*" : "(optional)"}</span><Input required={!!id} maxLength={500} value={title} onChange={(event) => setTitle(event.target.value)} placeholder='Defaults to the filename' disabled={busy} /></label>
     <fieldset disabled={busy} className='space-y-2'><legend className='font-semibold'>Subject * <span className='text-sm font-normal text-dr-text-muted'>(choose one)</span></legend>{categories.length ? <CategoryTree categories={categories} selectedIds={subjectId ? [Number(subjectId)] : []} onToggle={(value) => setSubjectId((current) => current === String(value) ? "" : String(value))} disabled={busy} /> : <p className='text-sm text-dr-text-muted'>Create a subject in Organization first.</p>}</fieldset>
     {!id && <label className='block space-y-1'><span className='font-semibold'>Audio file * (100 MB maximum)</span><Input required type='file' accept='audio/*,.mp3,.m4a,.wav,.ogg,.flac' onChange={(event) => setFile(event.target.files?.[0] || null)} disabled={busy} /></label>}
     {id && <ContentLinks kind='audible' id={id} />}
     <Button primary type='submit' disabled={busy}>{busy ? "Saving…" : "Save audible"}</Button>
-  </form>}</main>;
+  </form>}</>}</main>;
 }

@@ -1,6 +1,10 @@
 package models
 
-import "zapohteh/internal/db"
+import (
+	"context"
+
+	"zapohteh/internal/db"
+)
 
 // RecordLessonCompletion records a user's first verified completion of a lesson.
 // The unique key makes simultaneous requests and multiple devices celebrate only once.
@@ -34,6 +38,14 @@ func RecordLessonCompletion(userID uint, ownerID uint, courseID int, title strin
 		return false, err
 	}
 	defer tx.Rollback()
+	kind := "course"
+	if IsVirtualSource(source) {
+		kind = "virtual"
+	}
+	targets, err := LinkedStatusTargets(context.Background(), tx, userID, kind, int64(courseID))
+	if err != nil {
+		return false, err
+	}
 	result, err := tx.Exec(`INSERT INTO lesson_completions (user_id, course_id) VALUES (?, ?)`, userID, courseID)
 	if db.IsDuplicateKey(err) {
 		return false, nil
@@ -43,7 +55,7 @@ func RecordLessonCompletion(userID uint, ownerID uint, courseID int, title strin
 	}
 	count, err := result.RowsAffected()
 	if err == nil && count == 1 {
-		_, err = tx.Exec(`INSERT IGNORE INTO asset_read_status (user_id, course_id) VALUES (?, ?)`, userID, courseID)
+		_, err = SetLinkedCompletion(context.Background(), tx, userID, targets, true, LinkedStatusTarget{Kind: kind, ID: int64(courseID)})
 	}
 	if err != nil {
 		return false, err

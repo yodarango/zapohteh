@@ -39,6 +39,7 @@ func ContentReviewHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var rating float64
 	firstCompletion := false
+	var targets []models.LinkedStatusTarget
 	if r.Method == http.MethodPut {
 		var input struct {
 			Rating *float64 `json:"rating"`
@@ -63,6 +64,13 @@ func ContentReviewHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	if r.Method != http.MethodGet {
+		targets, err = models.LinkedStatusTargets(r.Context(), tx, user, kind, id)
+		if err != nil {
+			sendJobResponse(w, 500, nil, "Could not save rating")
+			return
+		}
+	}
 	column := "course_id"
 	var found int64
 	if kind == "book" {
@@ -92,21 +100,16 @@ func ContentReviewHandler(w http.ResponseWriter, r *http.Request) {
 			sendJobResponse(w, 200, map[string]any{"rating": nil}, "")
 			return
 		}
-	} else if r.Method == http.MethodDelete {
-		_, err = tx.ExecContext(r.Context(), "DELETE FROM content_reviews WHERE user_id=? AND "+column+"=?", user, id)
 	} else {
-		_, err = tx.ExecContext(r.Context(), "INSERT INTO content_reviews (user_id,"+column+",rating) VALUES (?,?,?) ON DUPLICATE KEY UPDATE rating=VALUES(rating), updated_at=CURRENT_TIMESTAMP(6)", user, id, rating)
-		if err == nil && kind == "course" {
-			var result sql.Result
-			result, err = tx.ExecContext(r.Context(), "INSERT IGNORE INTO asset_read_status (user_id,course_id) VALUES (?,?)", user, id)
-			if err == nil {
-				var count int64
-				count, err = result.RowsAffected()
-				firstCompletion = count == 1
+		if err == nil {
+			var value *float64
+			if r.Method == http.MethodPut {
+				value = &rating
 			}
-			if err == nil {
-				_, err = tx.ExecContext(r.Context(), "INSERT IGNORE INTO lesson_completions (user_id,course_id) VALUES (?,?)", user, id)
-			}
+			err = models.SetLinkedRating(r.Context(), tx, user, targets, value)
+		}
+		if err == nil && r.Method == http.MethodPut && kind == "course" {
+			firstCompletion, err = models.SetLinkedCompletion(r.Context(), tx, user, targets, true, models.LinkedStatusTarget{Kind: kind, ID: id})
 		}
 	}
 	if err != nil {
@@ -118,8 +121,8 @@ func ContentReviewHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodDelete {
-		sendJobResponse(w, 200, map[string]any{"rating": nil}, "")
+		sendJobResponse(w, 200, map[string]any{"rating": nil, "targets": targets}, "")
 		return
 	}
-	sendJobResponse(w, 200, map[string]any{"rating": rating, "completed": r.Method == http.MethodPut && kind == "course", "firstCompletion": firstCompletion, "id": id}, "")
+	sendJobResponse(w, 200, map[string]any{"rating": rating, "completed": r.Method == http.MethodPut && kind == "course", "firstCompletion": firstCompletion, "id": id, "targets": targets}, "")
 }
