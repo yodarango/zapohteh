@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { API_BASE, ROUTE_AUDIBLES } from "@constants";
+import { API_BASE, API_GET_SUBJECTS, ROUTE_AUDIBLES } from "@constants";
 import { CategoryTree, CompletionButton, ContentRating, ContentLinks } from "@components/shared";
 import { Button, Input, Select, Switch, Tabs, TabItem, Tooltip } from "@ds";
-import { authHeaders } from "@utils";
-import { libraryRequest } from "../library/libraryApi";
+import { authHeaders, useGet } from "@utils";
+import { SubjectFilter } from "@components/shared/SubjectFilter";
+import { descendantIds, libraryRequest } from "../library/libraryApi";
 
 const assetUrl = (path) => path?.startsWith("/data/") ? `${API_BASE.replace(/\/api\/?$/, "")}${path}` : path;
 
@@ -19,6 +20,11 @@ export function AudiblesView() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [selectedSubjects, setSelectedSubjects] = useState(new Set());
+  const { data: subjectsData, error: subjectsError } = useGet({ url: API_GET_SUBJECTS });
+  const subjects = Array.isArray(subjectsData) ? subjectsData : [];
+  const matchingSubjects = selectedSubjects.size ? new Set([...selectedSubjects].flatMap((id) => [...descendantIds(id, subjects)])) : null;
+  const filteredItems = matchingSubjects ? items.filter((item) => (item.subjectIds || []).some((id) => matchingSubjects.has(id))) : items;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -27,14 +33,17 @@ export function AudiblesView() {
   }, []);
   return <main className='mx-auto max-w-7xl p-5 sm:p-8'>
     <header className='mb-6 flex items-center gap-2'><h1 className='text-2xl font-bold text-dr-text'>Audibles</h1><Link to={`${ROUTE_AUDIBLES}/new`} aria-label='Add audible' title='Add audible' className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light'><ion-icon name='add-outline' className='text-2xl' aria-hidden='true' /></Link></header>
+    <div className='mb-4 flex flex-wrap items-center gap-3'><SubjectFilter subjects={subjects} selectedIds={selectedSubjects} onChange={setSelectedSubjects} className='w-48' />{selectedSubjects.size > 0 && <button type='button' onClick={() => setSelectedSubjects(new Set())} className='inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-sm font-medium text-dr-accent shadow-none hover:border-0 hover:bg-transparent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent'><ion-icon name='close-outline' aria-hidden='true' className='text-lg' />Clear</button>}</div>
+    {subjectsError && <p role='alert' className='mb-4 text-dr-danger'>Could not load subjects: {String(subjectsError)}</p>}
     {error && <p role='alert' className='mb-4 text-dr-danger'>{error}</p>}
-    {loading ? <p role='status'>Loading audibles…</p> : !items.length ? <p className='text-dr-text-muted'>No audibles yet. Upload an audio file to get started.</p> : <div className='grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'>
-      {items.map((item) => <article key={item.id} className='min-w-0'>
+    {loading ? <p role='status'>Loading audibles…</p> : !filteredItems.length ? <p className='text-dr-text-muted'>{items.length ? "No audibles match the selected subjects." : "No audibles yet. Upload an audio file to get started."}</p> : <div className='grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'>
+      {filteredItems.map((item) => <article key={item.id} className='min-w-0'>
         <div className='relative aspect-square overflow-hidden rounded-xl bg-dr-accent-light'>
           <Link to={`${ROUTE_AUDIBLES}/${item.id}/audioplayer`} aria-label={`Play ${item.title}`} className='flex h-full w-full items-center justify-center text-dr-accent hover:bg-dr-accent/10'>{item.coverImagePath ? <img src={assetUrl(item.coverImagePath)} alt='' className='h-full w-full object-cover' /> : <ion-icon name='headset-outline' className='text-6xl' aria-hidden='true' />}</Link>
           <CompletionButton kind='audible' id={item.id} className='absolute right-2 top-2 z-10' />
         </div>
         <Tooltip align='auto' className='mt-2 w-full min-w-0 font-semibold text-dr-text' hoverTrigger={<span tabIndex={0} className='block w-full truncate'>{item.title}</span>}>{item.title}</Tooltip>
+        <div className='mt-2 flex flex-wrap items-center gap-1.5 text-sm'>{(item.subjectIds || []).length ? item.subjectIds.map((id) => { const subject = subjects.find((entry) => entry.id === id); return subject && <span key={id} className='inline-flex items-center gap-1.5'><span className='h-2.5 w-2.5 rounded-full' style={{ backgroundColor: subject.color }} /><span>{subject.name}</span></span>; }) : <span className='text-dr-text-muted'>General</span>}</div>
         <ContentRating contentType='audible' contentId={item.id} label={`Your rating for ${item.title}`} />
       </article>)}
     </div>}
@@ -43,7 +52,7 @@ export function AudiblesView() {
 
 export function AudibleFormView() {
   const { id } = useParams(); const navigate = useNavigate();
-  const [categories, setCategories] = useState([]); const [title, setTitle] = useState(""); const [materialType, setMaterialType] = useState(""); const [subjectId, setSubjectId] = useState(""); const [file, setFile] = useState(null);
+  const [categories, setCategories] = useState([]); const [title, setTitle] = useState(""); const [materialType, setMaterialType] = useState(""); const [subjectIds, setSubjectIds] = useState([]); const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
   const [tab, setTab] = useState(0); const [zip, setZip] = useState(null); const [createVirtual, setCreateVirtual] = useState(false); const [importMessage, setImportMessage] = useState("");
   const zipInput = useRef(null);
@@ -51,7 +60,7 @@ export function AudibleFormView() {
     const controller = new AbortController();
     Promise.all([libraryRequest("", { signal: controller.signal }), id ? audibleRequest("", { signal: controller.signal }) : Promise.resolve([])]).then(([library, items]) => {
       setCategories(library.categories);
-      if (id) { const item = items.find((entry) => String(entry.id) === id); if (!item) throw new Error("Audible not found."); setTitle(item.title); setMaterialType(item.materialType); setSubjectId(item.subjectId ? String(item.subjectId) : ""); }
+      if (id) { const item = items.find((entry) => String(entry.id) === id); if (!item) throw new Error("Audible not found."); setTitle(item.title); setMaterialType(item.materialType); setSubjectIds(item.subjectIds || []); }
     }).catch((err) => { if (err.name !== "AbortError") setError(err.message); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [id]);
@@ -69,12 +78,12 @@ export function AudibleFormView() {
       } catch (err) { setError(err.message); } finally { setBusy(false); }
       return;
     }
-    if (!materialType || !subjectId) { setError("Choose a type and a subject."); return; }
+    if (!materialType) { setError("Choose a type."); return; }
     if (!id && (!file || file.size === 0 || file.size > 100 * 1024 * 1024)) { setError("Choose an audio file up to 100 MB."); return; }
     setBusy(true);
     try {
-      if (id) await audibleRequest(`/${id}`, { method: "PUT", body: JSON.stringify({ title: title.trim(), materialType, subjectId: Number(subjectId) }) });
-      else { const body = new FormData(); body.append("title", title.trim()); body.append("materialType", materialType); body.append("subjectId", subjectId); body.append("file", file); await audibleRequest("", { method: "POST", body }); }
+      if (id) await audibleRequest(`/${id}`, { method: "PUT", body: JSON.stringify({ title: title.trim(), materialType, subjectIds }) });
+      else { const body = new FormData(); body.append("title", title.trim()); body.append("materialType", materialType); subjectIds.forEach((subjectId) => body.append("subjectIds", String(subjectId))); body.append("file", file); await audibleRequest("", { method: "POST", body }); }
       navigate(ROUTE_AUDIBLES);
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
@@ -88,7 +97,7 @@ export function AudibleFormView() {
     </form> : <form onSubmit={submit} className='space-y-5'>
     <Select label='Type *' placeholder='Choose a type' value={materialType} onChange={setMaterialType} disabled={busy} options={[{ value: "book", label: "Book" }, { value: "article", label: "Article" }, { value: "blog", label: "Blog" }]} />
     <label className='block space-y-1'><span className='font-semibold'>Name {id ? "*" : "(optional)"}</span><Input required={!!id} maxLength={500} value={title} onChange={(event) => setTitle(event.target.value)} placeholder='Defaults to the filename' disabled={busy} /></label>
-    <fieldset disabled={busy} className='space-y-2'><legend className='font-semibold'>Subject * <span className='text-sm font-normal text-dr-text-muted'>(choose one)</span></legend>{categories.length ? <CategoryTree categories={categories} selectedIds={subjectId ? [Number(subjectId)] : []} onToggle={(value) => setSubjectId((current) => current === String(value) ? "" : String(value))} disabled={busy} /> : <p className='text-sm text-dr-text-muted'>Create a subject in Organization first.</p>}</fieldset>
+    <fieldset disabled={busy} className='space-y-2'><legend className='font-semibold'>Subjects</legend>{categories.length ? <CategoryTree categories={categories} selectedIds={subjectIds} onToggle={(value) => setSubjectIds((current) => current.includes(value) ? current.filter((id) => id !== value) : [...current, value])} disabled={busy} /> : <p className='text-sm text-dr-text-muted'>Create subjects in Organization to organize audibles.</p>}</fieldset>
     {!id && <label className='block space-y-1'><span className='font-semibold'>Audio file * (100 MB maximum)</span><Input required type='file' accept='audio/*,.mp3,.m4a,.wav,.ogg,.flac' onChange={(event) => setFile(event.target.files?.[0] || null)} disabled={busy} /></label>}
     {id && <ContentLinks kind='audible' id={id} />}
     <Button primary type='submit' disabled={busy}>{busy ? "Saving…" : "Save audible"}</Button>

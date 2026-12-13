@@ -471,11 +471,28 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 	}
 	var importedCover string
 	if input.TanjreenAudibleID != 0 {
-		var subject int
-		if err := db.QueryRow(`SELECT title,material_type,subject_id,COALESCE(cover_image_path,'') FROM audibles WHERE id=? AND user_id=?`, input.TanjreenAudibleID, userID).Scan(&input.Title, &input.MaterialType, &subject, &importedCover); err != nil {
+		if err := db.QueryRow(`SELECT title,material_type,COALESCE(cover_image_path,'') FROM audibles WHERE id=? AND user_id=?`, input.TanjreenAudibleID, userID).Scan(&input.Title, &input.MaterialType, &importedCover); err != nil {
 			return fmt.Errorf("could not load the imported audible: %w", err)
 		}
-		input.SubjectIDs = []int{subject}
+		rows, err := db.Query(`SELECT subject_id FROM audible_subject_memberships WHERE user_id=? AND audible_id=? ORDER BY subject_id`, userID, input.TanjreenAudibleID)
+		if err != nil {
+			return fmt.Errorf("could not load audible subjects: %w", err)
+		}
+		input.SubjectIDs = nil
+		for rows.Next() {
+			var subject int
+			if err = rows.Scan(&subject); err != nil {
+				break
+			}
+			input.SubjectIDs = append(input.SubjectIDs, subject)
+		}
+		if err == nil {
+			err = rows.Err()
+		}
+		rows.Close()
+		if err != nil {
+			return fmt.Errorf("could not load audible subjects: %w", err)
+		}
 		input.AutoSubjects = false
 	}
 	research := models.Research{Title: input.Title, Topic: input.Input, Level: input.Level, Language: input.Language, WritingStyle: input.WritingStyle, SearchWeb: input.SearchWeb, SubjectIDs: input.SubjectIDs, UserID: userID, SkipCoverGeneration: input.TanjreenAudibleID != 0}

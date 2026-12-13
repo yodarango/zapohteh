@@ -31,26 +31,32 @@ import (
 )
 
 type libraryBook struct {
-	ID              int64              `json:"id"`
-	Title           string             `json:"title"`
-	Author          string             `json:"author"`
-	Description     string             `json:"description"`
-	ISBN            string             `json:"isbn"`
-	PublicationDate string             `json:"publicationDate"`
-	Location        string             `json:"location"`
-	CoverImageID    string             `json:"coverImageId"`
-	OriginalImageID string             `json:"originalImageId"`
-	CoverKind       string             `json:"coverKind"`
-	CategoryIDs     []int64            `json:"categoryIds"`
-	ListIDs         []int64            `json:"listIds"`
-	Chapters        *[]lib.BookChapter `json:"chapters"`
-	ReviewRequired  bool               `json:"reviewRequired"`
-	IsRead          bool               `json:"isRead"`
-	ReadingStarted  bool               `json:"readingStarted"`
-	CurrentPage     int                `json:"currentPage"`
-	TotalPages      *int               `json:"totalPages"`
-	ReviewWarning   string             `json:"reviewWarning"`
-	BatchKey        string             `json:"batchKey,omitempty"`
+	ID              int64                `json:"id"`
+	Title           string               `json:"title"`
+	Author          string               `json:"author"`
+	Description     string               `json:"description"`
+	ISBN            string               `json:"isbn"`
+	PublicationDate string               `json:"publicationDate"`
+	Location        string               `json:"location"`
+	CoverImageID    string               `json:"coverImageId"`
+	OriginalImageID string               `json:"originalImageId"`
+	CoverKind       string               `json:"coverKind"`
+	CategoryIDs     []int64              `json:"categoryIds"`
+	ListIDs         []int64              `json:"listIds"`
+	Chapters        *[]lib.BookChapter   `json:"chapters"`
+	ReviewRequired  bool                 `json:"reviewRequired"`
+	IsRead          bool                 `json:"isRead"`
+	ReadingStarted  bool                 `json:"readingStarted"`
+	CurrentPage     int                  `json:"currentPage"`
+	TotalPages      *int                 `json:"totalPages"`
+	ReviewWarning   string               `json:"reviewWarning"`
+	BatchKey        string               `json:"batchKey,omitempty"`
+	Progress        *libraryBookProgress `json:"progress,omitempty"`
+}
+
+type libraryBookProgress struct {
+	CurrentPage *int `json:"currentPage"`
+	TotalPages  *int `json:"totalPages"`
 }
 
 type libraryGroup struct {
@@ -370,6 +376,13 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		if book.Progress != nil {
+			p := book.Progress
+			if r.Method != http.MethodPut || p.CurrentPage == nil || *p.CurrentPage < 0 || *p.CurrentPage > 1000000 || (p.TotalPages == nil && *p.CurrentPage != 0) || (p.TotalPages != nil && (*p.TotalPages < 1 || *p.TotalPages > 1000000 || *p.CurrentPage > *p.TotalPages)) {
+				sendJobResponse(w, 400, nil, "Enter a total from 1 to 1,000,000 and a current page between 0 and the total, or leave the total blank with current page 0")
+				return
+			}
+		}
 	}
 	tx, err := libraryTransaction(r)
 	if err != nil {
@@ -381,7 +394,7 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 	var needsReview bool
 	var removedImages []string
 	if id > 0 {
-		if tx.QueryRowContext(r.Context(), "SELECT COALESCE(cover_image_id,''), COALESCE(original_image_id,''), review_required FROM books WHERE id=? AND user_id=?", id, user).Scan(&oldCover, &oldOriginal, &needsReview) != nil {
+		if tx.QueryRowContext(r.Context(), "SELECT COALESCE(cover_image_id,''), COALESCE(original_image_id,''), review_required FROM books WHERE id=? AND user_id=? FOR UPDATE", id, user).Scan(&oldCover, &oldOriginal, &needsReview) != nil {
 			sendJobResponse(w, 404, nil, "Book not found")
 			return
 		}
@@ -441,6 +454,12 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		} else {
 			_, err = tx.ExecContext(r.Context(), `UPDATE books SET title=?,author=?,description=?,isbn=?,publication_date=?,location=?,cover_image_id=?,original_image_id=? WHERE id=? AND user_id=?`, append(args, id, user)...)
+		}
+		if err == nil && book.Progress != nil {
+			_, err = tx.ExecContext(r.Context(), `UPDATE books SET current_page=?,total_pages=?,reading_started=(reading_started OR ? > 0) WHERE id=? AND user_id=?`, *book.Progress.CurrentPage, book.Progress.TotalPages, *book.Progress.CurrentPage, id, user)
+			if err == nil {
+				err = tx.QueryRowContext(r.Context(), `SELECT reading_started, EXISTS(SELECT 1 FROM asset_read_status WHERE user_id=? AND book_id=?) FROM books WHERE id=? AND user_id=?`, user, id, id, user).Scan(&book.ReadingStarted, &book.IsRead)
+			}
 		}
 		if err == nil && book.Chapters != nil {
 			var chapters []byte
@@ -510,7 +529,11 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 			log.Printf("could not remove legacy excerpt photos for deleted book %d: %v", id, legacyErr)
 		}
 	}
-	sendJobResponse(w, 200, map[string]any{"id": id}, "")
+	result := map[string]any{"id": id}
+	if book.Progress != nil {
+		result["progress"] = map[string]any{"id": id, "currentPage": *book.Progress.CurrentPage, "totalPages": book.Progress.TotalPages, "started": book.ReadingStarted, "completed": book.IsRead}
+	}
+	sendJobResponse(w, 200, result, "")
 }
 
 func LibraryBookReviewHandler(w http.ResponseWriter, r *http.Request) {

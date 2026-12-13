@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
@@ -20,12 +21,15 @@ import (
 const maxAudibleBytes = 100 << 20
 
 type audible struct {
-	ID             int64  `json:"id"`
-	Title          string `json:"title"`
-	MaterialType   string `json:"materialType"`
-	SubjectID      int64  `json:"subjectId"`
-	CoverImagePath string `json:"coverImagePath"`
+	ID             int64   `json:"id"`
+	Title          string  `json:"title"`
+	MaterialType   string  `json:"materialType"`
+	SubjectID      int64   `json:"subjectId"`
+	SubjectIDs     []int64 `json:"subjectIds"`
+	CoverImagePath string  `json:"coverImagePath"`
 }
+
+var errAudibleSubjects = errors.New("invalid or unavailable subjects")
 
 func audibleDir(user uint) (string, error) {
 	root, err := utils.AttachmentDir()
@@ -36,7 +40,38 @@ func audibleDir(user uint) (string, error) {
 }
 
 func validAudibleMetadata(a audible) bool {
-	return a.Title != "" && utf8.RuneCountInString(a.Title) <= 500 && a.SubjectID > 0 && (a.MaterialType == "book" || a.MaterialType == "article" || a.MaterialType == "blog")
+	return a.Title != "" && utf8.RuneCountInString(a.Title) <= 500 && (a.MaterialType == "book" || a.MaterialType == "article" || a.MaterialType == "blog")
+}
+
+func saveAudibleSubjects(ctx context.Context, tx *sql.Tx, user uint, id int64, ids []int64) error {
+	if len(ids) > 500 {
+		return errAudibleSubjects
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM audible_subject_memberships WHERE user_id=? AND audible_id=?`, user, id); err != nil {
+		return err
+	}
+	seen := make(map[int64]bool)
+	for _, subject := range ids {
+		if subject <= 0 {
+			return errAudibleSubjects
+		}
+		if seen[subject] {
+			continue
+		}
+		seen[subject] = true
+		result, err := tx.ExecContext(ctx, `INSERT INTO audible_subject_memberships(user_id,audible_id,subject_id) SELECT ?,?,id FROM subjects WHERE id=? AND user_id=?`, user, id, subject, user)
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if count != 1 {
+			return errAudibleSubjects
+		}
+	}
+	return nil
 }
 
 func audibleMediaType(header []byte) string {
@@ -67,7 +102,6 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 			sendJobResponse(w, 500, nil, "Could not load audibles")
 			return
 		}
-		defer rows.Close()
 		items := []audible{}
 		for rows.Next() {
 			var a audible
@@ -76,8 +110,39 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 			}
 			items = append(items, a)
 		}
-		if err != nil || rows.Err() != nil {
+		if err == nil {
+			err = rows.Err()
+		}
+		rows.Close()
+		if err != nil {
 			sendJobResponse(w, 500, nil, "Could not load audibles")
+			return
+		}
+		membershipRows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT audible_id,subject_id FROM audible_subject_memberships WHERE user_id=? ORDER BY subject_id`, user)
+		if err != nil {
+			sendJobResponse(w, 500, nil, "Could not load audible subjects")
+			return
+		}
+		byID := make(map[int64]int, len(items))
+		for i := range items {
+			byID[items[i].ID] = i
+			items[i].SubjectIDs = []int64{}
+		}
+		for membershipRows.Next() {
+			var id, subject int64
+			if err = membershipRows.Scan(&id, &subject); err != nil {
+				break
+			}
+			if index, ok := byID[id]; ok {
+				items[index].SubjectIDs = append(items[index].SubjectIDs, subject)
+			}
+		}
+		if err == nil {
+			err = membershipRows.Err()
+		}
+		membershipRows.Close()
+		if err != nil {
+			sendJobResponse(w, 500, nil, "Could not load audible subjects")
 			return
 		}
 		sendJobResponse(w, 200, items, "")
@@ -104,15 +169,26 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 		name := filepath.Base(strings.ReplaceAll(info.Filename, "\\", "/"))
 		title = strings.TrimSpace(strings.Join(strings.Fields(strings.NewReplacer("_", " ", "-", " ").Replace(strings.TrimSuffix(name, filepath.Ext(name)))), " "))
 	}
-	subject, _ := strconv.ParseInt(r.FormValue("subjectId"), 10, 64)
-	a := audible{Title: title, MaterialType: r.FormValue("materialType"), SubjectID: subject}
-	if !validAudibleMetadata(a) {
-		sendJobResponse(w, 400, nil, "Choose a title, subject, and valid material type")
-		return
+	var subjectIDs []int64
+	for _, raw := range r.MultipartForm.Value["subjectIds"] {
+		subject, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			sendJobResponse(w, 400, nil, "Invalid subject")
+			return
+		}
+		subjectIDs = append(subjectIDs, subject)
 	}
-	var found int
-	if err := RouterConfig.DB.Conn.QueryRowContext(r.Context(), "SELECT 1 FROM subjects WHERE id=? AND user_id=?", subject, user).Scan(&found); err != nil {
-		sendJobResponse(w, 400, nil, "Subject not found")
+	if len(subjectIDs) == 0 && r.FormValue("subjectId") != "" {
+		subject, err := strconv.ParseInt(r.FormValue("subjectId"), 10, 64)
+		if err != nil {
+			sendJobResponse(w, 400, nil, "Invalid subject")
+			return
+		}
+		subjectIDs = append(subjectIDs, subject)
+	}
+	a := audible{Title: title, MaterialType: r.FormValue("materialType"), SubjectIDs: subjectIDs}
+	if !validAudibleMetadata(a) {
+		sendJobResponse(w, 400, nil, "Choose a title and valid material type")
 		return
 	}
 	header := make([]byte, 512)
@@ -158,7 +234,14 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 500, nil, "Could not save audio")
 		return
 	}
-	result, err := RouterConfig.DB.Conn.ExecContext(r.Context(), `INSERT INTO audibles (user_id,title,material_type,subject_id,storage_key,media_type) VALUES (?,?,?,?,?,?)`, user, a.Title, a.MaterialType, a.SubjectID, key, media)
+	tx, err := libraryTransaction(r)
+	if err != nil {
+		os.Remove(path)
+		sendJobResponse(w, 500, nil, "Could not create audible")
+		return
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(r.Context(), `INSERT INTO audibles (user_id,title,material_type,storage_key,media_type) VALUES (?,?,?,?,?)`, user, a.Title, a.MaterialType, key, media)
 	if err != nil {
 		os.Remove(path)
 		sendJobResponse(w, 500, nil, "Could not create audible")
@@ -166,6 +249,29 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	a.ID, err = result.LastInsertId()
 	if err != nil {
+		os.Remove(path)
+		sendJobResponse(w, 500, nil, "Could not create audible")
+		return
+	}
+	if err = saveAudibleSubjects(r.Context(), tx, user, a.ID, subjectIDs); err != nil {
+		os.Remove(path)
+		if errors.Is(err, errAudibleSubjects) {
+			sendJobResponse(w, 400, nil, "Choose up to 500 available subjects")
+		} else {
+			sendJobResponse(w, 500, nil, "Could not save audible subjects")
+		}
+		return
+	}
+	if len(subjectIDs) > 0 {
+		a.SubjectID = subjectIDs[0]
+		if _, err = tx.ExecContext(r.Context(), `UPDATE audibles SET subject_id=? WHERE id=? AND user_id=?`, a.SubjectID, a.ID, user); err != nil {
+			os.Remove(path)
+			sendJobResponse(w, 500, nil, "Could not save audible subjects")
+			return
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		os.Remove(path)
 		sendJobResponse(w, 500, nil, "Could not create audible")
 		return
 	}
@@ -219,17 +325,49 @@ func AudibleHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	a.Title = strings.TrimSpace(a.Title)
 	if !validAudibleMetadata(a) {
-		sendJobResponse(w, 400, nil, "Choose a title, subject, and valid material type")
+		sendJobResponse(w, 400, nil, "Choose a title and valid material type")
 		return
 	}
-	result, err := RouterConfig.DB.Conn.ExecContext(r.Context(), `UPDATE audibles SET title=?,material_type=?,subject_id=? WHERE id=? AND user_id=? AND EXISTS (SELECT 1 FROM subjects WHERE id=? AND user_id=?)`, a.Title, a.MaterialType, a.SubjectID, id, user, a.SubjectID, user)
+	ids := a.SubjectIDs
+	if ids == nil && a.SubjectID > 0 {
+		ids = []int64{a.SubjectID}
+	}
+	tx, err := libraryTransaction(r)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not update audible")
 		return
 	}
-	count, err := result.RowsAffected()
-	if err != nil || count == 0 {
-		sendJobResponse(w, 404, nil, "Audible or subject not found")
+	defer tx.Rollback()
+	var found int64
+	if err = tx.QueryRowContext(r.Context(), `SELECT id FROM audibles WHERE id=? AND user_id=? FOR UPDATE`, id, user).Scan(&found); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			sendJobResponse(w, 404, nil, "Audible not found")
+		} else {
+			sendJobResponse(w, 500, nil, "Could not update audible")
+		}
+		return
+	}
+	if err = saveAudibleSubjects(r.Context(), tx, user, id, ids); err != nil {
+		if errors.Is(err, errAudibleSubjects) {
+			sendJobResponse(w, 400, nil, "Choose up to 500 available subjects")
+		} else {
+			sendJobResponse(w, 500, nil, "Could not save audible subjects")
+		}
+		return
+	}
+	var primary any
+	a.SubjectID = 0
+	if len(ids) > 0 {
+		primary = ids[0]
+		a.SubjectID = ids[0]
+	}
+	_, err = tx.ExecContext(r.Context(), `UPDATE audibles SET title=?,material_type=?,subject_id=? WHERE id=? AND user_id=?`, a.Title, a.MaterialType, primary, id, user)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not update audible")
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		sendJobResponse(w, 500, nil, "Could not update audible")
 		return
 	}
 	a.ID = id

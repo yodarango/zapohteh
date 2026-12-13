@@ -10,6 +10,7 @@ import { useAppContext } from "@views/context/appContextProvider";
 import { FilterDropdowns } from "../FilterDropdowns";
 import { HighlightCard } from "./HighlightCard";
 import { useStoredFilters } from "../useStoredFilters";
+import { descendantIds } from "../library/libraryApi";
 
 const PAGE_SIZE = 20;
 
@@ -46,7 +47,7 @@ export const HighlightsView = () => {
   });
   const subjects = useMemo(() => {
     const byId = new Map();
-    for (const subject of [...(Array.isArray(subjectsData) ? subjectsData : []), ...availableSubjects]) {
+    for (const subject of [...availableSubjects, ...(Array.isArray(subjectsData) ? subjectsData : [])]) {
       byId.set(subject.id, subject);
     }
     return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
@@ -58,12 +59,12 @@ export const HighlightsView = () => {
   const filterParams = useMemo(() => {
     const params = new URLSearchParams();
     if (debouncedQuery) params.set("search", debouncedQuery);
-    if (selectedSubjects.size) params.set("subjects", [...selectedSubjects].join(","));
+    if (selectedSubjects.size) params.set("subjects", [...new Set([...selectedSubjects].flatMap((id) => [...descendantIds(id, subjects)]))].join(","));
     if (selectedStatus) params.set("status", selectedStatus);
     if (selectedYears.size) params.set("year", [...selectedYears].join(","));
     if (selectedMonths.size) params.set("month", [...selectedMonths].join(","));
     return params.toString();
-  }, [debouncedQuery, selectedSubjects, selectedStatus, selectedYears, selectedMonths]);
+  }, [debouncedQuery, selectedSubjects, selectedStatus, selectedYears, selectedMonths, subjects]);
 
   const refreshHighlights = () => setRefreshVersion((version) => version + 1);
   const removeHighlight = (item) => {

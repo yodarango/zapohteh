@@ -1,5 +1,5 @@
 import { Select } from "@ds";
-import { categoryPath } from "./library/libraryApi";
+import { SubjectFilter } from "@components/shared/SubjectFilter";
 
 const MONTHS = [
   { value: 1, label: "Jan" },
@@ -34,17 +34,10 @@ export const FilterDropdowns = ({
   clearFilters,
 }) => (
   <div className='mb-6 flex flex-wrap items-center gap-2'>
-    <Select
-      aria-label='Filter by subjects'
-      placeholder='Subjects'
-      multiple
-      value={[...selectedSubjects]}
-      onChange={(values) => setSelectedSubjects(new Set(values))}
-      options={subjects.map((subject) => ({
-        value: subject.id,
-        label: categoryPath(subject, subjects),
-        color: subject.color,
-      }))}
+    <SubjectFilter
+      subjects={subjects}
+      selectedIds={selectedSubjects}
+      onChange={setSelectedSubjects}
       className='w-[calc(50%-0.25rem)] sm:w-40'
     />
     {showStatus && <Select
@@ -92,9 +85,9 @@ export const FilterDropdowns = ({
       <button
         type='button'
         onClick={clearFilters}
-        className='rounded-full border border-dr-border px-3 py-1.5 text-sm font-medium text-dr-text-muted transition-all hover:border-dr-danger hover:text-dr-danger'
+        className='inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-sm font-medium text-dr-accent shadow-none hover:border-0 hover:bg-transparent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent'
       >
-        Clear
+        <ion-icon name='close-outline' aria-hidden='true' className='text-lg' />Clear
       </button>
     )}
   </div>

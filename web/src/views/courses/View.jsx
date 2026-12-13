@@ -125,8 +125,6 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarr
           <span className='rounded-full border border-dr-border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-dr-text-muted'>
             {SOURCE_BADGES[course.source] || "AI"}
           </span>
-          {/* eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape. */}
-          {isVirtualSource(course.source) && <span className='rounded-full border border-dr-border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-dr-text-muted'>{course.materialType || "Unclassified"}</span>}
         </span>
       </div>
 
@@ -225,6 +223,8 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarr
         Delete
       </Button>
     )}
+    {/* eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape. */}
+    {isVirtualSource(course.source) && <div className='flex justify-center'><span className='rounded-full border border-black/80 bg-transparent px-3 py-0.5 text-center text-xs font-medium capitalize text-black/80'>{course.materialType || "Unclassified"}</span></div>}
   </div>
   );
 };

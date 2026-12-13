@@ -7,39 +7,49 @@ import { LibraryImage } from "./LibraryImage";
 import { categoryPath, libraryRequest } from "./libraryApi";
 
 const fields = ["title", "author", "description", "isbn", "publicationDate", "location", "coverImageId", "originalImageId", "categoryIds", "listIds", "chapters"];
-const copyBook = (book) => ({ ...Object.fromEntries(fields.map((field) => [field, book[field]])), chapters: (book.chapters || []).map((chapter) => ({ ...chapter })), categoryIds: [...book.categoryIds], listIds: [...book.listIds], coverKind: book.coverKind });
+const copyBook = (book) => ({ ...Object.fromEntries(fields.map((field) => [field, book[field]])), chapters: (book.chapters || []).map((chapter) => ({ ...chapter })), categoryIds: [...book.categoryIds], listIds: [...book.listIds], coverKind: book.coverKind, currentPage: String(book.currentPage ?? 0), totalPages: book.totalPages == null ? "" : String(book.totalPages) });
 const iconButton = "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-dr-text-muted transition-colors hover:bg-dr-surface-light hover:text-dr-text disabled:opacity-40";
 
-export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersGenerated, onChapterStatus, chapterSaving, onDelete, onReview, ref }) {
-  const [open, setOpen] = useState(book.reviewRequired);
-  const [editing, setEditing] = useState(false);
+export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersGenerated, onChapterStatus, chapterSaving, onDelete, onReview, modal = false, onClose, onBusyChange, ref }) {
+  const [open, setOpen] = useState(modal || book.reviewRequired);
+  const [editing, setEditing] = useState(modal);
   const [draft, setDraft] = useState(() => copyBook(book));
   const [width, setWidth] = useState(400);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [artistic, setArtistic] = useState(book.coverKind === "artistic");
-  const [generatedCover, setGeneratedCover] = useState(null);
+  const [generatedCover, setGeneratedCover] = useState(() => modal && book.coverImageId && book.coverKind !== "photo" ? { id: book.coverImageId, kind: book.coverKind } : null);
   const request = useRef(null);
+  const initialProgress = useRef({ currentPage: book.currentPage ?? 0, totalPages: book.totalPages ?? null });
   const panel = useRef(null);
   const drag = useRef(null);
   useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => { onBusyChange?.(!!busy || !!chapterSaving); }, [busy, chapterSaving, onBusyChange]);
 
   const update = (name, value) => setDraft((current) => ({ ...current, [name]: value }));
   const toggle = (name, id) => setDraft((current) => ({ ...current, [name]: current[name].includes(id) ? current[name].filter((value) => value !== id) : [...current[name], id] }));
-  const startEdit = () => { setDraft(copyBook(book)); setArtistic(book.coverKind === "artistic"); setGeneratedCover(book.coverImageId && book.coverKind !== "photo" ? { id: book.coverImageId, kind: book.coverKind } : null); setError(""); setNotice(""); resize(panel.current.getBoundingClientRect().width); setEditing(true); };
-  const cancelEdit = () => { if (busy) return; setDraft(copyBook(book)); setError(""); setNotice(""); setEditing(false); };
+  const startEdit = () => { setDraft(copyBook(book)); initialProgress.current = { currentPage: book.currentPage ?? 0, totalPages: book.totalPages ?? null }; setArtistic(book.coverKind === "artistic"); setGeneratedCover(book.coverImageId && book.coverKind !== "photo" ? { id: book.coverImageId, kind: book.coverKind } : null); setError(""); setNotice(""); resize(panel.current.getBoundingClientRect().width); setEditing(true); };
+  const cancelEdit = () => { if (busy || chapterSaving) return; if (modal) { onClose(); return; } setDraft(copyBook(book)); setError(""); setNotice(""); setEditing(false); };
   const save = async (event) => {
     event.preventDefault();
     if (busy || chapterSaving) return;
     if (!draft.title.trim() || !draft.author.trim() || draft.chapters.some((chapter) => !chapter.title.trim() || !chapter.summary.trim())) {
       setError("Enter a title and author, and a title and summary for every chapter."); return;
     }
+    const currentPage = Number(draft.currentPage);
+    const totalPages = draft.totalPages === "" ? null : Number(draft.totalPages);
+    if (draft.currentPage === "" || !Number.isInteger(currentPage) || currentPage < 0 || currentPage > 1000000 || (totalPages === null && currentPage !== 0) || (totalPages !== null && (!Number.isInteger(totalPages) || totalPages < 1 || totalPages > 1000000 || currentPage > totalPages))) {
+      setError("Enter a total from 1 to 1,000,000 and a current page between 0 and the total, or leave the total blank with current page 0."); return;
+    }
     setBusy("Saving book…"); setError("");
     try {
       const payload = Object.fromEntries(fields.map((field) => [field, draft[field]]));
-      await libraryRequest(`/books/${book.id}`, { method: "PUT", body: JSON.stringify(payload) });
-      onSaved({ ...book, ...payload, coverKind: draft.coverKind });
+      const progressChanged = currentPage !== initialProgress.current.currentPage || totalPages !== initialProgress.current.totalPages;
+      const result = await libraryRequest(`/books/${book.id}`, { method: "PUT", body: JSON.stringify({ ...payload, ...(progressChanged ? { progress: { currentPage, totalPages } } : {}) }) });
+      const progress = result.progress;
+      if (progress) window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { ...progress, kind: "book" } }));
+      onSaved({ ...book, ...payload, coverKind: draft.coverKind, ...(progress ? { currentPage: progress.currentPage, totalPages: progress.totalPages, readingStarted: progress.started, isRead: progress.completed } : {}) });
       setEditing(false);
     } catch (err) { setError(err.message); } finally { setBusy(""); }
   };
@@ -80,6 +90,7 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersG
         update("chapters", result.chapters);
         setBusy("Saving chapter summaries…");
         await onChaptersGenerated(result.chapters, result.warning);
+        if (modal) setNotice(`Chapter summaries saved.${result.warning ? ` ${result.warning}` : ""}`);
       } else {
         const message = result.warning || "AI could not reliably identify chapters for this edition.";
         setNotice(message); onChapterStatus(message);
@@ -100,8 +111,8 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersG
   }));
   const subjects = (editing ? draft.categoryIds : book.categoryIds).map((id) => categories.find((category) => category.id === id)).filter(Boolean);
 
-  return <aside ref={panel} aria-label='Book details' className={`relative sticky top-0 z-auto flex h-[calc(100vh-72px)] shrink-0 flex-col border-l border-dr-border bg-dr-surface ${open ? "p-3" : "w-14 p-[3px]"}`} style={open ? editing ? { width, maxWidth: "calc(100% - 56px)" } : { width: "min(30%, 400px)", minWidth: "min(260px, calc(100% - 56px))" } : undefined}>
-    {open && editing && <div role='separator' aria-label='Resize book details' aria-orientation='vertical' aria-valuemin={Math.min(260, Math.max(0, (panel.current?.parentElement?.clientWidth || 316) - 56))} aria-valuemax={Math.min(700, Math.max(0, (panel.current?.parentElement?.clientWidth || 756) - 56))} aria-valuenow={width} tabIndex={0}
+  return <aside ref={panel} aria-label='Book details' className={modal ? 'flex min-w-0 flex-col' : `relative sticky top-0 z-auto flex h-[calc(100vh-72px)] shrink-0 flex-col border-l border-dr-border bg-dr-surface ${open ? "p-3" : "w-14 p-[3px]"}`} style={modal ? undefined : open ? editing ? { width, maxWidth: "calc(100% - 56px)" } : { width: "min(30%, 400px)", minWidth: "min(260px, calc(100% - 56px))" } : undefined}>
+    {!modal && open && editing && <div role='separator' aria-label='Resize book details' aria-orientation='vertical' aria-valuemin={Math.min(260, Math.max(0, (panel.current?.parentElement?.clientWidth || 316) - 56))} aria-valuemax={Math.min(700, Math.max(0, (panel.current?.parentElement?.clientWidth || 756) - 56))} aria-valuenow={width} tabIndex={0}
       onPointerDown={(event) => { if (event.button !== 0) return; drag.current = { x: event.clientX, width: panel.current.getBoundingClientRect().width }; event.currentTarget.setPointerCapture(event.pointerId); event.preventDefault(); }}
       onPointerMove={(event) => { if (drag.current) resize(drag.current.width + drag.current.x - event.clientX); }}
       onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} onLostPointerCapture={() => { drag.current = null; }}
@@ -113,15 +124,15 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersG
           <span className='block truncate'>{subjects.length ? subjects.map((subject) => categoryPath(subject, categories)).join(", ") : "No subjects"}</span>
         </div>
         {!editing && !book.reviewRequired && <CompletionButton kind='book' id={book.id} action showLabel={false} />}
-        {!book.reviewRequired && (editing ? <>
+        {!modal && !book.reviewRequired && (editing ? <>
           <button type='submit' form='book-details-editor' disabled={!!busy || chapterSaving} aria-label='Save book changes' title='Save changes' className={iconButton}><ion-icon name='checkmark-outline' className='text-xl' aria-hidden='true' /></button>
           <button type='button' onClick={cancelEdit} disabled={!!busy} aria-label='Cancel editing' title='Cancel editing' className={iconButton}><ion-icon name='close-outline' className='text-xl' aria-hidden='true' /></button>
         </> : <button type='button' onClick={startEdit} aria-label='Edit book' title='Edit book' className={iconButton}><ion-icon name='create-outline' className='text-xl' aria-hidden='true' /></button>)}
-        {!book.reviewRequired && <button type='button' onClick={onDelete} disabled={!!busy || editing} aria-label='Delete book' title='Delete book' className={`${iconButton} hover:text-dr-danger`}><ion-icon name='trash-outline' className='text-xl' aria-hidden='true' /></button>}
+        {!modal && !book.reviewRequired && <button type='button' onClick={onDelete} disabled={!!busy || editing} aria-label='Delete book' title='Delete book' className={`${iconButton} hover:text-dr-danger`}><ion-icon name='trash-outline' className='text-xl' aria-hidden='true' /></button>}
       </>}
-      <button type='button' onClick={() => setOpen((value) => !value)} disabled={!!busy} aria-label={open ? "Collapse book details" : "Expand book details"} aria-expanded={open} title={open ? "Collapse book details" : "Expand book details"} className={iconButton}><ion-icon name={open ? "chevron-forward-outline" : "chevron-back-outline"} className='text-xl' aria-hidden='true' /></button>
+      {!modal && <button type='button' onClick={() => setOpen((value) => !value)} disabled={!!busy} aria-label={open ? "Collapse book details" : "Expand book details"} aria-expanded={open} title={open ? "Collapse book details" : "Expand book details"} className={iconButton}><ion-icon name={open ? "chevron-forward-outline" : "chevron-back-outline"} className='text-xl' aria-hidden='true' /></button>}
     </header>
-    {open && <div className='min-h-0 flex-1 overflow-y-auto'>
+    {open && <div className={modal ? 'min-w-0' : 'min-h-0 flex-1 overflow-y-auto'}>
       {editing ? <form id='book-details-editor' onSubmit={save} className='space-y-5'>
         {busy && <p role='status' className='text-sm text-dr-text-muted'>{busy}</p>}
         {notice && <p role='status' className='text-sm text-dr-text-muted'>{notice}</p>}
@@ -142,6 +153,10 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersG
           <LibraryField label='ISBN'><Input maxLength={20} value={draft.isbn} onChange={(event) => update("isbn", event.target.value)} /></LibraryField>
           <LibraryField label='Publication date' hint='YYYY, YYYY-MM, or YYYY-MM-DD'><Input maxLength={10} value={draft.publicationDate} onChange={(event) => update("publicationDate", event.target.value)} /></LibraryField>
           <LibraryField label='Location'><Input maxLength={500} value={draft.location} onChange={(event) => update("location", event.target.value)} /></LibraryField>
+          <div className='space-y-2'><h3 className='text-sm font-semibold'>Reading progress</h3><div className='grid grid-cols-2 gap-3'>
+            <LibraryField label='Current page'><Input type='number' required min='0' max={draft.totalPages || 1000000} step='1' value={draft.currentPage} onChange={(event) => update("currentPage", event.target.value)} /></LibraryField>
+            <LibraryField label='Total pages'><Input type='number' min='1' max='1000000' step='1' value={draft.totalPages} onChange={(event) => update("totalPages", event.target.value)} /></LibraryField>
+          </div><p className='text-xs text-dr-text-muted'>Leave total pages blank if unknown. Use the status button to mark the book finished or reset it.</p></div>
           <div><h3 className='mb-2 text-sm font-semibold'>Subjects</h3><CategoryTree categories={categories} selectedIds={draft.categoryIds} onToggle={(id) => toggle("categoryIds", id)} disabled={!!busy} />{!categories.length && <p className='text-sm text-dr-text-muted'>Create subjects in Organization.</p>}</div>
           <ContentLinks kind='book' id={book.id} />
           <div><h3 className='mb-2 text-sm font-semibold'>Lists</h3><div className='space-y-2'>{lists.map((list) => <Checkbox key={list.id} checked={draft.listIds.includes(list.id)} onChange={() => toggle("listIds", list.id)} disabled={!!busy} className='flex'><ion-icon name={list.icon} aria-hidden='true' />{list.name}</Checkbox>)}{!lists.length && <p className='text-sm text-dr-text-muted'>No lists yet.</p>}</div></div>
@@ -150,6 +165,7 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersG
             <button type='button' disabled={draft.chapters.length >= 200} onClick={() => update("chapters", [...draft.chapters, { title: "", summary: "" }])} className='text-sm text-dr-accent disabled:opacity-40'>Add chapter</button>
           </div>
         </fieldset>
+        {modal && <footer className='flex justify-end gap-3 border-t border-dr-border pt-4'><Button secondary type='button' onClick={cancelEdit} disabled={!!busy || chapterSaving}>Cancel</Button><Button primary type='submit' disabled={!!busy || chapterSaving}>Save changes</Button></footer>}
       </form> : <div className='space-y-5'>
         {book.reviewRequired && <div className='space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900'><p>Review the book information and chapter summaries before continuing. Other actions are unavailable until you review this book.</p>{book.reviewWarning && <p>{book.reviewWarning}</p>}<div className='flex flex-wrap gap-2'><Button primary type='button' onClick={onReview}>Mark as reviewed</Button><Button danger type='button' onClick={onDelete}>Discard</Button></div></div>}
         <LibraryImage id={book.coverImageId} alt={`Cover of ${book.title}`} className='mx-auto aspect-[2/3] w-full max-w-48 rounded-lg bg-dr-bg shadow-md' />

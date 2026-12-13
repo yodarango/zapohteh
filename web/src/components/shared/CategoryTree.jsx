@@ -36,7 +36,7 @@ function CategoryRow({ category, childrenByParent, selected, onToggle, onEdit, o
   </li>;
 }
 
-export function CategoryTree({ categories, selectedIds = [], onToggle, onEdit, onDelete, disabled = false }) {
+export function CategoryTree({ categories, selectedIds = [], onToggle, onEdit, onDelete, disabled = false, autoFocusSearch = false, stickySearch = false }) {
   const [query, setQuery] = useState("");
   const search = query.trim().toLocaleLowerCase();
   const childrenByParent = useMemo(() => {
@@ -63,7 +63,7 @@ export function CategoryTree({ categories, selectedIds = [], onToggle, onEdit, o
   const selected = selectedIds instanceof Set ? selectedIds : new Set(selectedIds);
   const roots = childrenByParent.get(null) || [];
   return <div className='space-y-3'>
-    <Input type='search' aria-label='Search subjects' placeholder='Search subjects' value={query} onChange={(event) => setQuery(event.target.value)} disabled={disabled} className='text-sm' />
+    <div className={stickySearch ? 'sticky top-0 z-10 bg-dr-surface pb-2' : undefined}><Input type='search' aria-label='Search subjects' placeholder='Search subjects' value={query} onChange={(event) => setQuery(event.target.value)} disabled={disabled} autoFocus={autoFocusSearch} className='text-sm' /></div>
     {roots.length ? <ul className='space-y-2'>
       {roots.map((category) => <CategoryRow key={category.id} category={category} childrenByParent={childrenByParent} selected={selected} onToggle={onToggle} onEdit={onEdit} onDelete={onDelete} disabled={disabled} searching={!!search} />)}
     </ul> : search && <p role='status' className='text-sm text-dr-text-muted'>No matching subjects.</p>}

@@ -3,10 +3,12 @@ import { Link, useMatch, useNavigate, useSearchParams } from "react-router-dom";
 import { ROUTE_CREATE, ROUTE_LIBRARY_BOOKS, ROUTE_LIBRARY_LISTS, bookPath } from "@constants";
 import { Button, Select } from "@ds";
 import { CompletionButton, ContentRating } from "@components/shared";
+import { SubjectFilter } from "@components/shared/SubjectFilter";
 import { GroupForm } from "./GroupForm";
+import { BookDetailsPanel } from "./BookDetailsPanel";
 import { LibraryDialog, libraryControl } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
-import { categoryPath, descendantIds, libraryRequest } from "./libraryApi";
+import { descendantIds, libraryRequest } from "./libraryApi";
 
 const empty = { books: [], categories: [], lists: [], icons: [] };
 
@@ -33,6 +35,7 @@ export function LibraryView() {
   const [editor, setEditor] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [editBusy, setEditBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const completionTimers = useRef(new Map());
 
@@ -75,14 +78,12 @@ export function LibraryView() {
   }, []);
 
   const saved = () => {
+    setEditBusy(false);
     setEditor(null);
     setNotice("Saved to My Library.");
     load();
   };
-  const selectedCategory = data.categories.find(
-    (item) => String(item.id) === category,
-  );
-  const selectedList = data.lists.find((item) => String(item.id) === list);
+  const hasFilters = Boolean(query || category || list || location || unreadOnly);
   const locations = [
     ...new Set(data.books.map((book) => book.location).filter(Boolean)),
   ].sort((a, b) => a.localeCompare(b));
@@ -219,19 +220,11 @@ export function LibraryView() {
                 placeholder='Search title, author, ISBN, description…'
                 className={`${libraryControl} min-w-48 flex-1`}
               />
-              <Select
-                aria-label='Filter by subjects'
-                placeholder='Subjects'
-                value={category}
-                onChange={setCategory}
-                options={[
-                  { value: "", label: "All subjects" },
-                  ...data.categories.map((item) => ({
-                    value: String(item.id),
-                    label: categoryPath(item, data.categories),
-                    color: item.color,
-                  })),
-                ]}
+              <SubjectFilter
+                subjects={data.categories}
+                selectedIds={category ? [Number(category)] : []}
+                onChange={(ids) => setCategory(ids.size ? String([...ids][0]) : "")}
+                multiple={false}
                 className='sm:w-48'
               />
               <Select
@@ -281,52 +274,14 @@ export function LibraryView() {
                 ]}
                 className='sm:w-40'
               />
+              {hasFilters && <button type='button' onClick={() => { setQuery(""); setCategory(""); setList(""); setLocation(""); setUnreadOnly(false); }} className='inline-flex cursor-pointer items-center gap-1 self-center border-0 bg-transparent p-0 text-sm font-medium text-dr-accent shadow-none hover:border-0 hover:bg-transparent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent'><ion-icon name='close-outline' aria-hidden='true' className='text-lg' />Clear</button>}
             </div>
-            {(selectedCategory || selectedList) && (
-              <div className='rounded-xl border border-dr-border bg-dr-surface p-3 text-sm'>
-                {selectedCategory && (
-                  <div className='mb-1'>
-                    <span className='font-semibold'>
-                      {categoryPath(selectedCategory, data.categories)}
-                    </span>
-                    <span className='ml-2 text-xs text-dr-text-muted'>
-                      (includes subsubjects)
-                    </span>
-                    {selectedCategory.description && (
-                      <p className='mt-1 whitespace-pre-wrap text-dr-text-muted'>
-                        {selectedCategory.description}
-                      </p>
-                    )}
-                  </div>
-                )}
-                {selectedList && (
-                  <div>
-                    <span className='font-semibold'>{selectedList.name}</span>
-                    {selectedList.description && (
-                      <p className='mt-1 whitespace-pre-wrap text-dr-text-muted'>
-                        {selectedList.description}
-                      </p>
-                    )}
-                  </div>
-                )}
-                <button
-                  type='button'
-                  onClick={() => {
-                    setCategory("");
-                    setList("");
-                  }}
-                  className='mt-2 text-dr-accent'
-                >
-                  Clear collection filters
-                </button>
-              </div>
-            )}
             <p className='text-xs text-dr-text-muted'>
               {filtered.length} {filtered.length === 1 ? "book" : "books"} shown
             </p>
             <div className='grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6'>
               {filtered.map((book) => (
-                <article key={book.id} className='min-w-0'>
+                <article key={book.id} className='flex min-w-0 flex-col'>
                   <div className='relative'>
                     <Link
                       to={bookPath(book)}
@@ -344,6 +299,7 @@ export function LibraryView() {
                       id={book.id}
                       className='absolute right-2 top-2 z-10'
                     />}
+                    {!book.reviewRequired && <button type='button' onClick={() => setEditor({ kind: "books", item: book })} aria-label={`Edit ${book.title}`} title='Edit book' className='absolute right-12 top-2 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white text-dr-accent shadow-sm transition-colors hover:bg-dr-accent-light focus-visible:outline-2 focus-visible:outline-dr-accent'><ion-icon name='create-outline' className='text-xl' aria-hidden='true' /></button>}
                   </div>
                   <Link
                     to={bookPath(book)}
@@ -361,6 +317,7 @@ export function LibraryView() {
                       <ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} />
                     </div>
                   )}
+                  <div className='mt-auto flex justify-center pt-2'><span className='rounded-full border border-black/80 bg-transparent px-3 py-0.5 text-center text-xs font-medium text-black/80'>Book</span></div>
                 </article>
               ))}
             </div>
@@ -459,6 +416,24 @@ export function LibraryView() {
         </section>
       )}
 
+      {editor?.kind === "books" && (
+        <LibraryDialog title='Edit book' busy={editBusy} onClose={() => setEditor(null)}>
+          <BookDetailsPanel
+            book={editor.item}
+            categories={data.categories}
+            lists={data.lists}
+            modal
+            onClose={() => setEditor(null)}
+            onBusyChange={setEditBusy}
+            onSaved={saved}
+            onChapterStatus={() => {}}
+            onChaptersGenerated={async (chapters) => {
+              await libraryRequest(`/books/${editor.item.id}/chapters`, { method: "PUT", body: JSON.stringify({ chapters }) });
+              setData((current) => ({ ...current, books: current.books.map((item) => item.id === editor.item.id ? { ...item, chapters } : item) }));
+            }}
+          />
+        </LibraryDialog>
+      )}
       {editor && editor.kind !== "books" && (
         <GroupForm
           kind={editor.kind}

@@ -225,17 +225,31 @@ func TanjreenImportHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	coverURL := fmt.Sprintf("/data/user_%d/images/audibles/%s%s", user, key, ext)
-	res, err := RouterConfig.DB.Conn.ExecContext(r.Context(), `INSERT INTO audibles (user_id,title,material_type,subject_id,storage_key,media_type,cover_image_path) VALUES (?,?,'book',?,?,?,?)`, user, title, ids[0], key, media, coverURL)
+	tx, err := libraryTransaction(r)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not create audible")
 		return
 	}
-	keep = true
-	id, err := res.LastInsertId()
+	defer tx.Rollback()
+	res, err := tx.ExecContext(r.Context(), `INSERT INTO audibles (user_id,title,material_type,subject_id,storage_key,media_type,cover_image_path) VALUES (?,?,'book',?,?,?,?)`, user, title, ids[0], key, media, coverURL)
 	if err != nil {
-		sendJobResponse(w, 500, nil, "Audible saved, but its ID could not be retrieved; check your audibles before retrying")
+		sendJobResponse(w, 500, nil, "Could not create audible")
 		return
 	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not create audible")
+		return
+	}
+	if _, err = tx.ExecContext(r.Context(), `INSERT INTO audible_subject_memberships(user_id,audible_id,subject_id) VALUES (?,?,?)`, user, id, ids[0]); err != nil {
+		sendJobResponse(w, 500, nil, "Could not save audible subject")
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		sendJobResponse(w, 500, nil, "Could not create audible")
+		return
+	}
+	keep = true
 	result := map[string]any{"id": id}
 	if createVirtual {
 		if err := queueTanjreenVirtual(user, id, title, original); err != nil {

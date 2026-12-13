@@ -153,6 +153,9 @@ func syncNarratedAudible(courseID int64, owner uint, title, material string, sub
 	if err != nil {
 		return err
 	}
+	if _, err = tx.Exec(`INSERT INTO audible_subject_memberships(user_id,audible_id,subject_id) SELECT ?,?,cs.subject_id FROM course_subjects cs JOIN subjects s ON s.id=cs.subject_id AND s.user_id=? WHERE cs.course_id=?`, owner, id, owner, courseID); err != nil {
+		return err
+	}
 	var groupID int64
 	var existing sql.NullInt64
 	err = tx.QueryRow(`SELECT id,audible_id FROM content_links WHERE virtual_id=? FOR UPDATE`, courseID).Scan(&groupID, &existing)

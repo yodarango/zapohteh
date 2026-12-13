@@ -192,6 +192,9 @@ func (s *Subject) Delete(userId uint) error {
 	if children > 0 {
 		return fmt.Errorf("move or delete subsubjects first")
 	}
+	if _, err = tx.Exec(`UPDATE audibles a SET subject_id=(SELECT MIN(m.subject_id) FROM audible_subject_memberships m WHERE m.user_id=a.user_id AND m.audible_id=a.id AND m.subject_id<>?) WHERE a.user_id=? AND a.subject_id=?`, s.ID, userId, s.ID); err != nil {
+		return err
+	}
 	result, err := tx.Exec(
 		"DELETE FROM subjects WHERE id = ? AND user_id = ?",
 		s.ID,
