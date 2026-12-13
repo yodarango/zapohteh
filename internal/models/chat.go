@@ -61,13 +61,14 @@ func ListChatConversations(userID uint, courseTitle string) ([]ChatConversation,
 
 // ChatMessage represents a single message in a lesson chat thread.
 type ChatMessage struct {
-	ID        int       `json:"id"`
-	UserID    uint      `json:"userId"`
-	CourseID  int       `json:"courseId"`
-	Chapter   string    `json:"chapter"`
-	Role      string    `json:"role"`
-	Content   string    `json:"content"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID          int       `json:"id"`
+	UserID      uint      `json:"userId"`
+	CourseID    int       `json:"courseId"`
+	Chapter     string    `json:"chapter"`
+	Role        string    `json:"role"`
+	Content     string    `json:"content"`
+	TotalTokens *int64    `json:"totalTokens"`
+	CreatedAt   time.Time `json:"createdAt"`
 }
 
 // Create inserts a new chat message into the database.
@@ -101,7 +102,7 @@ func GetChatMessagesByCourse(userId uint, courseTitle, conversationID string) ([
 		return nil, err
 	}
 	query := `
-		SELECT id, user_id, course_id, chapter, role, content, created_at
+		SELECT id, user_id, course_id, chapter, role, content, total_tokens, created_at
 		FROM chat_messages
 		WHERE user_id = ? AND course_id = ? AND conversation_id <=> ?
 		ORDER BY id ASC
@@ -115,7 +116,7 @@ func GetChatMessagesByCourse(userId uint, courseTitle, conversationID string) ([
 	messages := make([]ChatMessage, 0)
 	for rows.Next() {
 		var m ChatMessage
-		if err := rows.Scan(&m.ID, &m.UserID, &m.CourseID, &m.Chapter, &m.Role, &m.Content, &m.CreatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.UserID, &m.CourseID, &m.Chapter, &m.Role, &m.Content, &m.TotalTokens, &m.CreatedAt); err != nil {
 			return nil, fmt.Errorf("could not scan chat message: %w", err)
 		}
 		messages = append(messages, m)
@@ -307,13 +308,14 @@ func chatChapterContent(content string, titles []string, target string) (string,
 }
 
 type ChatTokenUsage struct {
-	InputTokens   int    `json:"inputTokens"`
-	ContextWindow int    `json:"contextWindow"`
-	Model         string `json:"model"`
+	InputTokens            int    `json:"inputTokens"`
+	ContextWindow          int    `json:"contextWindow"`
+	ContextWindowEstimated bool   `json:"contextWindowEstimated"`
+	Model                  string `json:"model"`
 }
 
 // ChatTokenCount counts exactly the instructions and input used for the next turn.
-// Unknown models require an explicit context-window setting rather than guessing.
+// Unknown context windows use a clearly identified fallback.
 func ChatTokenCount(ctx context.Context, userID uint, course, chapter, question, conversationID, model string) (*ChatTokenUsage, error) {
 	ownerID, courseID, _, err := ResolveCourseAccess(userID, course)
 	if err != nil {
@@ -331,12 +333,14 @@ func ChatTokenCount(ctx context.Context, userID uint, course, chapter, question,
 	if err != nil {
 		return nil, err
 	}
-	window := 0
+	window := 500000
+	estimated := true
 	var windows map[string]int
 	if json.Unmarshal([]byte(os.Getenv("OPENAI_MODEL_CONTEXT_WINDOWS")), &windows) == nil && windows[model] > 0 {
 		window = windows[model]
+		estimated = false
 	}
-	return &ChatTokenUsage{InputTokens: count, ContextWindow: window, Model: model}, nil
+	return &ChatTokenUsage{InputTokens: count, ContextWindow: window, ContextWindowEstimated: estimated, Model: model}, nil
 }
 
 // AskChat queries the AI and saves the completed exchange atomically.
@@ -361,7 +365,7 @@ func AskChat(ctx context.Context, userId uint, courseTitle, chapter, question, c
 	if err != nil {
 		return nil, err
 	}
-	answer, err := service.Ask(systemPrompt, userPrompt)
+	answer, totalTokens, err := service.AskWithUsage(ctx, systemPrompt, userPrompt)
 	if err != nil {
 		return nil, fmt.Errorf("AI request failed: %w", err)
 	}
@@ -374,11 +378,12 @@ func AskChat(ctx context.Context, userId uint, courseTitle, chapter, question, c
 		Content:  question,
 	}
 	assistantMsg := ChatMessage{
-		UserID:   userId,
-		CourseID: courseId,
-		Chapter:  chapter,
-		Role:     "assistant",
-		Content:  answer,
+		UserID:      userId,
+		CourseID:    courseId,
+		Chapter:     chapter,
+		Role:        "assistant",
+		Content:     answer,
+		TotalTokens: totalTokens,
 	}
 	tx, err := ModelsRepo.DB.Conn.Begin()
 	if err != nil {
@@ -386,7 +391,7 @@ func AskChat(ctx context.Context, userId uint, courseTitle, chapter, question, c
 	}
 	defer tx.Rollback()
 	for _, message := range []*ChatMessage{&userMsg, &assistantMsg} {
-		result, err := tx.Exec(`INSERT INTO chat_messages (user_id, course_id, chapter, role, content, conversation_id) VALUES (?, ?, ?, ?, ?, ?)`, message.UserID, message.CourseID, message.Chapter, message.Role, message.Content, conversation)
+		result, err := tx.Exec(`INSERT INTO chat_messages (user_id, course_id, chapter, role, content, conversation_id, total_tokens) VALUES (?, ?, ?, ?, ?, ?, ?)`, message.UserID, message.CourseID, message.Chapter, message.Role, message.Content, conversation, message.TotalTokens)
 		if err != nil {
 			return nil, fmt.Errorf("could not save chat exchange: %w", err)
 		}

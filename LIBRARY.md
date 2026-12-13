@@ -112,6 +112,14 @@ must have those children moved or deleted before it can be removed.
 
 ## AI setup and behavior
 
+The From reference tab accepts a Chicago, Turabian, APA, MLA or other book
+reference, including just a title and author. The reference is sent to the
+configured AI provider, which uses web search to identify the cited edition or,
+when none is specified, the most recent matching edition it can find. Results
+are suggestions rather than verified catalog records; review them before saving.
+Missing or uncertain optional edition details do not prevent saving. AI requests
+may incur costs, and manual entry remains available if identification fails.
+
 The default creation tab accepts a cover photo, then performs three separate steps:
 
 1. Identify metadata using the existing server-side OpenAI Responses integration
@@ -166,6 +174,7 @@ All routes are authenticated and owner-scoped:
 - `POST /api/library/groups/lists` and `PUT`/`DELETE /api/library/groups/lists/{id}`.
 - `POST /api/library/images`: multipart `file`; `GET /api/library/images/{id}`.
 - `POST /api/library/ai/identify`: JSON `{ "imageId": "..." }`.
+- `POST /api/library/ai/reference`: JSON `{ "reference": "..." }` (up to 10,000 characters).
 - `POST /api/library/ai/cover`: JSON `imageId`, `title`, `author`, `artistic`.
 - `POST /api/library/ai/chapters`: JSON `title`, `author`, optional `isbn` and `publicationDate`.
 

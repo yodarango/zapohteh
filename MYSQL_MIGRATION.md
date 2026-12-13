@@ -38,6 +38,8 @@ docker compose run --rm --no-deps zapohteh_app ./migrate
 For local development, `go run ./cmd/migrate` performs the same operation.
 Migration `0017_chat_conversations.sql` is required for assistant conversation
 history. Existing lesson chats remain available as the original conversation.
+Migration `0018_chat_token_usage.sql` adds per-response token usage; older usage
+was not recorded and cannot be reconstructed exactly.
 MySQL SQL lives in `internal/db/migrations/mysql`; historical SQLite SQL remains
 unchanged in its original directory. Separate compound SQL statements with
 `-- statement-breakpoint`, not a naive semicolon split. No global multi-statement

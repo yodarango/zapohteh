@@ -18,6 +18,8 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [warning, setWarning] = useState("");
+  const [reference, setReference] = useState("");
+  const [referenceReady, setReferenceReady] = useState(false);
   const [artistic, setArtistic] = useState(false);
   const [batch, setBatch] = useState(false);
   const [autoSubjects, setAutoSubjects] = useState(true);
@@ -65,6 +67,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
     }
     if (identify && !retry) {
       setCoverPhoto(file);
+      setReferenceReady(false);
       setAiDetailsReady(false);
       setAiDetailsOpen(false);
     }
@@ -135,6 +138,22 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
     finally { activeRequest.current = null; setBusy(""); }
   };
 
+  const identifyReference = async (event) => {
+    event.preventDefault();
+    if (busy || !reference.trim()) return;
+    const controller = new AbortController(); activeRequest.current = controller;
+    setBusy("Identifying book from reference…"); setError(""); setWarning("");
+    try {
+      const result = await libraryRequest("/ai/reference", { method: "POST", body: JSON.stringify({ reference: reference.trim() }), signal: controller.signal });
+      setForm((current) => ({ ...current, title: result.title || "", author: result.author || "", description: result.description || "", isbn: result.isbn || "", publicationDate: result.publicationDate || "", coverImageId: "", originalImageId: "", chapters: [] }));
+      setGenerated(null); setCoverKind("photo"); setAiDetailsReady(false); setPhotoRetry(null); setCoverPhoto(null);
+      setWarning(result.warning || "Review the identified book and edition before saving.");
+      setReferenceReady(true);
+    } catch (err) {
+      if (err.name !== "AbortError") setError(err.message);
+    } finally { activeRequest.current = null; setBusy(""); }
+  };
+
   const save = async (event) => {
     event.preventDefault(); if (busy) return;
     setPhotoRetry(null);
@@ -159,14 +178,14 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
   };
 
   const aiAccordion = !book && tab === "ai" && aiDetailsReady;
-  const showBookDetails = book || tab === "manual" || (aiAccordion && aiDetailsOpen);
+  const showBookDetails = book || tab === "manual" || (tab === "reference" && referenceReady) || (aiAccordion && aiDetailsOpen);
   const readyToSave = !!form.title.trim() && !!form.author.trim() && form.chapters.every((chapter) => chapter.title.trim() && chapter.summary.trim());
   const saving = busy === "Saving book…" || busy === "Selecting subjects with AI…";
 
   return (
     <LibraryDialog title={book ? "Edit book" : "Add to My Library"} onClose={onClose} busy={!!busy} inline={inline}>
-      {!book && <div role='tablist' aria-label='Book entry method' className='mb-5 flex gap-2 border-b border-dr-border pb-3'>
-        {[{ id: "manual", label: "Manual entry", icon: "create-outline" }, { id: "ai", label: "AI from cover", icon: "camera-outline" }].map((item) => (
+      {!book && <div role='tablist' aria-label='Book entry method' className='mb-5 flex flex-wrap gap-2 border-b border-dr-border pb-3'>
+        {[{ id: "manual", label: "Manual entry", icon: "create-outline" }, { id: "ai", label: "AI from cover", icon: "camera-outline" }, { id: "reference", label: "From reference", icon: "document-text-outline" }].map((item) => (
           <button key={item.id} id={`book-tab-${item.id}`} role='tab' aria-selected={tab === item.id} aria-controls='book-entry-panel' type='button' disabled={!!busy || batchPending} onClick={() => setTab(item.id)} className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${tab === item.id ? "bg-dr-accent-light text-dr-accent" : "text-dr-text-muted"}`}>
             <ion-icon name={item.icon} aria-hidden='true' />{item.label}
           </button>
@@ -177,7 +196,13 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
       <div id='book-entry-panel' role={book ? undefined : "tabpanel"} aria-labelledby={book ? undefined : `book-tab-${tab}`}>
         {!book && tab === "ai" && <div className='mb-4 flex items-center gap-3 text-sm'><Switch id='book-batch-processing' size='small' checked={batch} disabled={!!busy || batchPending} onChange={setBatch} /><label htmlFor='book-batch-processing'>Batch processing</label></div>}
         {batch && tab === "ai" && <BookBatch onPendingChange={setBatchPending} autoSubjects={autoSubjects} />}
-        {!batch && <>
+        {(!batch || tab !== "ai") && <>
+        {!book && tab === "reference" && <form onSubmit={identifyReference} className='mb-5 space-y-3 rounded-xl border border-dashed border-dr-border bg-dr-bg p-4'>
+          <h3 className='font-semibold'>Start with a book reference</h3>
+          <p className='text-sm text-dr-text-muted'>Paste a Chicago, Turabian, APA, MLA, or other reference. A title and author are enough. If no edition is specified, AI looks for the most recent matching edition. The reference is sent to the configured AI provider for research; review the result before saving.</p>
+          <LibraryField label='Book reference'><TextArea required disabled={!!busy} minRows={4} maxCharacters={10000} value={reference} onChange={(event) => { setReference(event.target.value); setReferenceReady(false); setWarning(""); }} /></LibraryField>
+          <Button secondary type='submit' disabled={!!busy || !reference.trim()}>{referenceReady ? "Identify again" : "Identify book"}</Button>
+        </form>}
         {tab === "ai" && !busy && <section className='mb-5 rounded-xl border border-dashed border-dr-border bg-dr-bg p-4'>
           <h3 className='font-semibold'>Start with a cover photograph</h3>
           <p className='my-2 text-sm text-dr-text-muted'>Photograph the front cover clearly. AI proposes the book details, and the source photo is kept as the initial cover. You can optionally generate a flat reconstruction after the details are ready. Verify all results; an exact replica is not guaranteed. A compressed copy of your photo is retained.</p>
@@ -204,7 +229,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
           <p>{error}</p>
           {tab === "ai" && photoRetry && !busy && <button type='button' onClick={() => upload(photoRetry.file, true, photoRetry)} className='mt-2 font-semibold underline'>Retry</button>}
         </div>}
-        {(book || tab === "manual" || aiAccordion) && <form onSubmit={save} className='space-y-5'>
+        {(book || tab === "manual" || aiAccordion || (tab === "reference" && referenceReady)) && <form onSubmit={save} className='space-y-5'>
         {aiAccordion && <div className='overflow-hidden rounded-xl border border-dr-border bg-dr-surface'>
           <button type='button' aria-expanded={aiDetailsOpen} aria-controls='ai-book-details' onClick={() => setAiDetailsOpen((open) => !open)} className='flex w-full items-center gap-3 p-3 text-left transition-colors hover:bg-dr-surface-light'>
             <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${readyToSave ? "bg-green-100 text-green-700" : "bg-dr-danger/10 text-dr-danger"}`} aria-label={readyToSave ? "Book information is ready" : "Book information needs attention"}><ion-icon name={readyToSave ? 'checkmark-outline' : 'alert-outline'} aria-hidden='true' /></span>

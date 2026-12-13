@@ -260,7 +260,7 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
 
   return (
     <div className='flex flex-col gap-3 px-1 pb-4 pt-2'>
-      {!bookId && <Tabs aria-label='Filter notes and highlights' activeIndex={filter} onChange={setFilter} compact vertical>
+      {!bookId && <Tabs aria-label='Filter notes and highlights' activeIndex={filter} onChange={setFilter} compact>
         <TabItem>All</TabItem><TabItem>Notes</TabItem><TabItem>Highlights</TabItem>
       </Tabs>}
       <div className={!bookId && filter === 2 ? 'hidden' : 'flex flex-col gap-3'}>
@@ -445,11 +445,13 @@ const NoteCard = ({ note, selected, currentUserId, highlights, onDraft, onUpdate
               }}
               className={`flex h-6 w-6 items-center justify-center rounded transition-colors hover:bg-black/10 ${colorStyle ? 'text-inherit' : 'text-dr-accent'}`}
               aria-label={collapsed ? 'Open note' : 'Collapse note'}
+              aria-expanded={!collapsed}
               title={collapsed ? 'Open note' : 'Collapse note'}
             >
               <ion-icon
-                name={collapsed ? 'add-outline' : 'remove-outline'}
+                name={collapsed ? 'eye-outline' : 'eye-off-outline'}
                 className='text-base'
+                aria-hidden='true'
               />
             </button>
             <button
@@ -473,7 +475,7 @@ const NoteCard = ({ note, selected, currentUserId, highlights, onDraft, onUpdate
               aria-label='Delete note'
               title='Delete note'
             >
-              ×
+              <ion-icon name='trash-outline' className='text-base' aria-hidden='true' />
             </button>
           </div>
         )}

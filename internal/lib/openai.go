@@ -88,6 +88,9 @@ type responseOutputItem struct {
 
 type responseResult struct {
 	Output []responseOutputItem `json:"output"`
+	Usage  *struct {
+		TotalTokens *int64 `json:"total_tokens"`
+	} `json:"usage"`
 	Error  *struct {
 		Message string `json:"message"`
 	} `json:"error"`
@@ -110,6 +113,14 @@ func NewOpenAIService() *OpenAIService {
 **************************************************************************************/
 func (s *OpenAIService) Ask(systemPrompt, userPrompt string) (string, error) {
 	return s.ask(s.Model, systemPrompt, userPrompt, false)
+}
+
+// AskWithUsage returns the provider-reported total for the completed response,
+// or nil when the provider did not report usage.
+func (s *OpenAIService) AskWithUsage(ctx context.Context, systemPrompt, userPrompt string) (string, *int64, error) {
+	var usage *int64
+	text, err := s.askContext(ctx, s.Model, systemPrompt, userPrompt, false, &usage)
+	return text, usage, err
 }
 
 // CountInputTokens counts the same instructions and user input as Ask, using the
@@ -173,6 +184,10 @@ func (s *OpenAIService) AskWithWebSearch(systemPrompt, userPrompt string) (strin
 * output. The system prompt is optional and is passed as `instructions` when non-empty.
 **************************************************************************************/
 func (s *OpenAIService) ask(model, systemPrompt, userPrompt string, webSearch bool) (string, error) {
+	return s.askContext(context.Background(), model, systemPrompt, userPrompt, webSearch, nil)
+}
+
+func (s *OpenAIService) askContext(ctx context.Context, model, systemPrompt, userPrompt string, webSearch bool, usage **int64) (string, error) {
 	if s.APIKey == "" {
 		return "", fmt.Errorf("OpenAI API key is not configured")
 	}
@@ -191,7 +206,7 @@ func (s *OpenAIService) ask(model, systemPrompt, userPrompt string, webSearch bo
 		return "", fmt.Errorf("failed to marshal OpenAI request: %w", err)
 	}
 
-	req, err := http.NewRequest(http.MethodPost, getOpenAIResponsesURL(), bytes.NewBuffer(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, getOpenAIResponsesURL(), bytes.NewBuffer(payload))
 	if err != nil {
 		return "", fmt.Errorf("failed to create OpenAI request: %w", err)
 	}
@@ -216,6 +231,12 @@ func (s *OpenAIService) ask(model, systemPrompt, userPrompt string, webSearch bo
 	}
 	if text == "" {
 		return "", fmt.Errorf("OpenAI returned no text output")
+	}
+	if usage != nil {
+		var result responseResult
+		if json.Unmarshal(body, &result) == nil && result.Usage != nil && result.Usage.TotalTokens != nil && *result.Usage.TotalTokens >= 0 {
+			*usage = result.Usage.TotalTokens
+		}
 	}
 	return text, nil
 }

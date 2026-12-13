@@ -1,0 +1,1 @@
+ALTER TABLE chat_messages ADD COLUMN total_tokens BIGINT NULL DEFAULT NULL;

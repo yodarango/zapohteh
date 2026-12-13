@@ -336,7 +336,7 @@ export function LibraryView() {
                 <p className='mx-auto mt-2 max-w-md text-sm text-dr-text-muted'>
                   {data.books.length
                     ? "Try another search or clear your filters."
-                    : "Add a book manually or photograph its cover. Organize your physical library with locations, nested subjects, and personal lists."}
+                    : "Add a book manually, from a reference, or by photographing its cover. Organize your physical library with locations, nested subjects, and personal lists."}
                 </p>
               </div>
             )}

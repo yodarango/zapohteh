@@ -921,8 +921,33 @@ func LibraryAIHandler(w http.ResponseWriter, r *http.Request) {
 		Artistic        bool   `json:"artistic"`
 		ISBN            string `json:"isbn"`
 		PublicationDate string `json:"publicationDate"`
+		Reference       string `json:"reference"`
 	}
 	if !libraryJSON(w, r, &input) {
+		return
+	}
+	if r.PathValue("action") == "reference" {
+		reference := strings.TrimSpace(input.Reference)
+		if reference == "" || utf8.RuneCountInString(reference) > 10000 {
+			sendJobResponse(w, 400, nil, "Enter a reference up to 10,000 characters")
+			return
+		}
+		result, err := lib.NewOpenAIService().IdentifyBookReference(r.Context(), reference)
+		if err != nil {
+			sendJobResponse(w, 502, nil, err.Error())
+			return
+		}
+		result.ISBN = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(result.ISBN)))
+		if !validLibraryISBN(result.ISBN) {
+			result.ISBN = ""
+			result.Warning += " ISBN could not be verified and was left blank."
+		}
+		result.PublicationDate = strings.TrimSpace(result.PublicationDate)
+		if !validLibraryDate(result.PublicationDate) {
+			result.PublicationDate = ""
+			result.Warning += " Publication date could not be verified and was left blank."
+		}
+		sendJobResponse(w, 200, result, "")
 		return
 	}
 	if r.PathValue("action") == "chapters" {

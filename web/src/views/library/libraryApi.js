@@ -5,6 +5,7 @@ export async function libraryRequest(path = "", options = {}) {
   const operation = {
     "/images": "uploading the cover photo",
     "/ai/identify": "identifying the book and edition",
+    "/ai/reference": "identifying the book from the reference",
     "/ai/chapters": "researching chapter summaries",
     "/ai/cover": "generating the AI cover",
   }[path] || "processing the library request";
@@ -27,7 +28,7 @@ export async function libraryRequest(path = "", options = {}) {
   }
   if (!response.ok || !result?.success) {
     if (response.status === 524) {
-      throw new Error(`The AI service took too long while ${operation} (gateway timeout 524). Your uploaded photo is still available; try again or use manual entry.`);
+      throw new Error(`The AI service took too long while ${operation} (gateway timeout 524). Try again or use manual entry.`);
     }
     if (response.status === 429) {
       throw new Error(`Another AI request is already running. Wait for it to finish before ${operation}.`);
