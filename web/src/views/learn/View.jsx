@@ -1278,7 +1278,11 @@ export const LearnView = () => {
               result.error || result.errors || "Failed to save highlights",
             );
           session.confirmed = next;
-          window.dispatchEvent(new CustomEvent("course-highlights-saved", { detail: { topic: session.topic } }));
+          window.dispatchEvent(
+            new CustomEvent("course-highlights-saved", {
+              detail: { topic: session.topic },
+            }),
+          );
         } catch (err) {
           showToast({
             type: "danger",
@@ -1914,7 +1918,7 @@ export const LearnView = () => {
         onClick={handleContentClick}
         className='min-w-0 flex-1 h-[calc(100vh-72px)] overflow-auto px-4 py-6 lg:px-8 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden'
       >
-        <div className='mx-auto w-full max-w-[100px]'>
+        <div className='mx-auto w-full max-w-[1000px]'>
           <div className='relative mb-6'>
             {coverImagePath ? (
               <Thumbnail
