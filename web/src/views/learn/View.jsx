@@ -1,8 +1,18 @@
 /* eslint-disable react/prop-types */
 import { memo, useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { useParams, useNavigate, useLocation, useOutletContext } from "react-router-dom";
+import {
+  useParams,
+  useNavigate,
+  useLocation,
+  useOutletContext,
+} from "react-router-dom";
 import { marked } from "marked";
-import { ContentRating, CompletionButton, CategoryTree, ContentLinks } from "@components/shared";
+import {
+  ContentRating,
+  CompletionButton,
+  CategoryTree,
+  ContentLinks,
+} from "@components/shared";
 import {
   Button,
   Confetti,
@@ -64,18 +74,43 @@ const chapterSlug = (title) =>
 
 // Keep the reading DOM in place when unrelated state (such as a toast) changes.
 const ReadingMarkdown = memo(function ReadingMarkdown({ html }) {
-  return <div className='research-content' dangerouslySetInnerHTML={{ __html: html }} />;
+  return (
+    <div
+      className='research-content'
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
 });
 
 const ReadingHeading = memo(function ReadingHeading({ title }) {
-  return <h4 data-reading-heading className='mb-2 text-xl font-bold text-blue-500/80'>{title}</h4>;
+  return (
+    <h4
+      data-reading-heading
+      className='mb-2 text-xl font-bold text-blue-500/80'
+    >
+      {title}
+    </h4>
+  );
 });
 
-const CourseNavigation = ({ chapters, readChapters, onChapterClick, actions, isOpen, onToggle, virtual = false, assets, completion, onCompletionChange }) => {
+const CourseNavigation = ({
+  chapters,
+  readChapters,
+  onChapterClick,
+  actions,
+  isOpen,
+  onToggle,
+  virtual = false,
+  assets,
+  completion,
+  onCompletionChange,
+}) => {
   const [activeTab, setActiveTab] = useState("chapters");
 
   return (
-    <div className={`flex min-h-0 flex-1 flex-col gap-3 ${isOpen ? "w-full" : "w-12 shrink-0"}`}>
+    <div
+      className={`flex min-h-0 flex-1 flex-col gap-3 ${isOpen ? "w-full" : "w-12 shrink-0"}`}
+    >
       <button
         type='button'
         onClick={onToggle}
@@ -84,18 +119,37 @@ const CourseNavigation = ({ chapters, readChapters, onChapterClick, actions, isO
         title={isOpen ? "Collapse course panel" : "Expand course panel"}
         className={`flex h-10 shrink-0 items-center rounded-lg text-dr-text-muted hover:bg-dr-surface-light ${isOpen ? "justify-end px-3" : "justify-center"}`}
       >
-        <ion-icon name={isOpen ? "chevron-forward-outline" : "chevron-back-outline"} className='text-xl' />
+        <ion-icon
+          name={isOpen ? "chevron-forward-outline" : "chevron-back-outline"}
+          className='text-xl'
+        />
       </button>
-      <div aria-label='Course panel sections' className={`flex shrink-0 gap-1 ${isOpen ? "flex-row" : "flex-col"}`}>
+      <div
+        aria-label='Course panel sections'
+        className={`flex shrink-0 gap-1 ${isOpen ? "flex-row" : "flex-col"}`}
+      >
         {[
-          { id: "chapters", label: virtual ? "Sections" : "Chapters", icon: "list-outline" },
-          { id: "actions", label: "Actions", icon: "ellipsis-horizontal-outline" },
-          ...(assets ? [{ id: "assets", label: "Assets", icon: "attach-outline" }] : []),
+          {
+            id: "chapters",
+            label: virtual ? "Sections" : "Chapters",
+            icon: "list-outline",
+          },
+          {
+            id: "actions",
+            label: "Actions",
+            icon: "ellipsis-horizontal-outline",
+          },
+          ...(assets
+            ? [{ id: "assets", label: "Assets", icon: "attach-outline" }]
+            : []),
         ].map((tab) => (
           <button
             key={tab.id}
             type='button'
-            onClick={() => { setActiveTab(tab.id); if (!isOpen) onToggle(); }}
+            onClick={() => {
+              setActiveTab(tab.id);
+              if (!isOpen) onToggle();
+            }}
             aria-label={tab.label}
             aria-pressed={activeTab === tab.id}
             title={tab.label}
@@ -106,7 +160,17 @@ const CourseNavigation = ({ chapters, readChapters, onChapterClick, actions, isO
           </button>
         ))}
       </div>
-      {completion && <CompletionButton kind={virtual ? "virtual" : "course"} id={completion} byTitle action visible={activeTab === "actions"} showLabel={isOpen} onStatusChange={onCompletionChange} />}
+      {completion && (
+        <CompletionButton
+          kind={virtual ? "virtual" : "course"}
+          id={completion}
+          byTitle
+          action
+          visible={activeTab === "actions"}
+          showLabel={isOpen}
+          onStatusChange={onCompletionChange}
+        />
+      )}
       {activeTab === "chapters" ? (
         <ul className='flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden'>
           {chapters.map((chapter, index) => {
@@ -120,16 +184,24 @@ const CourseNavigation = ({ chapters, readChapters, onChapterClick, actions, isO
                   title={chapter.title}
                   className={`flex w-full items-center gap-2 rounded-lg py-1.5 text-left text-sm text-dr-text-muted transition-colors hover:bg-dr-surface-light hover:text-dr-text ${isOpen ? "px-2" : "justify-center"}`}
                 >
-                  <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs ${isRead ? "bg-dr-success font-bold text-white" : "border border-dr-border bg-dr-surface font-medium text-dr-text-muted"}`}>
+                  <span
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs ${isRead ? "bg-dr-success font-bold text-white" : "border border-dr-border bg-dr-surface font-medium text-dr-text-muted"}`}
+                  >
                     {index + 1}
                   </span>
-                  {isOpen && <span className='min-w-0 break-words'>{chapter.title}</span>}
+                  {isOpen && (
+                    <span className='min-w-0 break-words'>{chapter.title}</span>
+                  )}
                 </button>
               </li>
             );
           })}
         </ul>
-      ) : activeTab === "assets" ? <div hidden={!isOpen} className='min-h-0 flex-1 overflow-y-auto'>{assets}</div> : (
+      ) : activeTab === "assets" ? (
+        <div hidden={!isOpen} className='min-h-0 flex-1 overflow-y-auto'>
+          {assets}
+        </div>
+      ) : (
         <div className='flex flex-col gap-2'>
           {actions.map((action) => (
             <button
@@ -137,9 +209,17 @@ const CourseNavigation = ({ chapters, readChapters, onChapterClick, actions, isO
               type='button'
               onClick={action.onClick}
               disabled={action.disabled}
-              aria-label={action.description ? `${action.label}, ${action.description}` : action.label}
+              aria-label={
+                action.description
+                  ? `${action.label}, ${action.description}`
+                  : action.label
+              }
               aria-busy={action.progress !== undefined || undefined}
-              title={action.description ? `${action.label} — ${action.description}` : action.label}
+              title={
+                action.description
+                  ? `${action.label} — ${action.description}`
+                  : action.label
+              }
               className={`relative isolate flex min-h-10 items-center gap-2 overflow-hidden rounded-xl border text-sm font-semibold transition-colors ${action.progress !== undefined ? "disabled:opacity-100" : "disabled:opacity-50"} ${isOpen ? "w-full px-3 py-2" : "w-12 justify-center"} ${action.danger ? "border-dr-danger text-dr-danger hover:bg-dr-danger/10" : "border-dr-border bg-dr-surface text-dr-text hover:bg-dr-surface-light"}`}
             >
               {action.progress !== undefined && (
@@ -152,14 +232,24 @@ const CourseNavigation = ({ chapters, readChapters, onChapterClick, actions, isO
                   aria-valuetext={action.description}
                   className='pointer-events-none absolute inset-0 -z-10'
                 >
-                  <span className='absolute inset-y-0 left-0 bg-green-100 transition-[width] duration-700 ease-out motion-reduce:transition-none' style={{ width: `${action.progress}%` }} />
+                  <span
+                    className='absolute inset-y-0 left-0 bg-green-100 transition-[width] duration-700 ease-out motion-reduce:transition-none'
+                    style={{ width: `${action.progress}%` }}
+                  />
                 </span>
               )}
-              <ion-icon name={action.icon} className='relative shrink-0 text-lg' />
+              <ion-icon
+                name={action.icon}
+                className='relative shrink-0 text-lg'
+              />
               {isOpen && (
                 <span className='relative min-w-0 text-left'>
                   <span className='block'>{action.label}</span>
-                  {action.description && <span className='block text-xs font-normal text-dr-text-muted'>{action.description}</span>}
+                  {action.description && (
+                    <span className='block text-xs font-normal text-dr-text-muted'>
+                      {action.description}
+                    </span>
+                  )}
                 </span>
               )}
             </button>
@@ -182,7 +272,11 @@ export const LearnView = () => {
   const { pathname, state: locationState, key: locationKey } = useLocation();
   const outletContext = useOutletContext();
   const setReadingProgress = outletContext?.setReadingProgress;
-  const { touchHighlightActive, setTouchHighlightActive, setTouchHighlightData } = outletContext || {};
+  const {
+    touchHighlightActive,
+    setTouchHighlightActive,
+    setTouchHighlightData,
+  } = outletContext || {};
   const { showToast, state, closeLearnMenu } = useAppContext();
 
   // tracks whether the "x" key is currently held down, so the user can
@@ -244,11 +338,18 @@ export const LearnView = () => {
   const [courseImages, setCourseImages] = useState([]);
   const [selectedCoverImage, setSelectedCoverImage] = useState("");
   const [highlights, setHighlights] = useState([]);
-  const highlightSession = useRef({ topic: null, confirmed: [], pending: [], running: false, ready: false });
+  const highlightSession = useRef({
+    topic: null,
+    confirmed: [],
+    pending: [],
+    running: false,
+    ready: false,
+  });
   const [userHighlights, setUserHighlights] = useState([]);
   const [touchHighlightId, setTouchHighlightId] = useState(null);
   const [showHighlightPopup, setShowHighlightPopup] = useState(false);
-  const [highlightValidationAttempted, setHighlightValidationAttempted] = useState(false);
+  const [highlightValidationAttempted, setHighlightValidationAttempted] =
+    useState(false);
   const [pendingHighlight, setPendingHighlight] = useState(null);
   const [highlightNote, setHighlightNote] = useState("");
   const [editingHighlight, setEditingHighlight] = useState(null);
@@ -259,7 +360,9 @@ export const LearnView = () => {
   const isAuthenticated = state.isAuthenticated;
   const isVirtual = isVirtualSource(source) || (!source && isImportedLesson);
 
-  useEffect(() => { setTouchHighlightId(null); }, [routeTopic]);
+  useEffect(() => {
+    setTouchHighlightId(null);
+  }, [routeTopic]);
 
   useEffect(() => {
     if (!setTouchHighlightData) return;
@@ -267,7 +370,10 @@ export const LearnView = () => {
       highlights: userHighlights,
       selectedId: touchHighlightId,
       onSelect: setTouchHighlightId,
-      onCreated: (highlight) => { setUserHighlights((current) => [...current, highlight]); setTouchHighlightId(highlight.id); },
+      onCreated: (highlight) => {
+        setUserHighlights((current) => [...current, highlight]);
+        setTouchHighlightId(highlight.id);
+      },
     });
   }, [setTouchHighlightData, userHighlights, touchHighlightId]);
 
@@ -283,27 +389,46 @@ export const LearnView = () => {
   }, [showCompletionConfetti]);
 
   useEffect(() => {
-    if (!loading && routeTopic && isVirtualSource(source) && !pathname.startsWith(`${ROUTE_VIRTUAL_READER}/`)) {
+    if (
+      !loading &&
+      routeTopic &&
+      isVirtualSource(source) &&
+      !pathname.startsWith(`${ROUTE_VIRTUAL_READER}/`)
+    ) {
       navigate(lessonPath(routeTopic, source), { replace: true });
     }
   }, [loading, routeTopic, source, pathname, navigate]);
   const canCheckpoint = isVirtual && !!revision;
-  const currentCheckpoint = canCheckpoint && checkpoint?.revision === revision ? checkpoint : null;
+  const currentCheckpoint =
+    canCheckpoint && checkpoint?.revision === revision ? checkpoint : null;
   const checkpointPercent = currentCheckpoint
-    ? Math.floor((currentCheckpoint.wordIndex + 1) * 100 / currentCheckpoint.wordCount)
+    ? Math.floor(
+        ((currentCheckpoint.wordIndex + 1) * 100) / currentCheckpoint.wordCount,
+      )
     : 0;
   const checkpointUrl = `${API_VIRTUAL_CHECKPOINT}?topic=${encodeURIComponent(topic)}`;
 
   const cleanupUrl = `${API_BASE}/virtual-cleanup?topic=${encodeURIComponent(topic)}`;
   const cleanupRunning = startingCleanup || cleanupJob?.status === "running";
-  const cleanupProgress = Math.max(0, Math.min(100, Number(cleanupJob?.progress) || 0));
-  const cleanupRemaining = Number.isFinite(cleanupJob?.remainingSeconds) ? cleanupJob.remainingSeconds : null;
-  const cleanupTimeLeft = cleanupRemaining === null ? "Estimating time left…"
-    : cleanupRemaining < 60 ? `~${cleanupRemaining}s left`
-      : `~${Math.ceil(cleanupRemaining / 60)} min left`;
-  const cleanupDescription = startingCleanup ? "Starting…"
-    : cleanupJob?.phase === "queued" ? "Waiting for Tangereen…"
-      : cleanupJob?.phase === "finalizing" ? "Saving cleaned content…"
+  const cleanupProgress = Math.max(
+    0,
+    Math.min(100, Number(cleanupJob?.progress) || 0),
+  );
+  const cleanupRemaining = Number.isFinite(cleanupJob?.remainingSeconds)
+    ? cleanupJob.remainingSeconds
+    : null;
+  const cleanupTimeLeft =
+    cleanupRemaining === null
+      ? "Estimating time left…"
+      : cleanupRemaining < 60
+        ? `~${cleanupRemaining}s left`
+        : `~${Math.ceil(cleanupRemaining / 60)} min left`;
+  const cleanupDescription = startingCleanup
+    ? "Starting…"
+    : cleanupJob?.phase === "queued"
+      ? "Waiting for Tangereen…"
+      : cleanupJob?.phase === "finalizing"
+        ? "Saving cleaned content…"
         : `${cleanupProgress}% complete · ${cleanupTimeLeft}`;
 
   useEffect(() => {
@@ -315,50 +440,92 @@ export const LearnView = () => {
     let timer;
     const poll = async () => {
       try {
-        const response = await fetch(cleanupUrl, { headers: authHeaders(), signal: controller.signal });
+        const response = await fetch(cleanupUrl, {
+          headers: authHeaders(),
+          signal: controller.signal,
+        });
         const result = await response.json();
-        if (!response.ok || !result.success) throw new Error(result.errors || result.error || "Could not check cleanup status");
+        if (!response.ok || !result.success)
+          throw new Error(
+            result.errors || result.error || "Could not check cleanup status",
+          );
         const job = result.data;
         setCleanupJob(job);
         const previous = observedCleanup.current;
-        if (previous?.id === job.id && previous.status === "running" && job.status !== "running") {
+        if (
+          previous?.id === job.id &&
+          previous.status === "running" &&
+          job.status !== "running"
+        ) {
           if (job.status === "completed") {
-            const topicResponse = await fetch(`${API_GET_TOPIC}?name=${encodeURIComponent(topic)}`, { headers: authHeaders(), signal: controller.signal });
+            const topicResponse = await fetch(
+              `${API_GET_TOPIC}?name=${encodeURIComponent(topic)}`,
+              { headers: authHeaders(), signal: controller.signal },
+            );
             const updated = await topicResponse.json();
-            if (!topicResponse.ok || !updated.success) throw new Error("Cleanup finished. Reload to see the cleaned content.");
+            if (!topicResponse.ok || !updated.success)
+              throw new Error(
+                "Cleanup finished. Reload to see the cleaned content.",
+              );
             setContent(updated.data.content || "");
             setBibliography(updated.data.bibliography || "");
             setRevision(updated.data.revision || "");
             setChapterTitles(updated.data.chapters || null);
             setCheckpoint(null);
             setSelectedCheckpoint(null);
-            showToast({ type: "success", message: "Virtual cleaned up. Your reading checkpoint was reset." });
+            showToast({
+              type: "success",
+              message: "Virtual cleaned up. Your reading checkpoint was reset.",
+            });
           } else {
-            showToast({ type: "danger", message: job.error || "Cleanup failed. Your original content was preserved." });
+            showToast({
+              type: "danger",
+              message:
+                job.error ||
+                "Cleanup failed. Your original content was preserved.",
+            });
           }
         }
         observedCleanup.current = job;
       } catch (error) {
         if (error.name === "AbortError") return;
         // A temporary status failure must not stop monitoring an active job.
-        if (observedCleanup.current?.status === "running") showToast({ type: "danger", message: error.message });
+        if (observedCleanup.current?.status === "running")
+          showToast({ type: "danger", message: error.message });
       }
-      if (!controller.signal.aborted) timer = setTimeout(poll, observedCleanup.current?.status === "running" ? 1000 : 4000);
+      if (!controller.signal.aborted)
+        timer = setTimeout(
+          poll,
+          observedCleanup.current?.status === "running" ? 1000 : 4000,
+        );
     };
     void poll();
-    return () => { controller.abort(); clearTimeout(timer); };
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [cleanupUrl, isVirtual, role, topic, showToast]);
 
   const cleanUpVirtual = async () => {
     if (cleanupRunning) return;
     setStartingCleanup(true);
     try {
-      const response = await fetch(cleanupUrl, { method: "POST", headers: authHeaders() });
+      const response = await fetch(cleanupUrl, {
+        method: "POST",
+        headers: authHeaders(),
+      });
       const result = await response.json();
-      if (!response.ok || !result.success) throw new Error(result.errors || result.error || "Could not start cleanup");
+      if (!response.ok || !result.success)
+        throw new Error(
+          result.errors || result.error || "Could not start cleanup",
+        );
       setCleanupJob(result.data);
       observedCleanup.current = result.data;
-      showToast({ type: "success", message: "Cleanup started in Tangereen. You can leave this page while it runs." });
+      showToast({
+        type: "success",
+        message:
+          "Cleanup started in Tangereen. You can leave this page while it runs.",
+      });
     } catch (error) {
       showToast({ type: "danger", message: error.message });
     } finally {
@@ -367,20 +534,33 @@ export const LearnView = () => {
   };
 
   const narrationUrl = `${API_BASE}/virtual-narration?topic=${encodeURIComponent(topic)}`;
-  const narrationRunning = startingNarration || narrationJob?.status === "running";
-  const narrationProgress = Math.max(0, Math.min(100, Number(narrationJob?.progress) || 0));
+  const narrationRunning =
+    startingNarration || narrationJob?.status === "running";
+  const narrationProgress = Math.max(
+    0,
+    Math.min(100, Number(narrationJob?.progress) || 0),
+  );
   const narrationSeconds = narrationJob?.remainingSeconds;
   const narrationTime = Number.isFinite(narrationSeconds)
-    ? narrationSeconds < 60 ? `~${narrationSeconds}s left` : `~${Math.ceil(narrationSeconds / 60)} min left`
+    ? narrationSeconds < 60
+      ? `~${narrationSeconds}s left`
+      : `~${Math.ceil(narrationSeconds / 60)} min left`
     : "Estimating time left…";
-  const narrationDescription = startingNarration || narrationJob?.phase === "queued" ? "Starting in Tangereen…"
-    : narrationJob?.phase === "sanitizing" ? "Sanitizing text for narration…"
-      : narrationJob?.phase === "translating" ? "Translating text for narration…"
-        : narrationJob?.phase === "concatenating" ? "Joining the full MP3…"
-      : narrationJob?.phase === "saving" ? "Saving the finished MP3…"
-        : `${narrationProgress}% complete · ${narrationTime}`;
+  const narrationDescription =
+    startingNarration || narrationJob?.phase === "queued"
+      ? "Starting in Tangereen…"
+      : narrationJob?.phase === "sanitizing"
+        ? "Sanitizing text for narration…"
+        : narrationJob?.phase === "translating"
+          ? "Translating text for narration…"
+          : narrationJob?.phase === "concatenating"
+            ? "Joining the full MP3…"
+            : narrationJob?.phase === "saving"
+              ? "Saving the finished MP3…"
+              : `${narrationProgress}% complete · ${narrationTime}`;
   const narrationAudioUrl = narrationJob?.audioUrl
-    ? `${API_BASE.replace(/\/api\/?$/, "")}${narrationJob.audioUrl}?v=${encodeURIComponent(narrationJob.id || "saved")}` : "";
+    ? `${API_BASE.replace(/\/api\/?$/, "")}${narrationJob.audioUrl}?v=${encodeURIComponent(narrationJob.id || "saved")}`
+    : "";
 
   useEffect(() => {
     setNarrationJob(null);
@@ -395,11 +575,20 @@ export const LearnView = () => {
     const poll = async () => {
       const previousRequest = observedNarration.current;
       try {
-        const response = await fetch(narrationUrl, { headers: authHeaders(), signal: controller.signal });
+        const response = await fetch(narrationUrl, {
+          headers: authHeaders(),
+          signal: controller.signal,
+        });
         const result = await response.json();
-        if (!response.ok || !result.success) throw new Error(result.error || result.errors || "Could not check narration status");
+        if (!response.ok || !result.success)
+          throw new Error(
+            result.error || result.errors || "Could not check narration status",
+          );
         // A poll started before submission must not overwrite the newly accepted job.
-        if (narrationSubmitting.current || observedNarration.current !== previousRequest) {
+        if (
+          narrationSubmitting.current ||
+          observedNarration.current !== previousRequest
+        ) {
           if (!controller.signal.aborted) timer = setTimeout(poll, 1000);
           return;
         }
@@ -407,33 +596,66 @@ export const LearnView = () => {
         setNarrationJob(job);
         setNarrationStatusLoaded(true);
         const previous = observedNarration.current;
-        if (previous?.id === job.id && previous.status === "running" && job.status !== "running") {
-          showToast({ type: job.status === "completed" ? "success" : "danger", message: job.status === "completed"
-            ? "Full narration saved to this Virtual’s sounds folder." : job.error || "Narration failed. Please try again." });
+        if (
+          previous?.id === job.id &&
+          previous.status === "running" &&
+          job.status !== "running"
+        ) {
+          showToast({
+            type: job.status === "completed" ? "success" : "danger",
+            message:
+              job.status === "completed"
+                ? "Full narration saved to this Virtual’s sounds folder."
+                : job.error || "Narration failed. Please try again.",
+          });
         }
         observedNarration.current = job;
       } catch (error) {
         if (error.name === "AbortError") return;
         // Keep monitoring across transient network/server restarts.
       }
-      if (!controller.signal.aborted) timer = setTimeout(poll, observedNarration.current?.status === "running" ? 1000 : 4000);
+      if (!controller.signal.aborted)
+        timer = setTimeout(
+          poll,
+          observedNarration.current?.status === "running" ? 1000 : 4000,
+        );
     };
     void poll();
-    return () => { controller.abort(); clearTimeout(timer); };
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [narrationUrl, isVirtual, showToast]);
 
   const narrateVirtual = async (settings) => {
-    if (narrationSubmitting.current || observedNarration.current?.status === "running" || narrationRunning || cleanupRunning) return;
+    if (
+      narrationSubmitting.current ||
+      observedNarration.current?.status === "running" ||
+      narrationRunning ||
+      cleanupRunning
+    )
+      return;
     narrationSubmitting.current = true;
     setStartingNarration(true);
     try {
-      const response = await fetch(narrationUrl, { method: "POST", headers: authHeaders(), body: JSON.stringify(settings) });
+      const response = await fetch(narrationUrl, {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify(settings),
+      });
       const result = await response.json();
-      if (!response.ok || !result.success) throw new Error(result.error || result.errors || "Could not start narration");
+      if (!response.ok || !result.success)
+        throw new Error(
+          result.error || result.errors || "Could not start narration",
+        );
       setNarrationJob(result.data);
       observedNarration.current = result.data;
       setShowNarrationSettings(false);
-      showToast({ type: "success", message: "Narration started in Tangereen with your selected settings. You can leave this page while it runs." });
+      showToast({
+        type: "success",
+        message:
+          "Narration started in Tangereen with your selected settings. You can leave this page while it runs.",
+      });
     } catch (error) {
       showToast({ type: "danger", message: error.message });
     } finally {
@@ -446,150 +668,165 @@ export const LearnView = () => {
     setIsChaptersOpen(false);
   }, [routeTopic]);
 
-  const renderMarkdownWithHighlights = useCallback((markdown, chapter = "") => {
-    if (!markdown) return "";
-    const html = marked.parse(markdown);
-    if (!highlights.length) return html;
+  const renderMarkdownWithHighlights = useCallback(
+    (markdown, chapter = "") => {
+      if (!markdown) return "";
+      const html = marked.parse(markdown);
+      if (!highlights.length) return html;
 
-    const relevant = chapter
-      ? highlights.filter((h) => h.chapter === chapter)
-      : highlights.filter((h) => !h.chapter);
-    if (!relevant.length) return html;
+      const relevant = chapter
+        ? highlights.filter((h) => h.chapter === chapter)
+        : highlights.filter((h) => !h.chapter);
+      if (!relevant.length) return html;
 
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(html, "text/html");
-    const body = doc.body;
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(html, "text/html");
+      const body = doc.body;
 
-    relevant.forEach(
-      ({
-        id,
-        text,
-        highlightId,
-        chapter: chapterName,
-        note,
-        color: directColor,
-        label,
-      }) => {
-        if (!text) return;
-        const userHighlight = userHighlights.find((h) => h.id === highlightId);
-        const color = directColor || userHighlight?.color || "#ffeb3b";
-        const highlightLabel = label || userHighlight?.label || "";
-        const walker = doc.createTreeWalker(
-          body,
-          NodeFilter.SHOW_TEXT,
-          null,
-          false,
-        );
-        const textNodes = [];
-        let contentText = "";
-        let previousBlock = null;
-        let node;
-        while ((node = walker.nextNode())) {
-          if (node.parentElement?.closest("mark.highlight, script, style")) {
-            contentText += "\0";
-            continue;
-          }
-          const block = node.parentElement?.closest(
-            "p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, td, th",
+      relevant.forEach(
+        ({
+          id,
+          text,
+          highlightId,
+          chapter: chapterName,
+          note,
+          color: directColor,
+          label,
+        }) => {
+          if (!text) return;
+          const userHighlight = userHighlights.find(
+            (h) => h.id === highlightId,
           );
-          if (previousBlock && block !== previousBlock) contentText += "\n";
-          const start = contentText.length;
-          contentText += node.textContent;
-          textNodes.push({ node, start, end: contentText.length });
-          previousBlock = block;
-        }
+          const color = directColor || userHighlight?.color || "#ffeb3b";
+          const highlightLabel = label || userHighlight?.label || "";
+          const walker = doc.createTreeWalker(
+            body,
+            NodeFilter.SHOW_TEXT,
+            null,
+            false,
+          );
+          const textNodes = [];
+          let contentText = "";
+          let previousBlock = null;
+          let node;
+          while ((node = walker.nextNode())) {
+            if (node.parentElement?.closest("mark.highlight, script, style")) {
+              contentText += "\0";
+              continue;
+            }
+            const block = node.parentElement?.closest(
+              "p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, td, th",
+            );
+            if (previousBlock && block !== previousBlock) contentText += "\n";
+            const start = contentText.length;
+            contentText += node.textContent;
+            textNodes.push({ node, start, end: contentText.length });
+            previousBlock = block;
+          }
 
-        const pieces = [];
-        findHighlightMatches(contentText, text).forEach((ranges) => {
-          const matchPieces = [];
-          ranges.forEach(({ start, end }) => {
-            textNodes.forEach((entry) => {
-              if (entry.start >= end || entry.end <= start) return;
-              matchPieces.push({
-                node: entry.node,
-                start: Math.max(start, entry.start) - entry.start,
-                end: Math.min(end, entry.end) - entry.start,
+          const pieces = [];
+          findHighlightMatches(contentText, text).forEach((ranges) => {
+            const matchPieces = [];
+            ranges.forEach(({ start, end }) => {
+              textNodes.forEach((entry) => {
+                if (entry.start >= end || entry.end <= start) return;
+                matchPieces.push({
+                  node: entry.node,
+                  start: Math.max(start, entry.start) - entry.start,
+                  end: Math.min(end, entry.end) - entry.start,
+                });
               });
             });
+            if (matchPieces.length) {
+              matchPieces[matchPieces.length - 1].showActions = true;
+              pieces.push(...matchPieces);
+            }
           });
-          if (matchPieces.length) {
-            matchPieces[matchPieces.length - 1].showActions = true;
-            pieces.push(...matchPieces);
-          }
-        });
 
-        // Process backwards so offsets in each original text node stay valid.
-        pieces
-          .reverse()
-          .forEach(({ node: textNode, start, end, showActions }) => {
-            textNode.splitText(end);
-            const selected = textNode.splitText(start);
-            const mark = doc.createElement("mark");
-            mark.className =
-              "highlight rounded-md px-1 py-0.5 box-decoration-clone font-normal";
-            if (id) mark.setAttribute("data-course-highlight-id", String(id));
-            mark.style.backgroundColor = color;
-            selected.parentNode.replaceChild(mark, selected);
-            mark.appendChild(selected);
-            if (note) mark.setAttribute("title", note);
-            if (!showActions) return;
+          // Process backwards so offsets in each original text node stay valid.
+          pieces
+            .reverse()
+            .forEach(({ node: textNode, start, end, showActions }) => {
+              textNode.splitText(end);
+              const selected = textNode.splitText(start);
+              const mark = doc.createElement("mark");
+              mark.className =
+                "highlight rounded-md px-1 py-0.5 box-decoration-clone font-normal";
+              if (id) mark.setAttribute("data-course-highlight-id", String(id));
+              mark.style.backgroundColor = color;
+              selected.parentNode.replaceChild(mark, selected);
+              mark.appendChild(selected);
+              if (note) mark.setAttribute("title", note);
+              if (!showActions) return;
 
-            const actions = doc.createElement("span");
-            actions.className =
-              "ml-1 inline-flex whitespace-nowrap align-middle items-center gap-1";
+              const actions = doc.createElement("span");
+              actions.className =
+                "ml-1 inline-flex whitespace-nowrap align-middle items-center gap-1";
 
-            {
-              const editBtn = doc.createElement("button");
-              editBtn.className =
-                "highlight-edit inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full bg-dr-accent text-white text-[10px] leading-none";
-              editBtn.setAttribute("data-highlight-text", text);
-              editBtn.setAttribute("data-highlight-id", String(highlightId));
-              editBtn.setAttribute("data-highlight-chapter", chapterName || "");
-              editBtn.setAttribute("data-highlight-note", note || "");
-              editBtn.setAttribute("aria-label", "Edit highlight");
-              editBtn.setAttribute("title", "Edit highlight");
-              editBtn.innerHTML = "<ion-icon name='create-outline'></ion-icon>";
-              actions.appendChild(editBtn);
-            }
+              {
+                const editBtn = doc.createElement("button");
+                editBtn.className =
+                  "highlight-edit inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full bg-dr-accent text-white text-[10px] leading-none";
+                editBtn.setAttribute("data-highlight-text", text);
+                editBtn.setAttribute("data-highlight-id", String(highlightId));
+                editBtn.setAttribute(
+                  "data-highlight-chapter",
+                  chapterName || "",
+                );
+                editBtn.setAttribute("data-highlight-note", note || "");
+                editBtn.setAttribute("aria-label", "Edit highlight");
+                editBtn.setAttribute("title", "Edit highlight");
+                editBtn.innerHTML =
+                  "<ion-icon name='create-outline'></ion-icon>";
+                actions.appendChild(editBtn);
+              }
 
-            if (note) {
-              const noteBtn = doc.createElement("button");
-              noteBtn.className =
-                "highlight-note inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full bg-dr-accent text-white text-[10px] leading-none";
-              noteBtn.setAttribute("data-highlight-note", note);
-              noteBtn.setAttribute("data-highlight-text", text);
-              noteBtn.setAttribute("data-highlight-chapter", chapterName || "");
-              noteBtn.setAttribute("data-highlight-label", highlightLabel);
-              noteBtn.setAttribute("aria-label", "View note");
-              noteBtn.setAttribute("title", "View note");
-              noteBtn.innerHTML =
-                "<ion-icon name='document-outline'></ion-icon>";
-              actions.appendChild(noteBtn);
-            }
+              if (note) {
+                const noteBtn = doc.createElement("button");
+                noteBtn.className =
+                  "highlight-note inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full bg-dr-accent text-white text-[10px] leading-none";
+                noteBtn.setAttribute("data-highlight-note", note);
+                noteBtn.setAttribute("data-highlight-text", text);
+                noteBtn.setAttribute(
+                  "data-highlight-chapter",
+                  chapterName || "",
+                );
+                noteBtn.setAttribute("data-highlight-label", highlightLabel);
+                noteBtn.setAttribute("aria-label", "View note");
+                noteBtn.setAttribute("title", "View note");
+                noteBtn.innerHTML =
+                  "<ion-icon name='document-outline'></ion-icon>";
+                actions.appendChild(noteBtn);
+              }
 
-            {
-              const deleteBtn = doc.createElement("button");
-              deleteBtn.className =
-                "highlight-delete inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full bg-dr-text text-dr-surface text-[10px] leading-none";
-              deleteBtn.setAttribute("data-highlight-text", text);
-              deleteBtn.setAttribute("data-highlight-id", String(highlightId));
-              deleteBtn.setAttribute(
-                "data-highlight-chapter",
-                chapterName || "",
-              );
-              deleteBtn.setAttribute("aria-label", "Remove highlight");
-              deleteBtn.setAttribute("title", "Remove highlight");
-              deleteBtn.textContent = "×";
-              actions.appendChild(deleteBtn);
-            }
+              {
+                const deleteBtn = doc.createElement("button");
+                deleteBtn.className =
+                  "highlight-delete inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full bg-dr-text text-dr-surface text-[10px] leading-none";
+                deleteBtn.setAttribute("data-highlight-text", text);
+                deleteBtn.setAttribute(
+                  "data-highlight-id",
+                  String(highlightId),
+                );
+                deleteBtn.setAttribute(
+                  "data-highlight-chapter",
+                  chapterName || "",
+                );
+                deleteBtn.setAttribute("aria-label", "Remove highlight");
+                deleteBtn.setAttribute("title", "Remove highlight");
+                deleteBtn.textContent = "×";
+                actions.appendChild(deleteBtn);
+              }
 
-            mark.appendChild(actions);
-          });
-      },
-    );
+              mark.appendChild(actions);
+            });
+        },
+      );
 
-    return body.innerHTML;
-  }, [highlights, userHighlights]);
+      return body.innerHTML;
+    },
+    [highlights, userHighlights],
+  );
 
   const { intro, chapters } = useMemo(
     () => splitChapters(content, isImportedLesson ? chapterTitles : null),
@@ -600,28 +837,49 @@ export const LearnView = () => {
     [intro, renderMarkdownWithHighlights],
   );
   const renderedChapters = useMemo(
-    () => chapters.map((chapter) => renderMarkdownWithHighlights(chapter.body, chapter.title)),
+    () =>
+      chapters.map((chapter) =>
+        renderMarkdownWithHighlights(chapter.body, chapter.title),
+      ),
     [chapters, renderMarkdownWithHighlights],
   );
 
   const locatedSearchHighlight = useRef("");
   useEffect(() => {
-    if (loading || !locationState?.searchHighlightId || !readingRef.current) return;
+    if (loading || !locationState?.searchHighlightId || !readingRef.current)
+      return;
     if (locatedSearchHighlight.current === locationKey) return;
-    const highlight = highlights.find((item) => String(item.id) === String(locationState.searchHighlightId));
+    const highlight = highlights.find(
+      (item) => String(item.id) === String(locationState.searchHighlightId),
+    );
     if (!highlight) return;
-    const marker = [...readingRef.current.querySelectorAll("mark[data-course-highlight-id]")].find((item) => item.getAttribute("data-course-highlight-id") === String(highlight.id));
+    const marker = [
+      ...readingRef.current.querySelectorAll("mark[data-course-highlight-id]"),
+    ].find(
+      (item) =>
+        item.getAttribute("data-course-highlight-id") === String(highlight.id),
+    );
     if (marker) {
       marker.scrollIntoView({ block: "center" });
       locatedSearchHighlight.current = locationKey;
     } else if (highlight.chapter) {
-      const index = chapters.findIndex((chapter) => chapter.title === highlight.chapter);
+      const index = chapters.findIndex(
+        (chapter) => chapter.title === highlight.chapter,
+      );
       if (chapterRefs.current[index]) {
         chapterRefs.current[index].scrollIntoView({ block: "start" });
         locatedSearchHighlight.current = locationKey;
       }
     }
-  }, [loading, locationKey, locationState, highlights, chapters, renderedIntro, renderedChapters]);
+  }, [
+    loading,
+    locationKey,
+    locationState,
+    highlights,
+    chapters,
+    renderedIntro,
+    renderedChapters,
+  ]);
 
   useEffect(() => {
     setCheckpoint(null);
@@ -633,11 +891,13 @@ export const LearnView = () => {
       .then((response) => response.json())
       .then((result) => {
         if (controller.signal.aborted || checkpointRequest.current) return;
-        if (!result.success) throw new Error(result.error || "Could not load reading checkpoint");
+        if (!result.success)
+          throw new Error(result.error || "Could not load reading checkpoint");
         setCheckpoint(result.data);
       })
       .catch((error) => {
-        if (!controller.signal.aborted) showToast({ type: "danger", message: error.message });
+        if (!controller.signal.aborted)
+          showToast({ type: "danger", message: error.message });
       });
     return () => {
       controller.abort();
@@ -648,7 +908,9 @@ export const LearnView = () => {
   const getCheckpointRange = useCallback((saved) => {
     if (!readingRef.current || !saved) return null;
     const words = indexVirtualWords(readingRef.current);
-    return words.count === saved.wordCount ? words.rangeFor(saved.wordIndex) : null;
+    return words.count === saved.wordCount
+      ? words.rangeFor(saved.wordIndex)
+      : null;
   }, []);
 
   useEffect(() => {
@@ -665,7 +927,8 @@ export const LearnView = () => {
 
     const end = range.endContainer;
     // Only split when the word ends inside a node; keep the original node for React.
-    const tail = range.endOffset < end.length ? end.splitText(range.endOffset) : null;
+    const tail =
+      range.endOffset < end.length ? end.splitText(range.endOffset) : null;
     end.after(marker);
     return () => {
       marker.remove();
@@ -674,16 +937,30 @@ export const LearnView = () => {
         tail.remove();
       }
     };
-  }, [loading, currentCheckpoint, getCheckpointRange, renderedIntro, renderedChapters, bibliography]);
+  }, [
+    loading,
+    currentCheckpoint,
+    getCheckpointRange,
+    renderedIntro,
+    renderedChapters,
+    bibliography,
+  ]);
 
   const resumeCheckpoint = () => {
     const range = getCheckpointRange(currentCheckpoint);
     const reader = readingRef.current;
     if (!reader || !range) {
-      showToast({ type: "danger", message: "This checkpoint no longer matches the document. Set a new checkpoint to continue." });
+      showToast({
+        type: "danger",
+        message:
+          "This checkpoint no longer matches the document. Set a new checkpoint to continue.",
+      });
       return;
     }
-    reader.scrollTop += range.getBoundingClientRect().top - reader.getBoundingClientRect().top - reader.clientHeight / 3;
+    reader.scrollTop +=
+      range.getBoundingClientRect().top -
+      reader.getBoundingClientRect().top -
+      reader.clientHeight / 3;
   };
 
   const saveCheckpoint = async () => {
@@ -700,17 +977,36 @@ export const LearnView = () => {
       });
       const result = await response.json();
       if (controller.signal.aborted) return;
-      if (!response.ok || !result.success) throw new Error(result.error || "Could not save reading checkpoint");
+      if (!response.ok || !result.success)
+        throw new Error(result.error || "Could not save reading checkpoint");
       setCheckpoint(result.data);
       if (result.data?.firstCompletion) {
-        window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { kind: "virtual", topic: routeTopic, completed: true } }));
-        for (const target of result.data.targets || []) window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { ...target, completed: true, started: target.kind === "book" } }));
+        window.dispatchEvent(
+          new CustomEvent("asset-completion-saved", {
+            detail: { kind: "virtual", topic: routeTopic, completed: true },
+          }),
+        );
+        for (const target of result.data.targets || [])
+          window.dispatchEvent(
+            new CustomEvent("asset-completion-saved", {
+              detail: {
+                ...target,
+                completed: true,
+                started: target.kind === "book",
+              },
+            }),
+          );
       }
-      if (result.data?.firstCompletion && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) setShowCompletionConfetti(true);
+      if (
+        result.data?.firstCompletion &&
+        !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      )
+        setShowCompletionConfetti(true);
       cancelPendingHighlight();
       showToast({ type: "success", message: "Reading checkpoint saved" });
     } catch (error) {
-      if (!controller.signal.aborted) showToast({ type: "danger", message: error.message });
+      if (!controller.signal.aborted)
+        showToast({ type: "danger", message: error.message });
     } finally {
       setSavingCheckpoint(false);
     }
@@ -753,7 +1049,13 @@ export const LearnView = () => {
       setIsImportedLesson(false);
       setReadChapters(new Set());
       setHighlights([]);
-      const session = { topic: routeTopic, confirmed: [], pending: [], running: false, ready: false };
+      const session = {
+        topic: routeTopic,
+        confirmed: [],
+        pending: [],
+        running: false,
+        ready: false,
+      };
       highlightSession.current = session;
       try {
         const [topicRes, progressRes, subjectsRes, courseSubjectsRes] =
@@ -781,7 +1083,13 @@ export const LearnView = () => {
         const courseSubjectsResult = await courseSubjectsRes.json();
 
         if (!topicRes.ok || !topicResult.success || !topicResult.data) {
-          throw new Error(String(topicResult.errors || topicResult.error || "Could not load this lesson"));
+          throw new Error(
+            String(
+              topicResult.errors ||
+                topicResult.error ||
+                "Could not load this lesson",
+            ),
+          );
         } else {
           setContent(topicResult.data?.content || "");
           setBibliography(topicResult.data?.bibliography || "");
@@ -820,14 +1128,23 @@ export const LearnView = () => {
               `${API_GET_COURSE_HIGHLIGHTS}?topic=${encodeURIComponent(routeTopic)}`,
               { signal: controller.signal, headers: authHeaders() },
             ),
-            fetch(API_GET_HIGHLIGHTS, { signal: controller.signal, headers: authHeaders() }),
+            fetch(API_GET_HIGHLIGHTS, {
+              signal: controller.signal,
+              headers: authHeaders(),
+            }),
           ]);
           const highlightsResult = await highlightsRes.json();
           const userHighlightsResult = await userHighlightsRes.json();
           if (highlightsRes.ok && highlightsResult.data?.highlights) {
             session.confirmed = highlightsResult.data.highlights;
             session.ready = true;
-            if (highlightSession.current === session) setHighlights(session.pending.reduce((items, operation) => operation.change(items), session.confirmed));
+            if (highlightSession.current === session)
+              setHighlights(
+                session.pending.reduce(
+                  (items, operation) => operation.change(items),
+                  session.confirmed,
+                ),
+              );
           }
           if (
             userHighlightsRes.ok &&
@@ -925,12 +1242,22 @@ export const LearnView = () => {
   const saveHighlights = (change, message = "Highlight saved") => {
     const session = highlightSession.current;
     if (!session.ready) {
-      showToast({ type: "danger", message: "Highlights could not be loaded. Reload the lesson before editing them." });
+      showToast({
+        type: "danger",
+        message:
+          "Highlights could not be loaded. Reload the lesson before editing them.",
+      });
       return false;
     }
     session.pending.push({ change, message });
     const render = () => {
-      if (highlightSession.current === session) setHighlights(session.pending.reduce((items, operation) => operation.change(items), session.confirmed));
+      if (highlightSession.current === session)
+        setHighlights(
+          session.pending.reduce(
+            (items, operation) => operation.change(items),
+            session.confirmed,
+          ),
+        );
     };
     render();
     if (session.running) return true;
@@ -946,10 +1273,16 @@ export const LearnView = () => {
             body: JSON.stringify({ topic: session.topic, highlights: next }),
           });
           const result = await res.json();
-          if (!res.ok || !result.success || result.error || result.errors) throw new Error(result.error || result.errors || "Failed to save highlights");
+          if (!res.ok || !result.success || result.error || result.errors)
+            throw new Error(
+              result.error || result.errors || "Failed to save highlights",
+            );
           session.confirmed = next;
         } catch (err) {
-          showToast({ type: "danger", message: err.message || "Failed to save highlights" });
+          showToast({
+            type: "danger",
+            message: err.message || "Failed to save highlights",
+          });
         }
         session.pending.shift();
         render();
@@ -961,7 +1294,8 @@ export const LearnView = () => {
 
   const savePendingHighlight = (withNote) => {
     setHighlightValidationAttempted(true);
-    if (!pendingHighlight?.text?.trim() || !pendingHighlight?.highlightId) return;
+    if (!pendingHighlight?.text?.trim() || !pendingHighlight?.highlightId)
+      return;
     const newHighlight = {
       ...pendingHighlight,
       note: withNote ? highlightNote.trim() : "",
@@ -969,13 +1303,14 @@ export const LearnView = () => {
 
     const original = editingHighlight;
     const change = original
-      ? (items) => items.map((h) =>
-        h.text === original.text &&
-        h.highlightId === original.highlightId &&
-        h.chapter === original.chapter
-          ? newHighlight
-          : h,
-      )
+      ? (items) =>
+          items.map((h) =>
+            h.text === original.text &&
+            h.highlightId === original.highlightId &&
+            h.chapter === original.chapter
+              ? newHighlight
+              : h,
+          )
       : (items) => [...items, newHighlight];
 
     const accepted = saveHighlights(
@@ -1019,23 +1354,49 @@ export const LearnView = () => {
     };
   }, [showHighlightPopup]);
 
-  const visibleReadCount = chapters.filter((_, index) => readChapters.has(index)).length;
+  const visibleReadCount = chapters.filter((_, index) =>
+    readChapters.has(index),
+  ).length;
   const progress = chapters.length
     ? Math.floor((visibleReadCount / chapters.length) * 100)
     : 0;
 
   useEffect(() => {
-    if (!setReadingProgress || loading || (!assetCompleted && !isVirtual && chapters.length === 0)) return;
-    const description = assetCompleted ? "Marked as read (100%)" : isVirtual
-      ? checkpoint && !currentCheckpoint
-        ? "This document changed. Select a word to set a new checkpoint."
-        : currentCheckpoint
-          ? `Reading checkpoint: ${checkpointPercent}%`
-          : "Select a word in the document to set a reading checkpoint."
-      : `${visibleReadCount} of ${chapters.length} chapters read (${progress}%)`;
-    setReadingProgress({ pathname, value: assetCompleted ? 100 : isVirtual ? checkpointPercent : progress, label: isVirtual ? "Virtual reading progress" : "Reading progress", description });
+    if (
+      !setReadingProgress ||
+      loading ||
+      (!assetCompleted && !isVirtual && chapters.length === 0)
+    )
+      return;
+    const description = assetCompleted
+      ? "Marked as read (100%)"
+      : isVirtual
+        ? checkpoint && !currentCheckpoint
+          ? "This document changed. Select a word to set a new checkpoint."
+          : currentCheckpoint
+            ? `Reading checkpoint: ${checkpointPercent}%`
+            : "Select a word in the document to set a reading checkpoint."
+        : `${visibleReadCount} of ${chapters.length} chapters read (${progress}%)`;
+    setReadingProgress({
+      pathname,
+      value: assetCompleted ? 100 : isVirtual ? checkpointPercent : progress,
+      label: isVirtual ? "Virtual reading progress" : "Reading progress",
+      description,
+    });
     return () => setReadingProgress(null);
-  }, [setReadingProgress, loading, isVirtual, assetCompleted, chapters.length, checkpoint, currentCheckpoint, checkpointPercent, visibleReadCount, progress, pathname]);
+  }, [
+    setReadingProgress,
+    loading,
+    isVirtual,
+    assetCompleted,
+    chapters.length,
+    checkpoint,
+    currentCheckpoint,
+    checkpointPercent,
+    visibleReadCount,
+    progress,
+    pathname,
+  ]);
 
   if (loading) {
     return (
@@ -1047,10 +1408,20 @@ export const LearnView = () => {
 
   if (lessonError) {
     return (
-      <div role='alert' className='m-6 rounded-2xl border border-dr-border bg-dr-surface p-6'>
+      <div
+        role='alert'
+        className='m-6 rounded-2xl border border-dr-border bg-dr-surface p-6'
+      >
         <h1 className='text-xl font-bold'>Unable to load lesson</h1>
         <p className='mt-3 text-sm text-dr-text-muted'>{lessonError}</p>
-        <Button type='button' secondary className='mt-4' onClick={() => window.location.reload()}>Try again</Button>
+        <Button
+          type='button'
+          secondary
+          className='mt-4'
+          onClick={() => window.location.reload()}
+        >
+          Try again
+        </Button>
       </div>
     );
   }
@@ -1090,10 +1461,27 @@ export const LearnView = () => {
         throw new Error(result.errors || "Failed to save reading progress");
       }
       if (result.data?.firstCompletion) {
-        window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { kind: "course", topic: routeTopic, completed: true } }));
-        for (const target of result.data.targets || []) window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { ...target, completed: true, started: target.kind === "book" } }));
+        window.dispatchEvent(
+          new CustomEvent("asset-completion-saved", {
+            detail: { kind: "course", topic: routeTopic, completed: true },
+          }),
+        );
+        for (const target of result.data.targets || [])
+          window.dispatchEvent(
+            new CustomEvent("asset-completion-saved", {
+              detail: {
+                ...target,
+                completed: true,
+                started: target.kind === "book",
+              },
+            }),
+          );
       }
-      if (result.data?.firstCompletion && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) setShowCompletionConfetti(true);
+      if (
+        result.data?.firstCompletion &&
+        !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      )
+        setShowCompletionConfetti(true);
       showToast({
         type: "success",
         message: nextRead ? "Marked as read" : "Marked as unread",
@@ -1360,7 +1748,10 @@ export const LearnView = () => {
         }
       }
 
-      showToast({ type: "success", message: isVirtual ? "Virtual updated" : "Course updated" });
+      showToast({
+        type: "success",
+        message: isVirtual ? "Virtual updated" : "Course updated",
+      });
       setShowEditModal(false);
       // Navigate to the new course URL if the title changed.
       const newId = result.data?.id;
@@ -1384,10 +1775,14 @@ export const LearnView = () => {
 
   const deleteHighlight = (text, highlightId, chapter) => {
     const id = Number(highlightId);
-    saveHighlights((items) => items.filter(
-      (h) =>
-        !(h.text === text && h.highlightId === id && h.chapter === chapter),
-    ), "Highlight removed");
+    saveHighlights(
+      (items) =>
+        items.filter(
+          (h) =>
+            !(h.text === text && h.highlightId === id && h.chapter === chapter),
+        ),
+      "Highlight removed",
+    );
   };
 
   const getChapterFromSelection = (selection) => {
@@ -1439,7 +1834,8 @@ export const LearnView = () => {
     if (canCheckpoint && readingRef.current) {
       const words = indexVirtualWords(readingRef.current);
       const wordIndex = words.selectedWord(selection);
-      if (wordIndex >= 0) word = { revision, wordIndex, wordCount: words.count };
+      if (wordIndex >= 0)
+        word = { revision, wordIndex, wordCount: words.count };
     }
     if (!word && !isSelectionInLesson(selection)) return;
     setSelectedCheckpoint(word);
@@ -1511,110 +1907,134 @@ export const LearnView = () => {
         ref={readingRef}
         onMouseUp={handleTextSelection}
         onKeyUp={(event) => {
-          if (event.shiftKey && event.key.startsWith("Arrow")) handleTextSelection(event);
+          if (event.shiftKey && event.key.startsWith("Arrow"))
+            handleTextSelection(event);
         }}
         onClick={handleContentClick}
         className='min-w-0 flex-1 h-[calc(100vh-72px)] overflow-auto px-4 py-6 lg:px-8 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden'
       >
-        <div className='mx-auto w-full max-w-[1200px]'>
-        <div className='relative mb-6'>
-          {coverImagePath ? (
-            <Thumbnail
-              src={coverImagePath}
-              alt={topic}
-              className='h-48 w-full rounded-2xl'
-            />
-          ) : (
-            <div className='flex h-48 w-full items-center justify-center rounded-2xl bg-dr-accent/20'>
-              <ion-icon
-                name='image-outline'
-                className='text-4xl text-dr-accent/60'
+        <div className='mx-auto w-full max-w-[100px]'>
+          <div className='relative mb-6'>
+            {coverImagePath ? (
+              <Thumbnail
+                src={coverImagePath}
+                alt={topic}
+                className='h-48 w-full rounded-2xl'
               />
-            </div>
-          )}
-        </div>
+            ) : (
+              <div className='flex h-48 w-full items-center justify-center rounded-2xl bg-dr-accent/20'>
+                <ion-icon
+                  name='image-outline'
+                  className='text-4xl text-dr-accent/60'
+                />
+              </div>
+            )}
+          </div>
 
-        <div className='mb-6'><ContentRating contentType={isVirtual ? "virtual" : "course"} contentId={routeTopic} byTitle label={`Your rating for ${topic}`} /></div>
+          <div className='mb-6'>
+            <ContentRating
+              contentType={isVirtual ? "virtual" : "course"}
+              contentId={routeTopic}
+              byTitle
+              label={`Your rating for ${topic}`}
+            />
+          </div>
 
-        {intro && (
-          <ReadingMarkdown html={renderedIntro} />
-        )}
+          {intro && <ReadingMarkdown html={renderedIntro} />}
 
-        {chapters.map((chapter, chapterIndex) => {
-          const isGenerating = generating.has(chapter.title);
-          return (
-            <section
-              key={chapterIndex}
-              id={chapterIds[chapterIndex]}
-              data-chapter-index={chapterIndex}
-              ref={(element) => { chapterRefs.current[chapterIndex] = element; }}
-              className='mt-8 scroll-mt-6'
-            >
-              <ReadingHeading title={chapter.title} />
+          {chapters.map((chapter, chapterIndex) => {
+            const isGenerating = generating.has(chapter.title);
+            return (
+              <section
+                key={chapterIndex}
+                id={chapterIds[chapterIndex]}
+                data-chapter-index={chapterIndex}
+                ref={(element) => {
+                  chapterRefs.current[chapterIndex] = element;
+                }}
+                className='mt-8 scroll-mt-6'
+              >
+                <ReadingHeading title={chapter.title} />
 
-              <ReadingMarkdown html={renderedChapters[chapterIndex]} />
-              {/* chapter heading with its summary image action */}
-              {!isVirtual && <div className='mb-3 flex items-start justify-between gap-4'>
-                <div className='flex shrink-0 items-center gap-2'>
-                  <button
-                    type='button'
-                    onClick={() => toggleRead(chapterIndex)}
-                    className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors ${
-                      readChapters.has(chapterIndex)
-                        ? "border-dr-success bg-dr-success/10 text-dr-success"
-                        : "border-dr-border bg-dr-surface text-dr-text-muted hover:bg-dr-surface-light hover:text-dr-text"
-                    }`}
-                  >
-                    <ion-icon
-                      name={
-                        readChapters.has(chapterIndex)
-                          ? "checkmark-circle"
-                          : "ellipse-outline"
-                      }
-                    ></ion-icon>
-                    <span>Mark read</span>
-                  </button>
-                  {role === "owner" && (
-                    <Button
-                      secondary
-                      className='shrink-0 text-sm'
-                      disabled={isGenerating}
-                      onClick={() => createImage(chapter.title)}
-                    >
-                      {isGenerating ? (
-                        <Loading size={18} />
-                      ) : (
-                        <>
-                          <ion-icon name='image-outline'></ion-icon>
-                          <span className='ml-2'>Menmonic summary</span>
-                        </>
+                <ReadingMarkdown html={renderedChapters[chapterIndex]} />
+                {/* chapter heading with its summary image action */}
+                {!isVirtual && (
+                  <div className='mb-3 flex items-start justify-between gap-4'>
+                    <div className='flex shrink-0 items-center gap-2'>
+                      <button
+                        type='button'
+                        onClick={() => toggleRead(chapterIndex)}
+                        className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors ${
+                          readChapters.has(chapterIndex)
+                            ? "border-dr-success bg-dr-success/10 text-dr-success"
+                            : "border-dr-border bg-dr-surface text-dr-text-muted hover:bg-dr-surface-light hover:text-dr-text"
+                        }`}
+                      >
+                        <ion-icon
+                          name={
+                            readChapters.has(chapterIndex)
+                              ? "checkmark-circle"
+                              : "ellipse-outline"
+                          }
+                        ></ion-icon>
+                        <span>Mark read</span>
+                      </button>
+                      {role === "owner" && (
+                        <Button
+                          secondary
+                          className='shrink-0 text-sm'
+                          disabled={isGenerating}
+                          onClick={() => createImage(chapter.title)}
+                        >
+                          {isGenerating ? (
+                            <Loading size={18} />
+                          ) : (
+                            <>
+                              <ion-icon name='image-outline'></ion-icon>
+                              <span className='ml-2'>Menmonic summary</span>
+                            </>
+                          )}
+                        </Button>
                       )}
-                    </Button>
-                  )}
-                </div>
-              </div>}
+                    </div>
+                  </div>
+                )}
+              </section>
+            );
+          })}
+          {bibliography && (
+            <section className='mt-8'>
+              <ReadingHeading title='Bibliography' />
+              <ReadingMarkdown html={marked.parse(bibliography)} />
             </section>
-          );
-        })}
-        {bibliography && (
-          <section className='mt-8'>
-            <ReadingHeading title='Bibliography' />
-            <ReadingMarkdown html={marked.parse(bibliography)} />
-          </section>
-        )}
+          )}
         </div>
       </div>
 
       <TouchHighlighter
         readerRef={readingRef}
         active={!!touchHighlightActive && !!touchHighlightId && !loading}
-        color={userHighlights.find((item) => item.id === touchHighlightId)?.color || "#ffeb3b"}
+        color={
+          userHighlights.find((item) => item.id === touchHighlightId)?.color ||
+          "#ffeb3b"
+        }
         saving={false}
         onCancel={() => setTouchHighlightActive?.(false)}
         onSave={(text, chapterIndex, note) => {
           if (!touchHighlightId) return false;
-          const item = { text, chapter: chapterIndex == null ? "" : chapters[Number(chapterIndex)]?.title || "", highlightId: touchHighlightId, note };
-          return saveHighlights((items) => [...items, item], note ? "Highlight and note saved" : "Highlight saved");
+          const item = {
+            text,
+            chapter:
+              chapterIndex == null
+                ? ""
+                : chapters[Number(chapterIndex)]?.title || "",
+            highlightId: touchHighlightId,
+            note,
+          };
+          return saveHighlights(
+            (items) => [...items, item],
+            note ? "Highlight and note saved" : "Highlight saved",
+          );
         }}
       />
 
@@ -1658,14 +2078,41 @@ export const LearnView = () => {
                     }
                     placeholder='Highlighted text...'
                     aria-label='Highlighted text'
-                    aria-invalid={highlightValidationAttempted && !pendingHighlight?.text?.trim()}
-                    aria-describedby={highlightValidationAttempted && !pendingHighlight?.text?.trim() ? "highlight-text-error" : undefined}
+                    aria-invalid={
+                      highlightValidationAttempted &&
+                      !pendingHighlight?.text?.trim()
+                    }
+                    aria-describedby={
+                      highlightValidationAttempted &&
+                      !pendingHighlight?.text?.trim()
+                        ? "highlight-text-error"
+                        : undefined
+                    }
                     minHeight={56}
                     maxHeight={160}
                     className='w-full text-sm'
                   />
-                  {highlightValidationAttempted && !pendingHighlight?.text?.trim() && <p id='highlight-text-error' role='alert' className='text-sm text-dr-danger'>Highlighted text is required.</p>}
-                  <div role='group' aria-label='Highlight color' aria-describedby={highlightValidationAttempted && !pendingHighlight?.highlightId ? "highlight-color-error" : undefined} className='flex flex-wrap items-center gap-2'>
+                  {highlightValidationAttempted &&
+                    !pendingHighlight?.text?.trim() && (
+                      <p
+                        id='highlight-text-error'
+                        role='alert'
+                        className='text-sm text-dr-danger'
+                      >
+                        Highlighted text is required.
+                      </p>
+                    )}
+                  <div
+                    role='group'
+                    aria-label='Highlight color'
+                    aria-describedby={
+                      highlightValidationAttempted &&
+                      !pendingHighlight?.highlightId
+                        ? "highlight-color-error"
+                        : undefined
+                    }
+                    className='flex flex-wrap items-center gap-2'
+                  >
                     {userHighlights.map((highlight) => {
                       const selected =
                         pendingHighlight?.highlightId === highlight.id;
@@ -1705,10 +2152,26 @@ export const LearnView = () => {
                   />
                 </>
               )}
-              {highlightValidationAttempted && !pendingHighlight?.highlightId && <p id='highlight-color-error' role='alert' className='text-sm text-dr-danger'>{userHighlights.length === 0 ? "Create a highlight color in the Highlights page before saving." : "Please select a highlight color."}</p>}
+              {highlightValidationAttempted &&
+                !pendingHighlight?.highlightId && (
+                  <p
+                    id='highlight-color-error'
+                    role='alert'
+                    className='text-sm text-dr-danger'
+                  >
+                    {userHighlights.length === 0
+                      ? "Create a highlight color in the Highlights page before saving."
+                      : "Please select a highlight color."}
+                  </p>
+                )}
               <div className='flex flex-wrap justify-end gap-2'>
                 {selectedCheckpoint && (
-                  <Button type='button' secondary disabled={savingCheckpoint} onClick={saveCheckpoint}>
+                  <Button
+                    type='button'
+                    secondary
+                    disabled={savingCheckpoint}
+                    onClick={saveCheckpoint}
+                  >
                     <ion-icon name='bookmark-outline' className='mr-2' />
                     Set reading checkpoint
                   </Button>
@@ -1764,28 +2227,125 @@ export const LearnView = () => {
           onCompletionChange={setAssetCompleted}
           assets={<LessonAssets topic={topic} canManage={role === "owner"} />}
           actions={[
-            { label: "Download PDF", icon: "download-outline", onClick: downloadPDF },
-            ...(role === "owner" ? [
-              { label: "Share lesson", icon: "share-social-outline", onClick: shareCourse },
-              { label: "Unshare", icon: "eye-off-outline", onClick: unshareCourse, disabled: !shareToken },
-              { label: "Collaborate", icon: "people-outline", onClick: () => setShowCollaborateModal(true) },
-              { label: isVirtual ? "Edit Virtual" : "Edit course", icon: "create-outline", onClick: openEditModal },
-              { label: coverImagePath ? "Recreate cover image" : "Create cover image", icon: "image-outline", onClick: createCoverImage, disabled: coverImageLoading },
-            ] : []),
-            ...(isVirtual && role === "owner" ? [{ id: "cleanup", label: cleanupRunning ? "Cleaning up…" : "Clean up", icon: "brush-outline", onClick: cleanUpVirtual, disabled: cleanupRunning || narrationRunning, progress: cleanupRunning ? cleanupProgress : undefined, description: cleanupRunning ? cleanupDescription : undefined },
-              { id: "narration", label: narrationRunning ? "Narrating…" : narrationAudioUrl ? "Narrate again" : "Narrate", icon: "volume-high-outline", onClick: () => { if (!narrationSubmitting.current && observedNarration.current?.status !== "running") setShowNarrationSettings(true); }, disabled: !narrationStatusLoaded || narrationRunning || cleanupRunning, progress: narrationRunning ? narrationProgress : undefined, description: narrationRunning ? narrationDescription : undefined }] : []),
-            ...(isVirtual && narrationAudioUrl ? [{ label: "Play narration", icon: "play-outline", onClick: () => {
-              closeLearnMenu();
-              navigate(audioPlayerPath(topic));
-            } }] : []),
-            ...(currentCheckpoint ? [{ label: "Resume reading", icon: "bookmark-outline", onClick: () => { closeLearnMenu(); resumeCheckpoint(); } }] : []),
-            ...(role === "owner" ? [{ label: isVirtual ? "Delete Virtual" : "Delete course", icon: "trash-outline", onClick: () => setShowDeleteModal(true), danger: true }] : []),
+            {
+              label: "Download PDF",
+              icon: "download-outline",
+              onClick: downloadPDF,
+            },
+            ...(role === "owner"
+              ? [
+                  {
+                    label: "Share lesson",
+                    icon: "share-social-outline",
+                    onClick: shareCourse,
+                  },
+                  {
+                    label: "Unshare",
+                    icon: "eye-off-outline",
+                    onClick: unshareCourse,
+                    disabled: !shareToken,
+                  },
+                  {
+                    label: "Collaborate",
+                    icon: "people-outline",
+                    onClick: () => setShowCollaborateModal(true),
+                  },
+                  {
+                    label: isVirtual ? "Edit Virtual" : "Edit course",
+                    icon: "create-outline",
+                    onClick: openEditModal,
+                  },
+                  {
+                    label: coverImagePath
+                      ? "Recreate cover image"
+                      : "Create cover image",
+                    icon: "image-outline",
+                    onClick: createCoverImage,
+                    disabled: coverImageLoading,
+                  },
+                ]
+              : []),
+            ...(isVirtual && role === "owner"
+              ? [
+                  {
+                    id: "cleanup",
+                    label: cleanupRunning ? "Cleaning up…" : "Clean up",
+                    icon: "brush-outline",
+                    onClick: cleanUpVirtual,
+                    disabled: cleanupRunning || narrationRunning,
+                    progress: cleanupRunning ? cleanupProgress : undefined,
+                    description: cleanupRunning
+                      ? cleanupDescription
+                      : undefined,
+                  },
+                  {
+                    id: "narration",
+                    label: narrationRunning
+                      ? "Narrating…"
+                      : narrationAudioUrl
+                        ? "Narrate again"
+                        : "Narrate",
+                    icon: "volume-high-outline",
+                    onClick: () => {
+                      if (
+                        !narrationSubmitting.current &&
+                        observedNarration.current?.status !== "running"
+                      )
+                        setShowNarrationSettings(true);
+                    },
+                    disabled:
+                      !narrationStatusLoaded ||
+                      narrationRunning ||
+                      cleanupRunning,
+                    progress: narrationRunning ? narrationProgress : undefined,
+                    description: narrationRunning
+                      ? narrationDescription
+                      : undefined,
+                  },
+                ]
+              : []),
+            ...(isVirtual && narrationAudioUrl
+              ? [
+                  {
+                    label: "Play narration",
+                    icon: "play-outline",
+                    onClick: () => {
+                      closeLearnMenu();
+                      navigate(audioPlayerPath(topic));
+                    },
+                  },
+                ]
+              : []),
+            ...(currentCheckpoint
+              ? [
+                  {
+                    label: "Resume reading",
+                    icon: "bookmark-outline",
+                    onClick: () => {
+                      closeLearnMenu();
+                      resumeCheckpoint();
+                    },
+                  },
+                ]
+              : []),
+            ...(role === "owner"
+              ? [
+                  {
+                    label: isVirtual ? "Delete Virtual" : "Delete course",
+                    icon: "trash-outline",
+                    onClick: () => setShowDeleteModal(true),
+                    danger: true,
+                  },
+                ]
+              : []),
           ]}
         />
 
         <NarrationSettingsModal
           open={showNarrationSettings}
-          onClose={() => { if (!narrationSubmitting.current) setShowNarrationSettings(false); }}
+          onClose={() => {
+            if (!narrationSubmitting.current) setShowNarrationSettings(false);
+          }}
           onStart={narrateVirtual}
           busy={startingNarration}
           disabled={narrationRunning || cleanupRunning}
@@ -1854,8 +2414,25 @@ export const LearnView = () => {
                 placeholder='Course title'
               />
             </div>
-            {isVirtual && <Select label='Material type' value={editMaterialType} onChange={setEditMaterialType} placeholder='Choose a material type' options={VIRTUAL_MATERIAL_TYPES.map((type) => ({ value: type, label: type.charAt(0).toUpperCase() + type.slice(1) }))} />}
-            {showEditModal && <ContentLinks kind={isVirtual ? "virtual" : "course"} id={routeTopic} byTitle />}
+            {isVirtual && (
+              <Select
+                label='Material type'
+                value={editMaterialType}
+                onChange={setEditMaterialType}
+                placeholder='Choose a material type'
+                options={VIRTUAL_MATERIAL_TYPES.map((type) => ({
+                  value: type,
+                  label: type.charAt(0).toUpperCase() + type.slice(1),
+                }))}
+              />
+            )}
+            {showEditModal && (
+              <ContentLinks
+                kind={isVirtual ? "virtual" : "course"}
+                id={routeTopic}
+                byTitle
+              />
+            )}
             <div>
               <label className='mb-1 block text-sm font-medium text-dr-text'>
                 Language
@@ -1877,12 +2454,18 @@ export const LearnView = () => {
               <label className='mb-1 block text-sm font-medium text-dr-text'>
                 Subjects
               </label>
-              <CategoryTree categories={subjects} selectedIds={editSubjectIds} onToggle={(id) => setEditSubjectIds((current) => {
-                const next = new Set(current);
-                if (next.has(id)) next.delete(id);
-                else next.add(id);
-                return next;
-              })} />
+              <CategoryTree
+                categories={subjects}
+                selectedIds={editSubjectIds}
+                onToggle={(id) =>
+                  setEditSubjectIds((current) => {
+                    const next = new Set(current);
+                    if (next.has(id)) next.delete(id);
+                    else next.add(id);
+                    return next;
+                  })
+                }
+              />
             </div>
             {courseImages.length > 0 && (
               <div>

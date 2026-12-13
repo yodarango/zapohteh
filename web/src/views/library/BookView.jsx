@@ -1,6 +1,12 @@
 /* eslint-disable react/prop-types */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useOutletContext,
+  useParams,
+} from "react-router-dom";
 import { ROUTE_LIBRARY_BOOKS } from "@constants";
 import { Button } from "@ds";
 import { CompletionButton } from "@components/shared";
@@ -14,6 +20,7 @@ export function LibraryBookView() {
   const id = /^([1-9]\d*)-/.exec(bookName)?.[1];
   const navigate = useNavigate();
   const location = useLocation();
+  const setReadingProgress = useOutletContext()?.setReadingProgress;
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -49,33 +56,97 @@ export function LibraryBookView() {
   }, [location.key, location.state]);
   useEffect(() => {
     const sync = (event) => {
-      if (event.detail.kind !== "book" || String(event.detail.id) !== id) return;
+      if (event.detail.kind !== "book" || String(event.detail.id) !== id)
+        return;
       const { completed, started, currentPage, totalPages } = event.detail;
-      setData((current) => current && ({ ...current, books: current.books.map((item) => String(item.id) === id ? { ...item, isRead: completed, readingStarted: started ?? item.readingStarted, currentPage: currentPage ?? item.currentPage, totalPages: totalPages === undefined ? item.totalPages : totalPages } : item) }));
+      setData(
+        (current) =>
+          current && {
+            ...current,
+            books: current.books.map((item) =>
+              String(item.id) === id
+                ? {
+                    ...item,
+                    isRead: completed,
+                    readingStarted: started ?? item.readingStarted,
+                    currentPage: currentPage ?? item.currentPage,
+                    totalPages:
+                      totalPages === undefined ? item.totalPages : totalPages,
+                  }
+                : item,
+            ),
+          },
+      );
     };
     window.addEventListener("asset-completion-saved", sync);
     return () => window.removeEventListener("asset-completion-saved", sync);
   }, [id]);
 
   const book = data?.books.find((item) => String(item.id) === id);
+  const hasBook = !!book;
+  const currentPage = book?.currentPage ?? 0;
+  const totalPages = book?.totalPages;
+  const isRead = book?.isRead;
+  useEffect(() => {
+    if (!setReadingProgress || loading || error || !hasBook) return;
+    const percent = isRead
+      ? 100
+      : totalPages
+        ? Math.round((100 * currentPage) / totalPages)
+        : 0;
+    const description = isRead
+      ? "Marked as read (100%)"
+      : totalPages
+        ? `${currentPage} of ${totalPages} pages read (${percent}%)`
+        : "No reading progress";
+    setReadingProgress({
+      pathname: location.pathname,
+      value: percent,
+      label: "Book reading progress",
+      description,
+    });
+    return () => setReadingProgress(null);
+  }, [
+    setReadingProgress,
+    loading,
+    error,
+    hasBook,
+    currentPage,
+    totalPages,
+    isRead,
+    location.pathname,
+  ]);
   const activeTab = book?.reviewRequired ? "summary" : tab;
-  const excerptEntryMode = excerptEntry.bookId === book?.id ? excerptEntry.mode : "";
+  const excerptEntryMode =
+    excerptEntry.bookId === book?.id ? excerptEntry.mode : "";
   const saveChapters = async (chapters, warning = "") => {
     setChapterSaving(true);
     setChapterStatus("Saving chapter summaries…");
     try {
-      await libraryRequest(`/books/${book.id}/chapters`, { method: "PUT", body: JSON.stringify({ chapters }) });
+      await libraryRequest(`/books/${book.id}/chapters`, {
+        method: "PUT",
+        body: JSON.stringify({ chapters }),
+      });
       setUnsavedChapters(null);
-      setChapterStatus(`Chapter summaries saved.${warning ? ` ${warning}` : ""}`);
+      setChapterStatus(
+        `Chapter summaries saved.${warning ? ` ${warning}` : ""}`,
+      );
     } catch (err) {
       setUnsavedChapters({ chapters, warning });
-      setChapterStatus(`Chapter summaries could not be saved: ${err.message} They are displayed but will be lost if you leave this page.`);
+      setChapterStatus(
+        `Chapter summaries could not be saved: ${err.message} They are displayed but will be lost if you leave this page.`,
+      );
     } finally {
       setChapterSaving(false);
     }
   };
   const showGeneratedChapters = async (chapters, warning) => {
-    setData((current) => ({ ...current, books: current.books.map((item) => item.id === book.id ? { ...item, chapters } : item) }));
+    setData((current) => ({
+      ...current,
+      books: current.books.map((item) =>
+        item.id === book.id ? { ...item, chapters } : item,
+      ),
+    }));
     setTab("summary");
     await saveChapters(chapters, warning);
   };
@@ -93,12 +164,21 @@ export function LibraryBookView() {
   };
   const review = async () => {
     if (busy) return;
-    setBusy(true); setError("");
+    setBusy(true);
+    setError("");
     try {
       await libraryRequest(`/books/${book.id}/review`, { method: "POST" });
-      setData((current) => ({ ...current, books: current.books.map((item) => item.id === book.id ? { ...item, reviewRequired: false } : item) }));
-    } catch (err) { window.alert(`Could not mark book reviewed: ${err.message}`); }
-    finally { setBusy(false); }
+      setData((current) => ({
+        ...current,
+        books: current.books.map((item) =>
+          item.id === book.id ? { ...item, reviewRequired: false } : item,
+        ),
+      }));
+    } catch (err) {
+      window.alert(`Could not mark book reviewed: ${err.message}`);
+    } finally {
+      setBusy(false);
+    }
   };
 
   if (loading)
@@ -129,17 +209,20 @@ export function LibraryBookView() {
   return (
     <div className='flex h-full min-w-0 overflow-x-hidden'>
       <main className='h-[calc(100vh-72px)] min-w-0 flex-1 overflow-auto px-4 py-6 lg:px-8 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden'>
-        <div className='mx-auto w-full max-w-[1200px] space-y-6'>
+        <div className='mx-auto w-full max-w-[1000px] space-y-6'>
           <header className='flex items-start justify-between gap-4'>
             <div>
               <h1 className='mt-2 break-words text-3xl font-bold text-dr-text'>
                 {book.title}
               </h1>
-              <p className='mt-2 break-words text-dr-text-muted'>{book.author}</p>
+              <p className='mt-2 break-words text-dr-text-muted'>
+                {book.author}
+              </p>
             </div>
-            {!book.reviewRequired && <CompletionButton kind='book' id={book.id} />}
+            {!book.reviewRequired && (
+              <CompletionButton kind='book' id={book.id} />
+            )}
           </header>
-          {!book.reviewRequired && <BookPageProgress key={book.id} book={book} />}
           <div className='grid min-w-0 gap-5 sm:grid-cols-[8rem_minmax(0,1fr)]'>
             <div className='border-l border-dr-border'>
               <div
@@ -150,7 +233,9 @@ export function LibraryBookView() {
               >
                 {[
                   { id: "summary", label: "Summary" },
-                  ...(!book.reviewRequired ? [{ id: "excerpts", label: "Excerpts" }] : []),
+                  ...(!book.reviewRequired
+                    ? [{ id: "excerpts", label: "Excerpts" }]
+                    : []),
                 ].map((item) => (
                   <button
                     key={item.id}
@@ -162,7 +247,8 @@ export function LibraryBookView() {
                     tabIndex={activeTab === item.id ? 0 : -1}
                     onClick={() => setTab(item.id)}
                     onKeyDown={(event) => {
-                      if (book.reviewRequired ||
+                      if (
+                        book.reviewRequired ||
                         !["ArrowUp", "ArrowDown", "Home", "End"].includes(
                           event.key,
                         )
@@ -231,10 +317,32 @@ export function LibraryBookView() {
                     Verify them against your edition.
                   </p>
                 </div>
-                {chapterStatus && <div role='status' className='rounded-xl border border-dr-border p-3 text-sm text-dr-text-muted'>
-                  <p>{chapterStatus}</p>
-                  {unsavedChapters && <button type='button' disabled={chapterSaving || chapterStatus === "Researching chapter summaries…"} onClick={() => saveChapters(unsavedChapters.chapters, unsavedChapters.warning)} className='mt-2 font-semibold text-dr-accent disabled:opacity-40'>Retry saving</button>}
-                </div>}
+                {chapterStatus && (
+                  <div
+                    role='status'
+                    className='rounded-xl border border-dr-border p-3 text-sm text-dr-text-muted'
+                  >
+                    <p>{chapterStatus}</p>
+                    {unsavedChapters && (
+                      <button
+                        type='button'
+                        disabled={
+                          chapterSaving ||
+                          chapterStatus === "Researching chapter summaries…"
+                        }
+                        onClick={() =>
+                          saveChapters(
+                            unsavedChapters.chapters,
+                            unsavedChapters.warning,
+                          )
+                        }
+                        className='mt-2 font-semibold text-dr-accent disabled:opacity-40'
+                      >
+                        Retry saving
+                      </button>
+                    )}
+                  </div>
+                )}
                 {book.chapters?.length ? (
                   <ol className='space-y-4'>
                     {book.chapters.map((chapter, index) => (
@@ -257,7 +365,20 @@ export function LibraryBookView() {
                 ) : (
                   <div className='rounded-xl border border-dashed border-dr-border p-5 text-sm text-dr-text-muted'>
                     <p>No chapter summaries yet.</p>
-                    {!book.reviewRequired && <Button primary type='button' disabled={chapterSaving || chapterStatus === "Researching chapter summaries…"} onClick={() => detailsRef.current?.createSummary()} className='mt-4'>Create summary</Button>}
+                    {!book.reviewRequired && (
+                      <Button
+                        primary
+                        type='button'
+                        disabled={
+                          chapterSaving ||
+                          chapterStatus === "Researching chapter summaries…"
+                        }
+                        onClick={() => detailsRef.current?.createSummary()}
+                        className='mt-4'
+                      >
+                        Create summary
+                      </Button>
+                    )}
                   </div>
                 )}
               </section>
@@ -267,14 +388,18 @@ export function LibraryBookView() {
                 aria-labelledby='book-content-tab-excerpts'
                 hidden={activeTab !== "excerpts"}
               >
-                {!book.reviewRequired && <BookExcerpts
-                  key={book.id}
-                  ref={excerptsRef}
-                  bookId={book.id}
-                  entryMode={excerptEntryMode}
-                  setEntryMode={(mode) => setExcerptEntry({ bookId: book.id, mode })}
-                  searchExcerptId={location.state?.searchExcerptId}
-                />}
+                {!book.reviewRequired && (
+                  <BookExcerpts
+                    key={book.id}
+                    ref={excerptsRef}
+                    bookId={book.id}
+                    entryMode={excerptEntryMode}
+                    setEntryMode={(mode) =>
+                      setExcerptEntry({ bookId: book.id, mode })
+                    }
+                    searchExcerptId={location.state?.searchExcerptId}
+                  />
+                )}
               </div>
             </div>
           </div>
@@ -286,21 +411,35 @@ export function LibraryBookView() {
         book={book}
         categories={data.categories}
         lists={data.lists}
-        onSaved={(updated) => { setUnsavedChapters(null); setChapterStatus(""); setData((current) => ({ ...current, books: current.books.map((item) => item.id === updated.id ? updated : item) })); }}
+        onSaved={(updated) => {
+          setUnsavedChapters(null);
+          setChapterStatus("");
+          setData((current) => ({
+            ...current,
+            books: current.books.map((item) =>
+              item.id === updated.id ? updated : item,
+            ),
+          }));
+        }}
         onChaptersGenerated={showGeneratedChapters}
         onChapterStatus={setChapterStatus}
         chapterSaving={chapterSaving}
-        onDelete={() => { setDeleteError(""); setDeleting(true); }}
+        onDelete={() => {
+          setDeleteError("");
+          setDeleting(true);
+        }}
         onReview={review}
       />
       {deleting && (
         <LibraryDialog
-          title={book.reviewRequired ? 'Discard book?' : 'Delete book?'}
+          title={book.reviewRequired ? "Discard book?" : "Delete book?"}
           busy={busy}
           onClose={() => setDeleting(false)}
         >
           <p className='text-sm'>
-            {book.reviewRequired ? `Discard “${book.title}”? This permanently removes its catalog record and stored images.` : `Delete “${book.title}”? This removes the catalog record, not your physical book.`}
+            {book.reviewRequired
+              ? `Discard “${book.title}”? This permanently removes its catalog record and stored images.`
+              : `Delete “${book.title}”? This removes the catalog record, not your physical book.`}
           </p>
           {deleteError && (
             <p role='alert' className='mt-4 text-sm text-dr-danger'>
@@ -324,14 +463,4 @@ export function LibraryBookView() {
       )}
     </div>
   );
-}
-
-function BookPageProgress({ book }) {
-  const percent = book.totalPages ? Math.round(100 * book.currentPage / book.totalPages) : 0;
-  return <section className='rounded-xl border border-dr-border bg-dr-surface p-4' aria-label='Reading progress'>
-    <h2 className='font-semibold'>Reading progress</h2>
-    <p className='mt-1 text-sm text-dr-text-muted'>{book.isRead ? "Finished" : book.readingStarted ? "In progress" : "Not started"}{book.totalPages ? ` · ${book.currentPage} of ${book.totalPages} pages (${percent}%)` : " · Enter the page count for your edition."}</p>
-    {book.totalPages && <div role='progressbar' aria-label='Pages read' aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className='mt-2 h-2 overflow-hidden rounded-full bg-dr-border'><div className='h-full bg-dr-accent' style={{ width: `${percent}%` }} /></div>}
-    <p className='mt-2 text-xs text-dr-text-muted'>Edit the book details to update page counts. Use the status button to mark this book finished or reset it.</p>
-  </section>;
 }
