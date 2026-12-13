@@ -1,0 +1,160 @@
+package api
+
+import (
+	"database/sql"
+	"errors"
+	"net/http"
+	"strconv"
+
+	"zapohteh/internal/models"
+)
+
+type contentLinkOption struct {
+	ID    int64  `json:"id"`
+	Kind  string `json:"kind"`
+	Title string `json:"title"`
+}
+type contentLinks struct {
+	Book    *int64 `json:"book"`
+	Course  *int64 `json:"course"`
+	Virtual *int64 `json:"virtual"`
+	Audible *int64 `json:"audible"`
+}
+
+func linkColumn(kind string) string {
+	switch kind {
+	case "book":
+		return "book_id"
+	case "course":
+		return "course_id"
+	case "virtual":
+		return "virtual_id"
+	case "audible":
+		return "audible_id"
+	}
+	return ""
+}
+
+func ContentLinksHandler(w http.ResponseWriter, r *http.Request) {
+	user := libraryUser(r)
+	kind := r.PathValue("kind")
+	column := linkColumn(kind)
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if (kind == "course" || kind == "virtual") && r.URL.Query().Get("byTitle") == "1" {
+		owner, resolved, _, err := models.ResolveCourseAccess(user, r.PathValue("id"))
+		if err != nil || owner != user {
+			sendJobResponse(w, 404, nil, "Content not found")
+			return
+		}
+		id = int64(resolved)
+	}
+	if column == "" || id <= 0 {
+		sendJobResponse(w, 404, nil, "Content not found")
+		return
+	}
+	conn := RouterConfig.DB.Conn
+	queries := map[string]string{
+		"book":    "SELECT id,title FROM books WHERE user_id=? AND review_required=0 ORDER BY title",
+		"course":  "SELECT id,title FROM courses WHERE user_id=? AND source NOT IN ('doc','web') ORDER BY title",
+		"virtual": "SELECT id,title FROM courses WHERE user_id=? AND source IN ('doc','web') ORDER BY title",
+		"audible": "SELECT id,title FROM audibles WHERE user_id=? ORDER BY title",
+	}
+	options := []contentLinkOption{}
+	found := false
+	valid := map[string]map[int64]bool{}
+	for _, k := range []string{"book", "course", "virtual", "audible"} {
+		valid[k] = map[int64]bool{}
+		rows, err := conn.QueryContext(r.Context(), queries[k], user)
+		if err != nil {
+			sendJobResponse(w, 500, nil, "Could not load content")
+			return
+		}
+		for rows.Next() {
+			var option contentLinkOption
+			option.Kind = k
+			if err = rows.Scan(&option.ID, &option.Title); err != nil {
+				break
+			}
+			valid[k][option.ID] = true
+			options = append(options, option)
+			if k == kind && option.ID == id {
+				found = true
+			}
+		}
+		if err == nil {
+			err = rows.Err()
+		}
+		rows.Close()
+		if err != nil {
+			sendJobResponse(w, 500, nil, "Could not load content")
+			return
+		}
+	}
+	if !found {
+		sendJobResponse(w, 404, nil, "Content not found")
+		return
+	}
+	var links contentLinks
+	err := conn.QueryRowContext(r.Context(), "SELECT book_id,course_id,virtual_id,audible_id FROM content_links WHERE user_id=? AND "+column+"=?", user, id).Scan(&links.Book, &links.Course, &links.Virtual, &links.Audible)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		sendJobResponse(w, 500, nil, "Could not load links")
+		return
+	}
+	if r.Method == http.MethodGet {
+		sendJobResponse(w, 200, map[string]any{"links": links, "options": options}, "")
+		return
+	}
+	var input contentLinks
+	if !libraryJSON(w, r, &input) {
+		return
+	}
+	values := map[string]*int64{"book": input.Book, "course": input.Course, "virtual": input.Virtual, "audible": input.Audible}
+	values[kind] = &id
+	for k, value := range values {
+		if value != nil && !valid[k][*value] {
+			sendJobResponse(w, 400, nil, "Selected content is unavailable")
+			return
+		}
+	}
+	tx, err := conn.BeginTx(r.Context(), nil)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not save links")
+		return
+	}
+	defer tx.Rollback()
+	var groupID int64
+	err = tx.QueryRowContext(r.Context(), "SELECT id FROM content_links WHERE user_id=? AND "+column+"=? FOR UPDATE", user, id).Scan(&groupID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		sendJobResponse(w, 500, nil, "Could not save links")
+		return
+	}
+	for k, value := range values {
+		if value == nil || k == kind {
+			continue
+		}
+		var other int64
+		err = tx.QueryRowContext(r.Context(), "SELECT id FROM content_links WHERE "+linkColumn(k)+"=? FOR UPDATE", *value).Scan(&other)
+		if err == nil && other != groupID {
+			sendJobResponse(w, 409, nil, "Selected content already belongs to another linked group")
+			return
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			sendJobResponse(w, 500, nil, "Could not save links")
+			return
+		}
+	}
+	if groupID == 0 {
+		_, err = tx.ExecContext(r.Context(), "INSERT INTO content_links (user_id,book_id,course_id,virtual_id,audible_id) VALUES (?,?,?,?,?)", user, values["book"], values["course"], values["virtual"], values["audible"])
+	} else {
+		_, err = tx.ExecContext(r.Context(), "UPDATE content_links SET book_id=?,course_id=?,virtual_id=?,audible_id=? WHERE id=? AND user_id=?", values["book"], values["course"], values["virtual"], values["audible"], groupID, user)
+	}
+	if err != nil {
+		sendJobResponse(w, 409, nil, "Could not save links; content may already be linked")
+		return
+	}
+	if tx.Commit() != nil {
+		sendJobResponse(w, 500, nil, "Could not save links")
+		return
+	}
+	sendJobResponse(w, 200, nil, "")
+}

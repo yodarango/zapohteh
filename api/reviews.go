@@ -18,14 +18,14 @@ func ContentReviewHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	user := libraryUser(r)
 	kind := r.PathValue("kind")
-	if kind != "book" && kind != "course" && kind != "virtual" {
+	if kind != "book" && kind != "course" && kind != "virtual" && kind != "audible" {
 		sendJobResponse(w, 400, nil, "Unknown content type")
 		return
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	// Lesson readers still use title-based routes; resolve them once to the same
 	// stable database ID used by catalog cards and the review foreign key.
-	if kind != "book" && r.URL.Query().Get("byTitle") == "1" {
+	if (kind == "course" || kind == "virtual") && r.URL.Query().Get("byTitle") == "1" {
 		_, resolved, _, err := models.ResolveCourseAccess(user, r.PathValue("id"))
 		if err != nil {
 			sendJobResponse(w, 404, nil, "Content not found")
@@ -68,6 +68,9 @@ func ContentReviewHandler(w http.ResponseWriter, r *http.Request) {
 	if kind == "book" {
 		column = "book_id"
 		err = tx.QueryRowContext(r.Context(), "SELECT id FROM books WHERE id=? AND user_id=? AND review_required=0 FOR SHARE", id, user).Scan(&found)
+	} else if kind == "audible" {
+		column = "audible_id"
+		err = tx.QueryRowContext(r.Context(), "SELECT id FROM audibles WHERE id=? AND user_id=? FOR SHARE", id, user).Scan(&found)
 	} else {
 		sourceCondition := "c.source NOT IN ('doc','web')"
 		if kind == "virtual" {

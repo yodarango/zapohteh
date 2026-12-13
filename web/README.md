@@ -19,6 +19,10 @@ its upload and job submission have been confirmed. Temporary files can contain
 private documents and are deleted after processing or interruption; orphaned
 files are cleaned up after 24 hours.
 
+PDF extraction uses Poppler and Tesseract as fallbacks, and MuPDF's `mutool` to
+recover some PDFs whose page structure the Go parser cannot read. The Docker
+images include these utilities; install them separately for local Go development.
+
 Virtual imports can optionally translate extracted PDF or article content into
 English, Italian, Spanish, or German. The original language is kept by default.
 Translation sends extracted text to the configured AI provider in chunks, may incur

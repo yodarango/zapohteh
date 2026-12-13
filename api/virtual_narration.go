@@ -251,6 +251,7 @@ func VirtualNarrationHandler(w http.ResponseWriter, r *http.Request) {
 
 // Resume persisted requests after a Go restart; Tangereen deduplicates by the same job ID.
 func StartVirtualNarrationWorkers() {
+	StartAudibleNarrationRecovery()
 	go func() {
 		for {
 			rows, err := models.ModelsRepo.DB.Conn.Query(`SELECT id FROM virtual_narrations WHERE status = 'running'`)

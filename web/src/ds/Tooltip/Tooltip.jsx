@@ -1,10 +1,29 @@
 /* eslint-disable react/prop-types */
-import { useEffect, useId, useRef, useState } from "react";
+import { cloneElement, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
-export const Tooltip = ({ children, label = "More information", hoverTrigger, className = "", interactive = false }) => {
+export const Tooltip = ({ children, label = "More information", hoverTrigger, className = "", interactive = false, align = "start" }) => {
   const [open, setOpen] = useState(false);
   const containerRef = useRef(null);
+  const tooltipRef = useRef(null);
+  const [position, setPosition] = useState({ left: 0, top: 0 });
   const id = useId();
+
+  useLayoutEffect(() => {
+    if (!open || align !== "auto") return;
+    const place = () => {
+      if (!containerRef.current || !tooltipRef.current) return;
+      const trigger = containerRef.current.getBoundingClientRect();
+      const tip = tooltipRef.current.getBoundingClientRect();
+      const left = Math.max(8, Math.min(trigger.left + (trigger.width - tip.width) / 2, window.innerWidth - tip.width - 8));
+      const top = trigger.bottom + 8 + tip.height > window.innerHeight ? Math.max(8, trigger.top - tip.height - 8) : trigger.bottom + 8;
+      setPosition({ left, top });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
+  }, [open, align, children]);
 
   useEffect(() => {
     if (!open || interactive) return;
@@ -31,11 +50,13 @@ export const Tooltip = ({ children, label = "More information", hoverTrigger, cl
       ref={containerRef}
       className={`relative inline-flex items-center ${className}`}
       onPointerEnter={hoverTrigger ? () => setOpen(true) : undefined}
-      onPointerLeave={hoverTrigger ? () => setOpen(false) : undefined}
+      onPointerLeave={hoverTrigger ? (event) => { if (!event.currentTarget.contains(document.activeElement)) setOpen(false); } : undefined}
+      onFocus={hoverTrigger ? () => setOpen(true) : undefined}
+      onBlur={hoverTrigger ? (event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); } : undefined}
     >
       {hoverTrigger ? (
-        <span className='block min-w-0 truncate' aria-describedby={open ? id : undefined}>
-          {hoverTrigger}
+        <span className='block min-w-0 truncate' aria-describedby={isValidElement(hoverTrigger) ? undefined : open ? id : undefined}>
+          {isValidElement(hoverTrigger) ? cloneElement(hoverTrigger, { "aria-describedby": [hoverTrigger.props["aria-describedby"], open ? id : null].filter(Boolean).join(" ") || undefined }) : hoverTrigger}
         </span>
       ) : (
         <button
@@ -49,11 +70,15 @@ export const Tooltip = ({ children, label = "More information", hoverTrigger, cl
           <ion-icon name='information-circle-outline' className='text-lg' />
         </button>
       )}
-      {open && (
+      {open && align === "auto" && createPortal(
+        <span ref={tooltipRef} id={id} role='tooltip' style={position} className='pointer-events-none fixed z-[100] w-max max-w-[min(16rem,calc(100vw-1rem))] rounded-lg border border-dr-border bg-dr-surface px-3 py-2 text-left text-sm font-normal text-dr-text shadow-lg [overflow-wrap:anywhere]'>{children}</span>,
+        document.body,
+      )}
+      {open && align !== "auto" && (
         <span
           id={id}
           role='tooltip'
-          className={`absolute left-0 top-full z-50 mt-2 w-64 max-w-[80vw] rounded-lg border border-dr-border bg-dr-surface p-3 text-left text-sm font-normal text-dr-text shadow-lg [overflow-wrap:anywhere] ${hoverTrigger ? "before:absolute before:inset-x-0 before:-top-2 before:h-2 before:content-['']" : ""}`}
+          className={`absolute ${align === "end" ? "right-0" : "left-0"} top-full z-50 mt-2 w-64 max-w-[80vw] rounded-lg border border-dr-border bg-dr-surface p-3 text-left text-sm font-normal text-dr-text shadow-lg [overflow-wrap:anywhere] ${hoverTrigger ? "before:absolute before:inset-x-0 before:-top-2 before:h-2 before:content-['']" : ""}`}
         >
           {children}
         </span>

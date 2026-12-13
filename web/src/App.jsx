@@ -13,6 +13,8 @@ import {
   LessonAssetView,
   LibraryView,
   LibraryBookView,
+  AudiblesView,
+  AudibleFormView,
 } from "@views";
 import { MainLayout, ProtectedRoute, AuthRoute } from "@components";
 import {
@@ -29,6 +31,7 @@ import {
   ROUTE_AUTH,
   ROUTE_LEARN,
   ROUTE_VIRTUALS,
+  ROUTE_AUDIBLES,
   ROUTE_VIRTUAL_READER,
   ROUTE_SUBJECTS,
   ROUTE_USERS_ME,
@@ -51,6 +54,9 @@ const router = createBrowserRouter(
         <Route element={<MainLayout />} errorElement={<></>}>
           <Route path={ROUTE_HOME} element={<CoursesView key='courses' />} />
           <Route path={ROUTE_VIRTUALS} element={<CoursesView key='virtuals' virtuals />} />
+          <Route path={ROUTE_AUDIBLES} element={<AudiblesView />} />
+          <Route path={`${ROUTE_AUDIBLES}/new`} element={<AudibleFormView />} />
+          <Route path={`${ROUTE_AUDIBLES}/:id/edit`} element={<AudibleFormView />} />
           <Route path={ROUTE_LIBRARY} element={<Navigate to={ROUTE_LIBRARY_BOOKS} replace />} />
           <Route path={ROUTE_LIBRARY_BOOKS} element={<LibraryView />} />
           <Route path={ROUTE_LIBRARY_LISTS} element={<LibraryView />} />

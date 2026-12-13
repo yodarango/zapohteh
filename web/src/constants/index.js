@@ -5,6 +5,7 @@ export const ROUTE_AUTH = "/auth";
 export const ROUTE_AUTH_VERIFY = "/auth/verify";
 export const ROUTE_LEARN = "/learn";
 export const ROUTE_VIRTUALS = "/virtuals";
+export const ROUTE_AUDIBLES = "/audibles";
 export const ROUTE_LIBRARY = "/my-library";
 export const ROUTE_LIBRARY_BOOKS = `${ROUTE_LIBRARY}/books`;
 export const ROUTE_LIBRARY_LISTS = `${ROUTE_LIBRARY}/lists`;

@@ -1,13 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Checkbox } from "@ds";
+import { Button, Checkbox, ConfirmationModal, Loading, Select, Tabs, TabItem, Tooltip } from "@ds";
 import { API_NOTIFICATIONS, ROUTE_CREATE, lessonPath, isVirtualSource } from "@constants";
 import { authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 import { CollaborateModal } from "../learn/CollaborateModal";
 
-const buttonStyle =
-  "rounded-lg border border-dr-border px-3 py-1.5 text-xs font-semibold text-dr-text transition-colors hover:bg-dr-surface-light disabled:cursor-not-allowed disabled:opacity-50";
+const views = ["all", "unread", "archived"];
+
+/* eslint-disable react/prop-types */
+function IconAction({ label, icon, onClick, disabled, tone = "default" }) {
+  const color = tone === "danger" ? "text-dr-danger hover:bg-dr-danger/10" : tone === "success" ? "text-dr-success hover:bg-dr-success/10" : "text-dr-text-muted hover:bg-dr-accent-light hover:text-dr-accent";
+  return <Tooltip align='auto' hoverTrigger={<Button secondary type='button' aria-label={label} disabled={disabled} onClick={onClick} className={`!h-9 !w-9 !rounded-xl !border-transparent !p-0 disabled:cursor-not-allowed disabled:opacity-40 ${color}`}><ion-icon name={icon} className='text-lg' aria-hidden='true' /></Button>}>{label}</Tooltip>;
+}
+
+function notificationAppearance(item) {
+  if (item.type === "invitation" || item.type === "collaboration_request") return { icon: "people-outline", category: "Collaboration", color: "bg-violet-500/10 text-violet-600" };
+  if (item.type === "course_failed" || item.type === "course_interrupted") return { icon: "alert-circle-outline", category: "Creation update", color: "bg-dr-danger/10 text-dr-danger" };
+  return { icon: "book-outline", category: "Creation update", color: "bg-dr-success/10 text-dr-success" };
+}
+/* eslint-enable react/prop-types */
 
 function labelFor(item) {
   switch (item.type) {
@@ -46,6 +58,7 @@ export const NotificationsView = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [requestLesson, setRequestLesson] = useState(null);
+  const [deleteIds, setDeleteIds] = useState(null);
   const requestVersion = useRef(0);
   const markReadOnOpen = useRef(null);
   const markReadErrorReported = useRef(false);
@@ -63,7 +76,7 @@ export const NotificationsView = () => {
         });
         const result = await response.json();
         if (!response.ok || !result.success)
-          throw new Error(result.errors || "Could not load notifications");
+          throw new Error(result.errors || result.error || "Could not load notifications");
         if (version !== requestVersion.current) return;
         setItems((previous) =>
           before ? [...previous, ...result.data.items] : result.data.items,
@@ -82,6 +95,8 @@ export const NotificationsView = () => {
     },
     [view, type],
   );
+
+  useEffect(() => { setDeleteIds(null); }, [view, type]);
 
   useEffect(() => {
     setSelected([]);
@@ -131,14 +146,7 @@ export const NotificationsView = () => {
     return () => clearInterval(timer);
   }, [load, busy, loading, refreshing, selected.length, items.length]);
 
-  const action = async (name, ids = [], confirmDelete = false) => {
-    if (
-      confirmDelete &&
-      !window.confirm(
-        "Delete the selected notifications? This cannot be undone.",
-      )
-    )
-      return false;
+  const action = async (name, ids = []) => {
     requestVersion.current += 1;
     setRefreshing(false);
     setBusy(true);
@@ -150,7 +158,7 @@ export const NotificationsView = () => {
       });
       const result = await response.json();
       if (!response.ok || !result.success)
-        throw new Error(result.errors || "Could not update notifications");
+        throw new Error(result.errors || result.error || "Could not update notifications");
       setSelected([]);
       await Promise.all([load(), refreshNotifications()]);
       return true;
@@ -178,7 +186,7 @@ export const NotificationsView = () => {
       });
       const result = await response.json();
       if (!response.ok || !result.success)
-        throw new Error(result.errors || "Could not respond to invitation");
+        throw new Error(result.errors || result.error || "Could not respond to invitation");
       showToast({
         type: "success",
         message:
@@ -207,152 +215,55 @@ export const NotificationsView = () => {
 
   const selectedItems = items.filter((item) => selected.includes(item.id));
   const includesPending = selectedItems.some(
-    (item) => item.invitationStatus === "pending",
+    (item) => item.type === "invitation" && item.invitationStatus === "pending",
   );
 
   return (
-    <section className='mx-auto w-full max-w-5xl'>
-      <div className='flex flex-wrap items-start justify-between gap-3'>
-        <div>
-          <h1 className='text-2xl font-bold text-dr-text'>Notifications</h1>
-          <p className='mt-1 text-sm text-dr-text-muted'>
-            Course updates, collaboration requests and invitations.
-          </p>
+    <section className='mx-auto w-full max-w-5xl space-y-5 pb-10'>
+      <header className='flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-dr-border bg-dr-surface p-5 shadow-sm sm:p-6'>
+        <div className='flex min-w-0 items-center gap-4'>
+          <div className='flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-dr-accent-light text-dr-accent'><ion-icon name='mail-unread-outline' className='text-2xl' aria-hidden='true' /></div>
+          <div><h1 className='text-2xl font-bold text-dr-text'>Inbox</h1><p className='mt-1 text-sm text-dr-text-muted'>Your course updates and collaboration activity, all in one place.</p></div>
         </div>
-        <button
-          type='button'
-          className={buttonStyle}
-          disabled={busy}
-          onClick={() => action("read_all")}
-        >
-          Mark all read
-        </button>
+        <IconAction label='Mark all notifications as read' icon='checkmark-done-outline' disabled={busy} onClick={() => action("read_all")} />
+      </header>
+      <div className='rounded-2xl border border-dr-border bg-dr-surface p-4 shadow-sm'>
+        <div className='flex flex-wrap items-center justify-between gap-3'>
+          <Tabs aria-label='Notification views' activeIndex={views.indexOf(view)} onChange={(index) => setView(views[index])} compact className='sm:!w-auto'>
+            <TabItem>All</TabItem><TabItem>Unread</TabItem><TabItem>Archived</TabItem>
+          </Tabs>
+          <Select aria-label='Filter notification type' value={type} onChange={setType} options={[{ value: "all", label: "All types" }, { value: "course", label: "Course creation" }, { value: "invitation", label: "Collaboration" }]} className='w-full sm:w-48' />
+        </div>
+        {items.length > 0 && <div className='mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-dr-border pt-4'>
+          <div className='flex flex-wrap items-center gap-3'>
+            <Checkbox disabled={busy} checked={selected.length === items.length} indeterminate={selected.length > 0 && selected.length < items.length} onChange={(event) => setSelected(event.target.checked ? items.map((item) => item.id) : [])}>Select loaded</Checkbox>
+            <span className='text-xs text-dr-text-muted'>{selected.length ? `${selected.length} selected` : `${items.length} loaded`}</span>
+          </div>
+          <div className='flex flex-wrap items-center gap-1' role='group' aria-label='Selected notification actions'>
+            <IconAction label='Mark selected as read' icon='mail-open-outline' disabled={busy || !selected.length || selected.length > 100} onClick={() => action("read", selected)} />
+            <IconAction label='Mark selected as unread' icon='mail-unread-outline' disabled={busy || !selected.length || selected.length > 100} onClick={() => action("unread", selected)} />
+            <IconAction label={view === "archived" ? "Restore selected" : "Archive selected"} icon={view === "archived" ? "arrow-undo-outline" : "archive-outline"} disabled={busy || !selected.length || selected.length > 100 || (view !== "archived" && includesPending)} onClick={() => action(view === "archived" ? "restore" : "archive", selected)} />
+            <IconAction label='Delete selected' icon='trash-outline' tone='danger' disabled={busy || !selected.length || selected.length > 100 || includesPending} onClick={() => setDeleteIds([...selected])} />
+          </div>
+          {selected.length > 100 && <p className='w-full text-xs text-dr-danger'>Select at most 100 notifications at a time.</p>}
+          {includesPending && <p className='w-full text-xs text-dr-text-muted'>Respond to pending invitations before archiving or deleting.</p>}
+        </div>}
       </div>
-      <div className='mt-6 flex flex-wrap items-center gap-2'>
-        {[
-          ["all", "All"],
-          ["unread", "Unread"],
-          ["archived", "Archived"],
-        ].map(([value, label]) => (
-          <button
-            key={value}
-            type='button'
-            onClick={() => setView(value)}
-            aria-pressed={view === value}
-            className={`${buttonStyle} ${view === value ? "border-dr-accent bg-dr-accent-light text-dr-accent" : ""}`}
-          >
-            {label}
-          </button>
-        ))}
-        <label className='ml-auto text-sm text-dr-text-muted'>
-          <span className='sr-only'>Notification type</span>
-          <select
-            value={type}
-            onChange={(event) => setType(event.target.value)}
-            className='rounded-lg border border-dr-border bg-dr-surface px-3 py-1.5 text-sm text-dr-text'
-          >
-            <option value='all'>All types</option>
-            <option value='course'>Course creation</option>
-            <option value='invitation'>Collaboration</option>
-          </select>
-        </label>
-      </div>
-      {items.length > 0 && (
-        <div className='mt-4 flex flex-wrap items-center gap-2'>
-          <Checkbox
-            className='mr-2 text-dr-text-muted'
-            checked={selected.length === items.length}
-            indeterminate={
-              selected.length > 0 && selected.length < items.length
-            }
-            onChange={(event) =>
-              setSelected(
-                event.target.checked ? items.map((item) => item.id) : [],
-              )
-            }
-          >
-            Select loaded
-          </Checkbox>
-          <button
-            type='button'
-            className={buttonStyle}
-            disabled={busy || !selected.length || selected.length > 100}
-            onClick={() => action("read", selected)}
-          >
-            Read
-          </button>
-          <button
-            type='button'
-            className={buttonStyle}
-            disabled={busy || !selected.length || selected.length > 100}
-            onClick={() => action("unread", selected)}
-          >
-            Unread
-          </button>
-          <button
-            type='button'
-            className={buttonStyle}
-            disabled={
-              busy ||
-              !selected.length ||
-              selected.length > 100 ||
-              (view !== "archived" && includesPending)
-            }
-            onClick={() =>
-              action(view === "archived" ? "restore" : "archive", selected)
-            }
-          >
-            {view === "archived" ? "Restore" : "Archive"}
-          </button>
-          <button
-            type='button'
-            className={buttonStyle}
-            disabled={
-              busy ||
-              !selected.length ||
-              selected.length > 100 ||
-              includesPending
-            }
-            onClick={() => action("delete", selected, true)}
-          >
-            Delete
-          </button>
-          {selected.length > 100 && (
-            <span className='text-xs text-dr-text-muted'>
-              Select at most 100 notifications at a time.
-            </span>
-          )}
-          {includesPending && (
-            <span className='text-xs text-dr-text-muted'>
-              Respond to pending invitations before archiving or deleting.
-            </span>
-          )}
-        </div>
-      )}
-      {error && (
-        <div className='mt-5 text-sm text-dr-danger'>
-          {error}{" "}
-          <button type='button' className='underline' onClick={() => load()}>
-            Try again
-          </button>
-        </div>
-      )}
-      {!loading && !error && items.length === 0 && (
-        <p className='mt-8 text-sm text-dr-text-muted'>
-          No notifications in this view.
-        </p>
-      )}
-      <div className='mt-4 flex flex-col gap-3'>
+      {error && <div role='alert' className='flex items-center justify-between gap-3 rounded-xl border border-dr-danger/20 bg-dr-danger/10 p-4 text-sm text-dr-danger'><span>{error}</span><IconAction label='Try loading notifications again' icon='refresh-outline' onClick={() => load()} /></div>}
+      {!loading && !error && items.length === 0 && <div className='rounded-2xl border border-dashed border-dr-border bg-dr-surface px-6 py-16 text-center'><div className='mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-dr-accent-light text-dr-accent'><ion-icon name={view === "archived" ? "archive-outline" : "mail-open-outline"} className='text-2xl' aria-hidden='true' /></div><h2 className='mt-4 text-lg font-semibold text-dr-text'>{view === "archived" ? "No archived notifications" : view === "unread" ? "All caught up" : "Your inbox is clear"}</h2><p className='mt-1 text-sm text-dr-text-muted'>No notifications match this view.</p></div>}
+      <div className='flex flex-col gap-3'>
         {items.map((item) => {
-          const pending =
-            item.type === "invitation" && item.invitationStatus === "pending";
+          const pending = item.type === "invitation" && item.invitationStatus === "pending";
+          const appearance = notificationAppearance(item);
+          const unavailable = (item.type === "course_succeeded" || item.type === "collaboration_request") && !item.courseAvailable;
           return (
             <article
               key={item.id}
-              className={`flex gap-3 rounded-xl border p-4 ${item.read ? "border-dr-border" : "border-dr-accent bg-dr-accent-light/30"}`}
+              className={`relative flex items-start gap-3 rounded-2xl border bg-dr-surface p-4 shadow-sm transition-colors sm:gap-4 sm:p-5 ${item.read ? "border-dr-border" : "border-dr-accent/50 bg-dr-accent-light/20"}`}
             >
               <Checkbox
                 aria-label={`Select ${labelFor(item)}`}
+                disabled={busy}
                 checked={selected.includes(item.id)}
                 onChange={(event) =>
                   setSelected((prev) =>
@@ -361,116 +272,31 @@ export const NotificationsView = () => {
                       : prev.filter((id) => id !== item.id),
                   )
                 }
-                className='mt-1 self-start'
+                className='mt-1 shrink-0 self-start'
               />
+              <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${appearance.color}`}><ion-icon name={appearance.icon} className='text-xl' aria-hidden='true' /></div>
               <div className='min-w-0 flex-1'>
-                <p className='text-sm font-medium text-dr-text'>
-                  {labelFor(item)}{" "}
-                  {!item.read && (
-                    <span className='text-xs text-dr-accent'>(Unread)</span>
-                  )}
-                </p>
-                <p className='mt-1 text-xs text-dr-text-muted'>
-                  {displayTime(item.createdAt)}
-                  {item.type === "invitation" && !pending
-                    ? ` · ${item.invitationStatus}`
-                    : ""}
-                </p>
-                {item.type === "course_succeeded" && !item.courseAvailable && (
-                  <p className='mt-1 text-xs text-dr-text-muted'>
-                    This course is no longer available.
-                  </p>
-                )}
-                <div className='mt-3 flex flex-wrap gap-2'>
-                  {pending && (
-                    <>
-                      <button
-                        type='button'
-                        className={buttonStyle}
-                        disabled={busy}
-                        onClick={() => respond(item, "accept")}
-                      >
-                        Accept
-                      </button>
-                      <button
-                        type='button'
-                        className={buttonStyle}
-                        disabled={busy}
-                        onClick={() => respond(item, "decline")}
-                      >
-                        Decline
-                      </button>
-                    </>
-                  )}
-                  {item.type === "collaboration_request" && item.courseAvailable && (
-                    <button type='button' className={buttonStyle} disabled={busy} onClick={() => setRequestLesson({ title: item.courseTitle, username: item.actorUsername })}>
-                      Invite @{item.actorUsername}
-                    </button>
-                  )}
-                  {item.type !== "invitation" && (
-                    <button
-                      type='button'
-                      className={buttonStyle}
-                      disabled={
-                        busy ||
-                        ((item.type === "course_succeeded" || item.type === "collaboration_request") &&
-                          !item.courseAvailable)
-                      }
-                      onClick={() => openItem(item)}
-                    >
-                      {item.type === "course_succeeded" || item.type === "collaboration_request"
-                        ? "Open lesson"
-                        : "View creation"}
-                    </button>
-                  )}
-                  <button
-                    type='button'
-                    className={buttonStyle}
-                    disabled={busy}
-                    onClick={() =>
-                      action(item.read ? "unread" : "read", [item.id])
-                    }
-                  >
-                    {item.read ? "Mark unread" : "Mark read"}
-                  </button>
-                  <button
-                    type='button'
-                    className={buttonStyle}
-                    disabled={busy || pending}
-                    onClick={() =>
-                      action(item.archived ? "restore" : "archive", [item.id])
-                    }
-                  >
-                    {item.archived ? "Restore" : "Archive"}
-                  </button>
-                  <button
-                    type='button'
-                    className={buttonStyle}
-                    disabled={busy || pending}
-                    onClick={() => action("delete", [item.id], true)}
-                  >
-                    Delete
-                  </button>
+                <div className='flex flex-wrap items-center gap-2'><span className='text-xs font-semibold uppercase tracking-wide text-dr-text-muted'>{appearance.category}</span>{!item.read && <span className='rounded-full bg-dr-accent-light px-2 py-0.5 text-xs font-semibold text-dr-accent'>Unread</span>}{pending && <span className='rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800'>Needs response</span>}{item.type === "invitation" && !pending && item.invitationStatus && <span className='rounded-full bg-dr-surface-light px-2 py-0.5 text-xs font-semibold capitalize text-dr-text-muted'>{item.invitationStatus}</span>}</div>
+                <p className='mt-2 break-words text-sm font-semibold leading-6 text-dr-text'>{labelFor(item)}</p>
+                <p className='mt-1 flex items-center gap-1.5 text-xs text-dr-text-muted'><ion-icon name='time-outline' aria-hidden='true' />{displayTime(item.createdAt)}</p>
+                {unavailable && <p className='mt-2 text-xs text-dr-text-muted'>This lesson is no longer available.</p>}
+                {pending && <p className='mt-2 text-xs text-dr-text-muted'>Accept or decline before archiving or deleting this invitation.</p>}
+                <div className='mt-3 flex flex-wrap items-center gap-1' role='group' aria-label='Notification actions'>
+                  {pending && <><IconAction label='Accept invitation' icon='checkmark-outline' tone='success' disabled={busy} onClick={() => respond(item, "accept")} /><IconAction label='Decline invitation' icon='close-outline' tone='danger' disabled={busy} onClick={() => respond(item, "decline")} /></>}
+                  {item.type === "collaboration_request" && item.courseAvailable && <IconAction label={`Invite @${item.actorUsername}`} icon='person-add-outline' disabled={busy} onClick={() => setRequestLesson({ title: item.courseTitle, username: item.actorUsername })} />}
+                  {item.type !== "invitation" && <IconAction label={item.type === "course_succeeded" || item.type === "collaboration_request" ? "Open lesson" : "View creation"} icon='open-outline' disabled={busy || unavailable} onClick={() => openItem(item)} />}
+                  <IconAction label={item.read ? "Mark unread" : "Mark read"} icon={item.read ? "mail-unread-outline" : "mail-open-outline"} disabled={busy} onClick={() => action(item.read ? "unread" : "read", [item.id])} />
+                  <IconAction label={item.archived ? "Restore" : "Archive"} icon={item.archived ? "arrow-undo-outline" : "archive-outline"} disabled={busy || pending} onClick={() => action(item.archived ? "restore" : "archive", [item.id])} />
+                  <IconAction label='Delete notification' icon='trash-outline' tone='danger' disabled={busy || pending} onClick={() => setDeleteIds([item.id])} />
                 </div>
               </div>
             </article>
           );
         })}
       </div>
-      {loading && (
-        <p className='mt-4 text-sm text-dr-text-muted' role='status'>
-          Loading notifications...
-        </p>
-      )}
-      {cursor && !loading && (
-        <button
-          type='button'
-          className={`${buttonStyle} mt-4`}
-          onClick={() => load(cursor)}
-        >
-          Load more
-        </button>
-      )}
+      {loading && <div role='status' className='flex items-center justify-center gap-3 py-6 text-sm text-dr-text-muted'><Loading size={24} /><span>Loading notifications…</span></div>}
+      {cursor && !loading && <div className='flex justify-center'><IconAction label='Load more notifications' icon='chevron-down-outline' disabled={busy} onClick={() => load(cursor)} /></div>}
+      <ConfirmationModal open={!!deleteIds} onClose={() => setDeleteIds(null)} onConfirm={async () => { if (!busy && deleteIds?.length && await action("delete", deleteIds)) setDeleteIds(null); }} title='Delete notifications?' message='This action cannot be undone.' confirmText='Delete' confirmVariant='danger' isLoading={busy} />
       {requestLesson && <CollaborateModal open onClose={() => setRequestLesson(null)} topic={requestLesson.title} initialSearch={requestLesson.username} />}
     </section>
   );

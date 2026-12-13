@@ -2,7 +2,7 @@
 import { memo, useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useParams, useNavigate, useLocation, useOutletContext } from "react-router-dom";
 import { marked } from "marked";
-import { ContentRating, CompletionButton, CategoryTree } from "@components/shared";
+import { ContentRating, CompletionButton, CategoryTree, ContentLinks } from "@components/shared";
 import {
   Button,
   Confetti,
@@ -1849,6 +1849,7 @@ export const LearnView = () => {
               />
             </div>
             {isVirtual && <Select label='Material type' value={editMaterialType} onChange={setEditMaterialType} placeholder='Choose a material type' options={VIRTUAL_MATERIAL_TYPES.map((type) => ({ value: type, label: type.charAt(0).toUpperCase() + type.slice(1) }))} />}
+            {showEditModal && <ContentLinks kind={isVirtual ? "virtual" : "course"} id={routeTopic} byTitle />}
             <div>
               <label className='mb-1 block text-sm font-medium text-dr-text'>
                 Language

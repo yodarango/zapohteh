@@ -39,6 +39,7 @@ type pdfImportPage struct {
 
 // ExtractPDFSource extracts text from a PDF and preserves inferred headings as Markdown.
 // It tries styled PDF text, pdftotext, native text extraction, and optional OCR.
+// MuPDF provides a fallback when the native parser cannot find the page tree.
 // The output always contains page-level Markdown headings if section detection fails.
 func (r *Research) ExtractPDFSource(data []byte, progress func(phase, detail string)) error {
 	report := func(phase, detail string) {
@@ -62,31 +63,57 @@ func (r *Research) ExtractPDFSource(data []byte, progress func(phase, detail str
 		return fmt.Errorf("failed to stage the PDF: %w", err)
 	}
 
-	f, reader, err := pdf.Open(tmpPath)
-	if err != nil {
-		return fmt.Errorf("failed to open the PDF: %w", err)
+	f, reader, openErr := pdf.Open(tmpPath)
+	numPages := 0
+	if openErr == nil {
+		defer f.Close()
+		numPages = reader.NumPage()
 	}
-	defer f.Close()
-
-	numPages := reader.NumPage()
-	if numPages == 0 {
-		return fmt.Errorf("the PDF has no pages")
-	}
+	nativePages := numPages > 0
 	outlineTitles := make(map[string]int)
-	collectPDFOutline(reader.Outline(), 0, outlineTitles)
-	pages := make([]pdfImportPage, numPages)
+	var pages []pdfImportPage
+	if !nativePages {
+		report("text", "recovering PDF pages")
+		text, err := runPDFCommand(45*time.Second, "mutool", "draw", "-q", "-F", "txt", "-o", "-", tmpPath)
+		if err != nil {
+			if openErr != nil {
+				return fmt.Errorf("could not open the PDF or recover its pages: %w", openErr)
+			}
+			return fmt.Errorf("could not read the PDF's page structure or recover its pages with MuPDF: %w", err)
+		}
+		// MuPDF terminates each page with a form feed, including the last.
+		text = strings.TrimSuffix(text, "\f\n")
+		text = strings.TrimSuffix(text, "\f")
+		if text == "" {
+			return fmt.Errorf("no pages or readable text could be recovered from the PDF")
+		}
+		for _, page := range strings.Split(text, "\f") {
+			pages = append(pages, pdfImportPage{Lines: plainPDFLines(page)})
+		}
+		numPages = len(pages)
+	} else {
+		collectPDFOutline(reader.Outline(), 0, outlineTitles)
+		pages = make([]pdfImportPage, numPages)
+	}
 	var popplerPages []string
 	popplerAttempted := false
 	readablePages := 0
 
 	for i := 1; i <= numPages; i++ {
 		report("text", fmt.Sprintf("page %d of %d", i, numPages))
-		p := reader.Page(i)
-		if p.V.IsNull() {
+		if len(pages[i-1].Lines) > 0 {
+			readablePages++
 			continue
 		}
 
-		lines := extractPDFStyledLines(p)
+		var p pdf.Page
+		var lines []pdfImportLine
+		if nativePages {
+			p = reader.Page(i)
+			if !p.V.IsNull() {
+				lines = extractPDFStyledLines(p)
+			}
+		}
 		if pdfTextLength(lines) < 80 {
 			if !popplerAttempted {
 				popplerAttempted = true
@@ -101,7 +128,7 @@ func (r *Research) ExtractPDFSource(data []byte, progress func(phase, detail str
 				}
 			}
 		}
-		if pdfTextLength(lines) < 80 {
+		if pdfTextLength(lines) < 80 && !p.V.IsNull() {
 			if text, err := p.GetPlainText(nil); err == nil {
 				alternative := plainPDFLines(text)
 				if pdfTextLength(alternative) > pdfTextLength(lines) {

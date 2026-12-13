@@ -1,32 +1,44 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 
-export const Tabs = ({ children }) => {
+export const Tabs = ({ children, activeIndex: controlledIndex, onChange, className = "", compact = false, "aria-label": ariaLabel }) => {
   const tabTitles = React.Children.toArray(children).filter(
     (child) => child.type.displayName === "TabItem",
   );
   const tabContents = React.Children.toArray(children).filter(
     (child) => child.type.displayName === "TabContent",
   );
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [internalIndex, setInternalIndex] = useState(0);
+  const tabRefs = useRef([]);
+  const activeIndex = controlledIndex ?? internalIndex;
+  const selectTab = (index) => { if (controlledIndex == null) setInternalIndex(index); onChange?.(index); };
 
   return (
-    <div className='flex flex-col w-full'>
-      <div className='mb-4 flex border-b border-dr-accent'>
+    <div className={`flex w-full flex-col ${className}`}>
+      <div role='tablist' aria-label={ariaLabel} className={compact ? 'flex flex-wrap gap-1 rounded-xl bg-dr-surface-light p-1' : 'mb-4 flex border-b border-dr-accent'}>
         {tabTitles.map((tab, idx) => (
           <button
             key={idx}
-            className={`cursor-pointer border-none bg-transparent px-6 py-3 text-base text-dr-text-muted transition-colors hover:bg-dr-surface-light/10 ${
+            type='button'
+            role='tab'
+            ref={(element) => { tabRefs.current[idx] = element; }}
+            aria-selected={activeIndex === idx}
+            tabIndex={activeIndex === idx ? 0 : -1}
+            className={compact ? `flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${activeIndex === idx ? 'bg-dr-surface text-dr-accent shadow-sm' : 'text-dr-text-muted hover:text-dr-text'}` : `cursor-pointer border-none bg-transparent px-6 py-3 text-base text-dr-text-muted transition-colors hover:bg-dr-surface-light/10 ${
               activeIndex === idx
                 ? "rounded-t-lg border border-b-0 border-dr-accent bg-dr-surface text-dr-text"
                 : ""
             }`}
-            onClick={() => setActiveIndex(idx)}
+            onClick={() => selectTab(idx)}
+            onKeyDown={(event) => {
+              const index = event.key === "ArrowRight" ? (idx + 1) % tabTitles.length : event.key === "ArrowLeft" ? (idx - 1 + tabTitles.length) % tabTitles.length : event.key === "Home" ? 0 : event.key === "End" ? tabTitles.length - 1 : null;
+              if (index != null) { event.preventDefault(); selectTab(index); tabRefs.current[index]?.focus(); }
+            }}
           >
             {tab.props.children}
           </button>
         ))}
       </div>
-      <div className='py-4 px-0'>{tabContents[activeIndex]}</div>
+      {tabContents.length > 0 && <div className='px-0 py-4'>{tabContents[activeIndex]}</div>}
     </div>
   );
 };
