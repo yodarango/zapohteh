@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { API_BASE, ROUTE_VIRTUAL_READER } from "@constants";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { API_BASE, ROUTE_AUDIBLES, ROUTE_VIRTUAL_READER } from "@constants";
 import { authHeaders } from "@utils";
 
 const formatTime = (value) => {
@@ -22,7 +22,9 @@ async function request(url, options = {}) {
 }
 
 export const AudioPlayerView = () => {
-  const { topic = "" } = useParams();
+  const { topic = "", id } = useParams();
+  const navigate = useNavigate();
+  const isAudible = Boolean(id);
   const audio = useRef(null);
   const bookmarkDialog = useRef(null);
   const savedAt = useRef(0);
@@ -40,7 +42,10 @@ export const AudioPlayerView = () => {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(null);
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
-  const topicQuery = `topic=${encodeURIComponent(topic)}`;
+  const [privateAudio, setPrivateAudio] = useState(null);
+  const [audioLoading, setAudioLoading] = useState(false);
+  const [deletingAudible, setDeletingAudible] = useState(false);
+  const topicQuery = isAudible ? `audibleId=${encodeURIComponent(id)}` : `topic=${encodeURIComponent(topic)}`;
 
   useEffect(() => {
     if (!bookmarksOpen) return;
@@ -67,6 +72,24 @@ export const AudioPlayerView = () => {
     return () => controller.abort();
   }, [topicQuery]);
 
+  useEffect(() => {
+    if (!isAudible || !player?.audioUrl || !player.audioKey) return undefined;
+    const controller = new AbortController();
+    let url;
+    setPrivateAudio(null);
+    setAudioLoading(true);
+    fetch(`${API_BASE}${player.audioUrl}?v=${encodeURIComponent(player.audioKey)}`, { headers: authHeaders(null), signal: controller.signal })
+      .then((response) => {
+        if (response.status === 409) throw new Error("The recording changed. Reload the player.");
+        if (!response.ok) throw new Error("Could not load audio.");
+        return response.blob();
+      })
+      .then((blob) => { if (!controller.signal.aborted) { url = URL.createObjectURL(blob); setPrivateAudio({ id, key: player.audioKey, url }); } })
+      .catch((err) => { if (err.name !== "AbortError") setError(err.message); })
+      .finally(() => { if (!controller.signal.aborted) setAudioLoading(false); });
+    return () => { controller.abort(); if (url) URL.revokeObjectURL(url); };
+  }, [id, isAudible, player?.audioUrl, player?.audioKey]);
+
   const saveProgress = useCallback((seconds, keepalive = false) => {
     if (!player?.audioKey || !Number.isFinite(seconds)) return;
     const body = JSON.stringify({ audioKey: player.audioKey, position: Math.max(0, seconds) });
@@ -78,8 +101,7 @@ export const AudioPlayerView = () => {
 
   useEffect(() => {
     if (!player?.audioKey || loading) return;
-    const element = audio.current;
-    const persist = () => { if (element?.readyState >= 1) saveProgress(element.currentTime, true); };
+    const persist = () => { const element = audio.current; if (element?.readyState >= 1) saveProgress(element.currentTime, true); };
     const visibility = () => { if (document.visibilityState === "hidden") persist(); };
     window.addEventListener("pagehide", persist);
     document.addEventListener("visibilitychange", visibility);
@@ -130,20 +152,29 @@ export const AudioPlayerView = () => {
     finally { setDeleting(null); }
   };
 
-  const readerPath = `${ROUTE_VIRTUAL_READER}/${encodeURIComponent(topic)}`;
-  const audioSrc = player?.audioUrl ? `${assetUrl(player.audioUrl)}?v=${encodeURIComponent(player.audioKey)}` : "";
+  const readerPath = isAudible ? ROUTE_AUDIBLES : `${ROUTE_VIRTUAL_READER}/${encodeURIComponent(topic)}`;
+  const audioSrc = isAudible ? (privateAudio?.id === id && privateAudio?.key === player?.audioKey ? privateAudio.url : "") : player?.audioUrl ? `${assetUrl(player.audioUrl)}?v=${encodeURIComponent(player.audioKey)}` : "";
+  const deleteAudible = async () => {
+    if (deletingAudible || !window.confirm(`Delete “${player.title}”?`)) return;
+    setDeletingAudible(true);
+    try {
+      await request(`${API_BASE}/audibles/${encodeURIComponent(id)}`, { method: "DELETE" });
+      navigate(ROUTE_AUDIBLES);
+    } catch (err) { setNotice(err.message); setDeletingAudible(false); }
+  };
 
   return (
     <main className='min-h-[100dvh] bg-dr-bg text-dr-text' style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}>
       <div className='mx-auto flex min-h-[100dvh] w-full max-w-2xl flex-col px-5 pb-8 sm:px-10'>
         <header className='flex items-center justify-between py-4'>
-          <Link to={readerPath} aria-label='Back to reader' className={iconButton}><ion-icon name='chevron-down-outline' /></Link>
+          <Link to={readerPath} aria-label={isAudible ? "Back to audibles" : "Back to reader"} className={iconButton}><ion-icon name='chevron-down-outline' /></Link>
           <div className='text-center'><p className='text-[10px] font-bold uppercase tracking-[0.22em] text-dr-text-muted'>Your listening space</p><p className='mt-1 text-sm font-semibold'>Now playing</p></div>
-          <Link to={readerPath} aria-label='Open reader' className={iconButton}><ion-icon name='book-outline' /></Link>
+          {isAudible ? <Link to={`${ROUTE_AUDIBLES}/${encodeURIComponent(id)}/edit`} aria-label='Edit audible' className={iconButton}><ion-icon name='create-outline' /></Link> : <Link to={readerPath} aria-label='Open reader' className={iconButton}><ion-icon name='book-outline' /></Link>}
         </header>
-        {loading ? <p className='my-auto py-20 text-center text-dr-text-muted' role='status'>Loading your audio…</p> : error ? (
-          <div className='my-auto rounded-3xl bg-dr-surface p-8 text-center'><h1 className='text-xl font-bold'>Unable to open player</h1><p className='mt-3 text-dr-text-muted'>{error}</p><Link className='mt-6 inline-block font-semibold text-dr-accent' to={readerPath}>Back to reader</Link></div>
-        ) : !audioSrc ? (
+        {error ? (
+          <div className='my-auto rounded-3xl bg-dr-surface p-8 text-center'><h1 className='text-xl font-bold'>Unable to open player</h1><p className='mt-3 text-dr-text-muted'>{error}</p><Link className='mt-6 inline-block font-semibold text-dr-accent' to={readerPath}>{isAudible ? "Back to audibles" : "Back to reader"}</Link></div>
+        ) : loading || (isAudible && player?.audioUrl && (audioLoading || !audioSrc)) ? <p className='my-auto py-20 text-center text-dr-text-muted' role='status'>Loading your audio…</p>
+        : !audioSrc ? (
           <div className='my-auto rounded-3xl bg-dr-surface p-8 text-center'><ion-icon name='headset-outline' className='text-5xl text-dr-accent' /><h1 className='mt-4 text-xl font-bold'>No narration yet</h1><p className='mt-3 text-dr-text-muted'>This Virtual does not have a saved narration. Open the reader to create one.</p><Link className='mt-6 inline-block font-semibold text-dr-accent' to={readerPath}>Back to reader</Link></div>
         ) : (
           <>
@@ -171,7 +202,7 @@ export const AudioPlayerView = () => {
               <div className='relative w-full max-w-[min(72vw,330px)] overflow-hidden rounded-[2rem] bg-gradient-to-br from-dr-accent-light via-white to-[#cbd8ff] shadow-[0_20px_60px_rgba(47,107,255,0.18)] aspect-square'>
                 {player.coverImagePath ? <img src={assetUrl(player.coverImagePath)} alt='' className='h-full w-full object-cover' /> : <div className='flex h-full items-center justify-center text-8xl text-dr-accent/60'><ion-icon name='headset-outline' /></div>}
               </div>
-              <div className='mt-8 w-full text-center'><p className='text-xs font-bold uppercase tracking-[0.2em] text-dr-accent'>Full narration</p><h1 className='mt-2 break-words text-2xl font-bold leading-tight sm:text-3xl'>{player.title}</h1><p className='mt-2 text-sm text-dr-text-muted'>Your Virtual, ready to listen</p></div>
+              <div className='mt-8 w-full text-center'><p className='text-xs font-bold uppercase tracking-[0.2em] text-dr-accent'>Full narration</p><h1 className='mt-2 break-words text-2xl font-bold leading-tight sm:text-3xl'>{player.title}</h1><p className='mt-2 text-sm text-dr-text-muted'>{isAudible ? "Your audible, ready to listen" : "Your Virtual, ready to listen"}</p>{isAudible && <button type='button' disabled={deletingAudible} onClick={deleteAudible} className='mt-3 text-sm text-dr-danger disabled:opacity-50'>Delete audible</button>}</div>
               <div className='mt-8 w-full'>
                 <input type='range' min='0' max={duration || 0} step='0.1' value={Math.min(position, duration || 0)} disabled={!duration} onChange={(event) => seek(Number(event.target.value))} aria-label='Playback position' aria-valuetext={`${formatTime(position)} of ${formatTime(duration)}`} className='h-2 w-full cursor-pointer accent-dr-accent disabled:cursor-not-allowed' />
                 <div className='mt-2 flex justify-between text-xs font-medium tabular-nums text-dr-text-muted'><span>{formatTime(position)}</span><span>−{formatTime(Math.max(0, duration - position))}</span></div>

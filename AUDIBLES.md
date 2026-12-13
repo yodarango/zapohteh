@@ -1,14 +1,14 @@
 # Audibles and linked content
 
 Run `go run ./cmd/migrate` before restarting the backend, then rebuild the web app.
-Migrations 0018 and 0019 add audibles, review/read-status targets, and reciprocal
+Migrations 0018–0020 add audibles, player progress and bookmarks, review/read-status targets, and reciprocal
 content groups. Back up the database and private attachment storage first.
 
 Audio uploads are limited to 100 MiB and use private `ATTACHMENT_DIR` storage.
 MP3, WAV, Ogg, FLAC, and supported M4A files are recognized by file signature.
-The audio endpoint requires the owner's bearer token. The browser currently
-downloads the entire file before playback; it does not use the Virtual player,
-and it does not yet save audible bookmarks or listening position.
+The audio endpoint requires the owner's bearer token. Audibles use the same player
+as Virtuals, with separate per-user bookmarks and listening position keyed to the
+recording. The browser downloads the entire private audio file before playback.
 
 After startup, a background pass discovers existing virtual narrations and repeats
 approximately once a minute. It copies each recording to private storage and creates

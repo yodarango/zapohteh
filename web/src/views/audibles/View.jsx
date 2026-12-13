@@ -19,42 +19,25 @@ export function AudiblesView() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [playing, setPlaying] = useState(null);
-  const [audioURL, setAudioURL] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
     audibleRequest("", { signal: controller.signal }).then(setItems).catch((err) => { if (err.name !== "AbortError") setError(err.message); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, []);
-  useEffect(() => {
-    if (!playing) return undefined;
-    const controller = new AbortController(); let url;
-    setAudioURL(""); setError("");
-    fetch(`${API_BASE}/audibles/${playing.id}/audio`, { headers: authHeaders(null), signal: controller.signal }).then((response) => { if (!response.ok) throw new Error("Could not load audio."); return response.blob(); }).then((blob) => { if (!controller.signal.aborted) { url = URL.createObjectURL(blob); setAudioURL(url); } }).catch((err) => { if (err.name !== "AbortError") setError(err.message); });
-    return () => { controller.abort(); if (url) URL.revokeObjectURL(url); };
-  }, [playing]);
-
-  const remove = async (item) => {
-    if (!window.confirm(`Delete “${item.title}”?`)) return;
-    try { await audibleRequest(`/${item.id}`, { method: "DELETE" }); setItems((current) => current.filter((a) => a.id !== item.id)); if (playing?.id === item.id) setPlaying(null); }
-    catch (err) { setError(err.message); }
-  };
-
   return <main className='mx-auto max-w-7xl p-5 sm:p-8'>
     <header className='mb-6 flex items-center justify-between gap-4'><h1 className='text-2xl font-bold text-dr-text'>Audibles</h1><Link to={`${ROUTE_AUDIBLES}/new`} className='rounded-xl bg-dr-accent px-4 py-2 font-semibold text-white'>Create audible</Link></header>
     {error && <p role='alert' className='mb-4 text-dr-danger'>{error}</p>}
     {loading ? <p role='status'>Loading audibles…</p> : !items.length ? <p className='text-dr-text-muted'>No audibles yet. Upload an audio file to get started.</p> : <div className='grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'>
       {items.map((item) => <article key={item.id} className='min-w-0'>
         <div className='relative aspect-square overflow-hidden rounded-xl bg-dr-accent-light'>
-          <button type='button' onClick={() => setPlaying(item)} aria-label={`Play ${item.title}`} className='flex h-full w-full items-center justify-center text-dr-accent hover:bg-dr-accent/10'>{item.coverImagePath ? <img src={item.coverImagePath} alt='' className='h-full w-full object-cover' /> : <ion-icon name='headset-outline' className='text-6xl' aria-hidden='true' />}</button>
+          <Link to={`${ROUTE_AUDIBLES}/${item.id}/audioplayer`} aria-label={`Play ${item.title}`} className='flex h-full w-full items-center justify-center text-dr-accent hover:bg-dr-accent/10'>{item.coverImagePath ? <img src={item.coverImagePath} alt='' className='h-full w-full object-cover' /> : <ion-icon name='headset-outline' className='text-6xl' aria-hidden='true' />}</Link>
           <CompletionButton kind='audible' id={item.id} className='absolute right-2 top-2 z-10' />
         </div>
         <Tooltip align='auto' className='mt-2 w-full min-w-0 font-semibold text-dr-text' hoverTrigger={<span tabIndex={0} className='block w-full truncate'>{item.title}</span>}>{item.title}</Tooltip>
         <ContentRating contentType='audible' contentId={item.id} label={`Your rating for ${item.title}`} />
       </article>)}
     </div>}
-    {playing && <section className='fixed inset-x-0 bottom-0 z-30 border-t border-dr-border bg-dr-surface p-4 shadow-lg' aria-label={`Playing ${playing.title}`}><div className='mx-auto flex max-w-4xl flex-wrap items-center gap-3'><strong className='min-w-0 flex-1 truncate'>{playing.title}</strong>{audioURL ? <audio controls autoPlay src={audioURL} className='max-w-full' /> : <span role='status'>{error ? "Audio unavailable" : "Loading audio…"}</span>}<Link className='text-sm text-dr-accent' to={`${ROUTE_AUDIBLES}/${playing.id}/edit`}>Edit</Link><button type='button' className='text-sm text-dr-danger' onClick={() => remove(playing)}>Delete</button><button type='button' aria-label='Close player' onClick={() => setPlaying(null)}><ion-icon name='close-outline' className='text-2xl' /></button></div></section>}
   </main>;
 }
 

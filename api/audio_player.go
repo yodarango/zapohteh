@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"strconv"
@@ -14,11 +15,20 @@ import (
 )
 
 type audioContext struct {
-	userID   uint
-	courseID int
-	topic    string
-	research models.Research
-	key      string
+	userID    uint
+	courseID  int
+	audibleID int64
+	topic     string
+	research  models.Research
+	key       string
+	cover     string
+}
+
+func (ctx *audioContext) target() (string, string, string, any) {
+	if ctx.audibleID != 0 {
+		return "audible_bookmarks", "audible_progress", "audible_id", ctx.audibleID
+	}
+	return "audio_bookmarks", "audio_progress", "course_id", ctx.courseID
 }
 
 func resolveAudio(w http.ResponseWriter, r *http.Request) *audioContext {
@@ -26,6 +36,24 @@ func resolveAudio(w http.ResponseWriter, r *http.Request) *audioContext {
 	if !ok {
 		sendJobResponse(w, http.StatusUnauthorized, nil, "Authentication required")
 		return nil
+	}
+	if rawID := r.URL.Query().Get("audibleId"); rawID != "" {
+		id, err := strconv.ParseInt(rawID, 10, 64)
+		if err != nil || id <= 0 || r.URL.Query().Get("topic") != "" {
+			sendJobResponse(w, http.StatusNotFound, nil, "Audible not found")
+			return nil
+		}
+		ctx := &audioContext{userID: user.Id, audibleID: id}
+		err = models.ModelsRepo.DB.Conn.QueryRowContext(r.Context(), `SELECT a.title,a.storage_key,COALESCE(c.cover_image_path,'') FROM audibles a LEFT JOIN courses c ON c.id=a.source_virtual_id WHERE a.id=? AND a.user_id=?`, id, user.Id).Scan(&ctx.topic, &ctx.key, &ctx.cover)
+		if err != nil {
+			if err == sql.ErrNoRows {
+				sendJobResponse(w, http.StatusNotFound, nil, "Audible not found")
+			} else {
+				sendJobResponse(w, http.StatusInternalServerError, nil, "Could not load audible")
+			}
+			return nil
+		}
+		return ctx
 	}
 	topic := r.URL.Query().Get("topic")
 	owner, courseID, _, err := models.ResolveCourseAccess(user.Id, topic)
@@ -59,7 +87,8 @@ func AudioPlayerHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn := models.ModelsRepo.DB.Conn
-	rows, err := conn.Query(`SELECT id, position_seconds, label, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') FROM audio_bookmarks WHERE user_id = ? AND course_id = ? AND audio_key = ? ORDER BY position_seconds, id`, ctx.userID, ctx.courseID, ctx.key)
+	bookmarksTable, progressTable, column, targetID := ctx.target()
+	rows, err := conn.QueryContext(r.Context(), `SELECT id, position_seconds, label, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') FROM `+bookmarksTable+` WHERE user_id = ? AND `+column+` = ? AND audio_key = ? ORDER BY position_seconds, id`, ctx.userID, targetID, ctx.key)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not load bookmarks")
 		return
@@ -79,12 +108,18 @@ func AudioPlayerHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var position float64
-	err = conn.QueryRow(`SELECT position_seconds FROM audio_progress WHERE user_id = ? AND course_id = ? AND audio_key = ?`, ctx.userID, ctx.courseID, ctx.key).Scan(&position)
+	err = conn.QueryRowContext(r.Context(), `SELECT position_seconds FROM `+progressTable+` WHERE user_id = ? AND `+column+` = ? AND audio_key = ?`, ctx.userID, targetID, ctx.key).Scan(&position)
 	if err != nil && err != sql.ErrNoRows {
 		sendJobResponse(w, 500, nil, "Could not load listening progress")
 		return
 	}
-	sendJobResponse(w, 200, map[string]interface{}{"title": ctx.topic, "audioUrl": ctx.research.NarrationURL(), "audioKey": ctx.key, "coverImagePath": models.GetCoverImagePath(ctx.research.UserID, ctx.topic), "position": position, "bookmarks": bookmarks}, "")
+	var audioURL, cover string
+	if ctx.audibleID != 0 {
+		audioURL, cover = fmt.Sprintf("/audibles/%d/audio", ctx.audibleID), ctx.cover
+	} else {
+		audioURL, cover = ctx.research.NarrationURL(), models.GetCoverImagePath(ctx.research.UserID, ctx.topic)
+	}
+	sendJobResponse(w, 200, map[string]interface{}{"title": ctx.topic, "audioUrl": audioURL, "audioKey": ctx.key, "coverImagePath": cover, "position": position, "bookmarks": bookmarks}, "")
 }
 
 type audioPositionInput struct {
@@ -113,13 +148,14 @@ func AudioBookmarksHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn := models.ModelsRepo.DB.Conn
+	bookmarksTable, _, column, targetID := ctx.target()
 	if r.Method == http.MethodDelete {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil || id <= 0 {
 			sendJobResponse(w, 400, nil, "Invalid bookmark")
 			return
 		}
-		result, err := conn.Exec(`DELETE FROM audio_bookmarks WHERE id = ? AND user_id = ? AND course_id = ?`, id, ctx.userID, ctx.courseID)
+		result, err := conn.ExecContext(r.Context(), `DELETE FROM `+bookmarksTable+` WHERE id = ? AND user_id = ? AND `+column+` = ?`, id, ctx.userID, targetID)
 		if err != nil {
 			sendJobResponse(w, 500, nil, "Could not delete bookmark")
 			return
@@ -140,7 +176,7 @@ func AudioBookmarksHandler(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	result, err := conn.Exec(`INSERT INTO audio_bookmarks (user_id, course_id, audio_key, position_seconds, label) VALUES (?, ?, ?, ?, ?)`, ctx.userID, ctx.courseID, ctx.key, input.Position, input.Label)
+	result, err := conn.ExecContext(r.Context(), `INSERT INTO `+bookmarksTable+` (user_id, `+column+`, audio_key, position_seconds, label) VALUES (?, ?, ?, ?, ?)`, ctx.userID, targetID, ctx.key, input.Position, input.Label)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not save bookmark")
 		return
@@ -162,7 +198,8 @@ func AudioProgressHandler(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	_, err := models.ModelsRepo.DB.Conn.Exec(`INSERT INTO audio_progress (user_id, course_id, audio_key, position_seconds) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE position_seconds = VALUES(position_seconds), updated_at = CURRENT_TIMESTAMP`, ctx.userID, ctx.courseID, ctx.key, input.Position)
+	_, progressTable, column, targetID := ctx.target()
+	_, err := models.ModelsRepo.DB.Conn.ExecContext(r.Context(), `INSERT INTO `+progressTable+` (user_id, `+column+`, audio_key, position_seconds) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE position_seconds = VALUES(position_seconds), updated_at = CURRENT_TIMESTAMP`, ctx.userID, targetID, ctx.key, input.Position)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not save listening progress")
 		return

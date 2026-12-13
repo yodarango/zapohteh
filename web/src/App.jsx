@@ -49,6 +49,7 @@ const router = createBrowserRouter(
     <Route element={<Outlet />}>
       <Route element={<ProtectedRoute />}>
         <Route path={`${ROUTE_VIRTUAL_READER}/:topic/audioplayer`} element={<AudioPlayerView />} />
+        <Route path={`${ROUTE_AUDIBLES}/:id/audioplayer`} element={<AudioPlayerView />} />
         <Route path={`${ROUTE_LEARN}/:topic/assets/:asset`} element={<LessonAssetView />} />
         <Route path={`${ROUTE_VIRTUAL_READER}/:topic/assets/:asset`} element={<LessonAssetView virtual />} />
         <Route element={<MainLayout />} errorElement={<></>}>

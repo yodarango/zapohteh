@@ -244,6 +244,10 @@ func AudibleAudioHandler(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if version := r.URL.Query().Get("v"); version != "" && version != key {
+		http.Error(w, "The recording changed. Reload the player.", http.StatusConflict)
+		return
+	}
 	dir, err := audibleDir(user)
 	if err != nil {
 		http.NotFound(w, r)
