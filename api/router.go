@@ -28,6 +28,7 @@ func Router() http.Handler {
 	mux.HandleFunc("PUT /api/audibles/{id}", models.Authenticate(AudibleHandler))
 	mux.HandleFunc("DELETE /api/audibles/{id}", models.Authenticate(AudibleHandler))
 	mux.HandleFunc("GET /api/audibles/{id}/audio", models.Authenticate(AudibleAudioHandler))
+	mux.HandleFunc("GET /api/content-link-groups", models.Authenticate(ContentLinkGroupsHandler))
 	mux.HandleFunc("GET /api/content-links/{kind}/{id}", models.Authenticate(ContentLinksHandler))
 	mux.HandleFunc("PUT /api/content-links/{kind}/{id}", models.Authenticate(ContentLinksHandler))
 	mux.HandleFunc("GET /api/global-search", models.Authenticate(GlobalSearchHandler))

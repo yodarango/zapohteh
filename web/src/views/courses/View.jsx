@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { ContentRating, CompletionButton } from "@components/shared";
+import { ContentRating, CompletionButton, ContentCardLinks, useContentCardLinks, SubjectTagMarquee } from "@components/shared";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Loading,
@@ -80,7 +80,7 @@ const ReadingProgress = ({ course, completed }) => {
  * own shared courses carry a small people marker.
  * *************************************************************************************************
  */
-const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarration }) => {
+const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarration, linkGroups }) => {
   const [completed, setCompleted] = useState(course.isRead ?? false);
   return (
   <div className='group relative flex flex-col gap-3 rounded-2xl border border-dr-border bg-dr-surface p-4 transition-colors hover:border-dr-accent'>
@@ -153,29 +153,8 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarr
 
       <ReadingProgress course={course} completed={completed} />
 
-      {course.subjects && course.subjects.length > 0 ? (
-        <div className='mt-2 flex flex-wrap items-center gap-1.5'>
-          {course.subjects.map((subject) => (
-            <div
-              key={subject.id}
-              className='flex flex-wrap items-center gap-1.5'
-            >
-              <span
-                title={subject.name}
-                className='inline-block h-2.5 w-2.5 rounded-full'
-                style={{ backgroundColor: subject.color }}
-              />
-              <span>{subject.name}</span>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className='flex flex-wrap items-center gap-1.5'>
-          <span className='inline-block h-2.5 w-2.5 rounded-full bg-gray-200' />
-          <span>General</span>
-        </div>
-      )}
     </Link>
+    <SubjectTagMarquee subjects={course.subjects} />
 
     {/* eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape. */}
     {course.databaseId > 0 && <ContentRating contentType={isVirtualSource(course.source) ? "virtual" : "course"} contentId={course.databaseId} label={`Your rating for ${course.name}`} />}
@@ -196,6 +175,10 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarr
       </Button>
     )}
 
+    {/* eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape. */}
+    {isVirtualSource(course.source) && <div className='flex justify-center'><span className='rounded-full border border-black/80 bg-transparent px-3 py-0.5 text-center text-xs font-medium capitalize text-black/80'>{course.materialType || "Unclassified"}</span></div>}
+    {/* eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape. */}
+    <ContentCardLinks kind={isVirtualSource(course.source) ? "virtual" : "course"} id={course.databaseId} title={course.name} groups={linkGroups} currentPath={lessonPath(course.id, course.source)} includeLinked={course.role !== "collaborator"} />
     {onLeave ? (
       <Button
         onClick={(e) => {
@@ -203,7 +186,7 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarr
           e.stopPropagation();
           onLeave(course);
         }}
-        className=''
+        className='w-full'
         secondary
       >
         <ion-icon name='exit-outline' className='text-lg' />
@@ -216,15 +199,13 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarr
           e.stopPropagation();
           onDelete(course);
         }}
-        className=''
+        className='w-full'
         danger
       >
         <ion-icon name='trash-outline' className='text-lg' />
         Delete
       </Button>
     )}
-    {/* eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape. */}
-    {isVirtualSource(course.source) && <div className='flex justify-center'><span className='rounded-full border border-black/80 bg-transparent px-3 py-0.5 text-center text-xs font-medium capitalize text-black/80'>{course.materialType || "Unclassified"}</span></div>}
   </div>
   );
 };
@@ -236,6 +217,7 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarr
  */
 export const CoursesView = ({ virtuals = false }) => {
   const { showToast } = useAppContext();
+  const linkGroups = useContentCardLinks();
   const library = virtuals ? "virtuals" : "courses";
   const createLabel = virtuals ? "Import a Virtual" : "Create a course";
   const {
@@ -550,6 +532,7 @@ export const CoursesView = ({ virtuals = false }) => {
                   key={`${course.role || "owner"}-${course.id}`}
                   course={course}
                   index={index}
+                  linkGroups={linkGroups}
                   sharedMarker={course.role === "owner"}
                   onPlayNarration={(course) => navigate(audioPlayerPath(course.id))}
                   onDelete={
@@ -614,6 +597,7 @@ export const CoursesView = ({ virtuals = false }) => {
               key={course.id}
               course={course}
               index={index}
+              linkGroups={linkGroups}
               onDelete={(c) => setCourseToDelete(c)}
               onPlayNarration={(course) => navigate(audioPlayerPath(course.id))}
             />

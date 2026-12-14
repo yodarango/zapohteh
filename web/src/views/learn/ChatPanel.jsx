@@ -38,7 +38,7 @@ const CopyMessageButton = ({ content }) => {
   </div>;
 };
 
-export const ChatPanel = ({ topic, model, onBusyChange, initialConversationId, onConversationChange, onUsageChange, onTotalUsageChange, visible = true, ref }) => {
+export const ChatPanel = ({ topic, model, onBusyChange, initialConversationId, onConversationChange, onUsageChange, visible = true, ref }) => {
   const { showToast } = useAppContext();
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
@@ -127,18 +127,6 @@ export const ChatPanel = ({ topic, model, onBusyChange, initialConversationId, o
       .finally(() => { if (!controller.signal.aborted) setConversationsLoading(false); });
     return () => controller.abort();
   }, [topic, showingHistory, conversationsAttempt]);
-
-  useEffect(() => {
-    if (!historyLoaded) {
-      onTotalUsageChange(null);
-      return;
-    }
-    const replies = messages.filter((message) => message.role === "assistant");
-    onTotalUsageChange({
-      tokens: replies.reduce((sum, message) => sum + (Number.isFinite(message.totalTokens) ? message.totalTokens : 0), 0),
-      incomplete: replies.some((message) => !Number.isFinite(message.totalTokens)),
-    });
-  }, [messages, historyLoaded, onTotalUsageChange]);
 
   useEffect(() => {
     if (!historyLoaded || loading || !model) return;

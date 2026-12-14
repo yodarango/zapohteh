@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { API_BASE, API_GET_SUBJECTS, ROUTE_AUDIBLES } from "@constants";
-import { CategoryTree, CompletionButton, ContentRating, ContentLinks } from "@components/shared";
-import { Button, Input, Select, Switch, Tabs, TabItem, Tooltip } from "@ds";
+import { CategoryTree, CompletionButton, ContentRating, ContentLinks, ContentCardLinks, useContentCardLinks, SubjectTagMarquee } from "@components/shared";
+import { Button, ConfirmationModal, Input, Select, Switch, Tabs, TabItem, Tooltip } from "@ds";
 import { authHeaders, useGet } from "@utils";
 import { SubjectFilter } from "@components/shared/SubjectFilter";
 import { descendantIds, libraryRequest } from "../library/libraryApi";
@@ -17,9 +17,12 @@ async function audibleRequest(path = "", options = {}) {
 }
 
 export function AudiblesView() {
+  const linkGroups = useContentCardLinks();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [deleting, setDeleting] = useState(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [selectedSubjects, setSelectedSubjects] = useState(new Set());
   const { data: subjectsData, error: subjectsError } = useGet({ url: API_GET_SUBJECTS });
   const subjects = Array.isArray(subjectsData) ? subjectsData : [];
@@ -31,22 +34,36 @@ export function AudiblesView() {
     audibleRequest("", { signal: controller.signal }).then(setItems).catch((err) => { if (err.name !== "AbortError") setError(err.message); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, []);
+  const deleteAudible = async () => {
+    if (!deleting || deleteBusy) return;
+    setDeleteBusy(true);
+    setError("");
+    try {
+      await audibleRequest(`/${deleting.id}`, { method: "DELETE" });
+      setItems((current) => current.filter((item) => item.id !== deleting.id));
+      setDeleting(null);
+    } catch (err) { setError(err.message); setDeleting(null); }
+    finally { setDeleteBusy(false); }
+  };
   return <main className='mx-auto max-w-7xl p-5 sm:p-8'>
     <header className='mb-6 flex items-center gap-2'><h1 className='text-2xl font-bold text-dr-text'>Audibles</h1><Link to={`${ROUTE_AUDIBLES}/new`} aria-label='Add audible' title='Add audible' className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light'><ion-icon name='add-outline' className='text-2xl' aria-hidden='true' /></Link></header>
     <div className='mb-4 flex flex-wrap items-center gap-3'><SubjectFilter subjects={subjects} selectedIds={selectedSubjects} onChange={setSelectedSubjects} className='w-48' />{selectedSubjects.size > 0 && <button type='button' onClick={() => setSelectedSubjects(new Set())} className='inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-sm font-medium text-dr-accent shadow-none hover:border-0 hover:bg-transparent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent'><ion-icon name='close-outline' aria-hidden='true' className='text-lg' />Clear</button>}</div>
     {subjectsError && <p role='alert' className='mb-4 text-dr-danger'>Could not load subjects: {String(subjectsError)}</p>}
     {error && <p role='alert' className='mb-4 text-dr-danger'>{error}</p>}
     {loading ? <p role='status'>Loading audibles…</p> : !filteredItems.length ? <p className='text-dr-text-muted'>{items.length ? "No audibles match the selected subjects." : "No audibles yet. Upload an audio file to get started."}</p> : <div className='grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'>
-      {filteredItems.map((item) => <article key={item.id} className='min-w-0'>
+      {filteredItems.map((item) => <article key={item.id} className='flex min-w-0 flex-col'>
         <div className='relative aspect-square overflow-hidden rounded-xl bg-dr-accent-light'>
           <Link to={`${ROUTE_AUDIBLES}/${item.id}/audioplayer`} aria-label={`Play ${item.title}`} className='flex h-full w-full items-center justify-center text-dr-accent hover:bg-dr-accent/10'>{item.coverImagePath ? <img src={assetUrl(item.coverImagePath)} alt='' className='h-full w-full object-cover' /> : <ion-icon name='headset-outline' className='text-6xl' aria-hidden='true' />}</Link>
           <CompletionButton kind='audible' id={item.id} className='absolute right-2 top-2 z-10' />
         </div>
         <Tooltip align='auto' className='mt-2 w-full min-w-0 font-semibold text-dr-text' hoverTrigger={<span tabIndex={0} className='block w-full truncate'>{item.title}</span>}>{item.title}</Tooltip>
-        <div className='mt-2 flex flex-wrap items-center gap-1.5 text-sm'>{(item.subjectIds || []).length ? item.subjectIds.map((id) => { const subject = subjects.find((entry) => entry.id === id); return subject && <span key={id} className='inline-flex items-center gap-1.5'><span className='h-2.5 w-2.5 rounded-full' style={{ backgroundColor: subject.color }} /><span>{subject.name}</span></span>; }) : <span className='text-dr-text-muted'>General</span>}</div>
+        <SubjectTagMarquee subjects={(item.subjectIds || []).map((id) => subjects.find((entry) => entry.id === id)).filter(Boolean)} className='mt-2 text-sm' />
         <ContentRating contentType='audible' contentId={item.id} label={`Your rating for ${item.title}`} />
+        <div className='mt-auto pt-2'><ContentCardLinks kind='audible' id={item.id} title={item.title} groups={linkGroups} currentPath={`${ROUTE_AUDIBLES}/${item.id}/audioplayer`} /></div>
+        <Button danger type='button' className='mt-2 w-full gap-2' onClick={() => setDeleting(item)} aria-label={`Delete ${item.title}`}><ion-icon name='trash-outline' aria-hidden='true' />Delete</Button>
       </article>)}
     </div>}
+    <ConfirmationModal open={!!deleting} onClose={() => setDeleting(null)} onConfirm={deleteAudible} title='Delete audible' message={deleting ? `Delete "${deleting.title}"? This action cannot be undone.` : ""} confirmText='Delete' confirmVariant='danger' isLoading={deleteBusy} />
   </main>;
 }
 

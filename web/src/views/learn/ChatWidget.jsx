@@ -18,7 +18,6 @@ export const ChatWidget = ({ topic }) => {
   const [open, setOpen] = useState(false);
   const [hasOpened, setHasOpened] = useState(false);
   const [usage, setUsage] = useState({ status: "loading" });
-  const [totalUsage, setTotalUsage] = useState(null);
   const [selectedConversation, setSelectedConversation] = useState(() => ({ topic, id: savedConversation(topic) }));
   const [models, setModels] = useState([]);
   const [model, setModel] = useState("");
@@ -60,9 +59,7 @@ export const ChatWidget = ({ topic }) => {
   }, [open, modelAttempt]);
   const modelUsage = usage.model === model ? usage : { status: model ? "loading" : "no-model" };
   const percent = modelUsage.contextWindow > 0 && Number.isFinite(modelUsage.inputTokens) ? modelUsage.inputTokens / modelUsage.contextWindow * 100 : null;
-  const usageMessage = percent == null
-    ? modelUsage.status === "error" ? "Token count unavailable" : modelUsage.status === "unknown-limit" ? `${modelUsage.inputTokens.toLocaleString()} input tokens · context limit unavailable` : modelUsage.status === "no-model" ? "Select a model" : "Counting tokens…"
-    : `${percent >= 100 ? "Context limit may be reached; requests may fail" : percent >= 80 ? `Approaching context limit (${percent.toFixed(1)}%)` : `${percent.toFixed(1)}% of context used`}${modelUsage.contextWindowEstimated ? " · 500K assumed limit" : ""}${modelUsage.status === "updating" ? " · updating…" : modelUsage.status === "error" ? " · update failed" : ""}`;
+  const usageMessage = percent == null ? null : `${modelUsage.inputTokens.toLocaleString()} / ${modelUsage.contextWindow.toLocaleString()} tokens`;
 
   // Anchored bottom-right, so dragging the top-left handle outward grows the
   // window: width/height increase as the pointer moves left/up.
@@ -112,7 +109,7 @@ export const ChatWidget = ({ topic }) => {
 
           {/* Header */}
           <div className='relative border-b border-dr-border bg-dr-surface-light px-4 pb-3 pt-4'>
-            <div role='progressbar' aria-label='Assistant context usage' aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent == null ? undefined : Math.min(100, Math.round(percent))} aria-valuetext={usageMessage} className='absolute inset-x-0 top-0 h-[3px] bg-dr-border'>
+            <div role='progressbar' aria-label='Assistant context usage' aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent == null ? undefined : Math.min(100, Math.round(percent))} aria-valuetext={usageMessage ? `${usageMessage}${modelUsage.contextWindowEstimated ? " (assumed limit)" : ""}` : undefined} className='absolute inset-x-0 top-0 h-[3px] bg-dr-border'>
               {percent != null && <div className={`h-full ${percent >= 100 ? "bg-red-500" : percent >= 80 ? "bg-yellow-500" : "bg-green-500"}`} style={{ width: `${Math.min(100, percent)}%` }} />}
             </div>
             <div className='flex items-center justify-between gap-2'>
@@ -121,8 +118,7 @@ export const ChatWidget = ({ topic }) => {
                   <ion-icon name='sparkles-outline' className='text-dr-accent' />
                   Assistant
                 </span>
-                <p role='status' className={`text-xs ${percent >= 100 ? "text-dr-danger" : percent >= 80 ? "text-yellow-700" : "text-dr-text-muted"}`} title={modelUsage.model && modelUsage.inputTokens != null ? `${modelUsage.inputTokens.toLocaleString()} input tokens · ${modelUsage.model}. Input only; the response also needs space.${modelUsage.contextWindowEstimated ? " The 500,000-token limit is an assumption, not a verified model limit." : ""}` : undefined}>{usageMessage}</p>
-                {totalUsage && <p className='text-xs text-dr-text-muted' title='Sum of provider-reported input and output tokens for completed replies. Prior input is counted again when resent.'>{totalUsage.incomplete ? "At least " : ""}{totalUsage.tokens.toLocaleString()} total tokens{totalUsage.incomplete ? " · some usage unavailable" : ""}</p>}
+                {usageMessage && <p role='status' className={`text-xs ${percent >= 100 ? "text-dr-danger" : percent >= 80 ? "text-yellow-700" : "text-dr-text-muted"}`}>{usageMessage}</p>}
               </div>
               <div className='flex shrink-0 items-center gap-1'>
             <button type='button' onClick={() => chatRef.current?.newConversation()} aria-label='New conversation' title='New conversation' className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-text-muted hover:bg-dr-surface'><ion-icon name='add-outline' className='text-xl' /></button>
@@ -144,7 +140,7 @@ export const ChatWidget = ({ topic }) => {
 
           {/* Chat body */}
           <div className='min-h-0 flex-1 overflow-hidden p-4'>
-            <ChatPanel key={topic} ref={chatRef} topic={topic} model={model} onBusyChange={setChatBusy} initialConversationId={selectedConversation.topic === topic ? selectedConversation.id : savedConversation(topic)} onConversationChange={(id) => { try { localStorage.setItem(conversationKey(topic), id); } catch { /* Storage may be unavailable. */ } setSelectedConversation({ topic, id }); }} onUsageChange={setUsage} onTotalUsageChange={setTotalUsage} visible={open} />
+            <ChatPanel key={topic} ref={chatRef} topic={topic} model={model} onBusyChange={setChatBusy} initialConversationId={selectedConversation.topic === topic ? selectedConversation.id : savedConversation(topic)} onConversationChange={(id) => { try { localStorage.setItem(conversationKey(topic), id); } catch { /* Storage may be unavailable. */ } setSelectedConversation({ topic, id }); }} onUsageChange={setUsage} visible={open} />
           </div>
         </div>
       )}

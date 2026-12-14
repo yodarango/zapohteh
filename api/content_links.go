@@ -21,6 +21,47 @@ type contentLinks struct {
 	Audible *int64 `json:"audible"`
 }
 
+// ContentLinkGroupsHandler returns only the caller's linked items for card navigation.
+func ContentLinkGroupsHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `
+		SELECT b.id,b.title,c.id,c.title,v.id,v.title,a.id,a.title
+		FROM content_links l
+		LEFT JOIN books b ON b.id=l.book_id AND b.user_id=l.user_id AND b.review_required=0
+		LEFT JOIN courses c ON c.id=l.course_id AND c.user_id=l.user_id AND c.source NOT IN ('doc','web')
+		LEFT JOIN courses v ON v.id=l.virtual_id AND v.user_id=l.user_id AND v.source IN ('doc','web')
+		LEFT JOIN audibles a ON a.id=l.audible_id AND a.user_id=l.user_id
+		WHERE l.user_id=?`, libraryUser(r))
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not load linked content")
+		return
+	}
+	defer rows.Close()
+	groups := [][]contentLinkOption{}
+	for rows.Next() {
+		var ids [4]sql.NullInt64
+		var titles [4]sql.NullString
+		if err := rows.Scan(&ids[0], &titles[0], &ids[1], &titles[1], &ids[2], &titles[2], &ids[3], &titles[3]); err != nil {
+			sendJobResponse(w, 500, nil, "Could not load linked content")
+			return
+		}
+		group := []contentLinkOption{}
+		for i, kind := range []string{"book", "course", "virtual", "audible"} {
+			if ids[i].Valid && titles[i].Valid {
+				group = append(group, contentLinkOption{ID: ids[i].Int64, Kind: kind, Title: titles[i].String})
+			}
+		}
+		if len(group) > 0 {
+			groups = append(groups, group)
+		}
+	}
+	if rows.Err() != nil {
+		sendJobResponse(w, 500, nil, "Could not load linked content")
+		return
+	}
+	sendJobResponse(w, 200, groups, "")
+}
+
 func linkColumn(kind string) string {
 	switch kind {
 	case "book":

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useMatch, useNavigate, useSearchParams } from "react-router-dom";
 import { ROUTE_CREATE, ROUTE_LIBRARY_BOOKS, ROUTE_LIBRARY_LISTS, bookPath } from "@constants";
 import { Button, Select } from "@ds";
-import { CompletionButton, ContentRating } from "@components/shared";
+import { CompletionButton, ContentRating, ContentCardLinks, useContentCardLinks } from "@components/shared";
 import { SubjectFilter } from "@components/shared/SubjectFilter";
 import { GroupForm } from "./GroupForm";
 import { BookDetailsPanel } from "./BookDetailsPanel";
@@ -14,6 +14,7 @@ const empty = { books: [], categories: [], lists: [], icons: [] };
 
 export function LibraryView() {
   const navigate = useNavigate();
+  const linkGroups = useContentCardLinks();
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = useMatch(ROUTE_LIBRARY_LISTS) ? "lists" : "books";
   const list = searchParams.get("list") || "";
@@ -135,7 +136,7 @@ export function LibraryView() {
       if (deleting.kind === "lists" && list === String(deleting.item.id))
         setList("");
       setDeleting(null);
-      setNotice("Deleted. Books are preserved when a list is removed.");
+      setNotice(deleting.kind === "books" ? "Book deleted." : "Deleted. Books are preserved when a list is removed.");
       load();
     } catch (err) {
       setDeleteError(err.message);
@@ -318,6 +319,8 @@ export function LibraryView() {
                     </div>
                   )}
                   <div className='mt-auto flex justify-center pt-2'><span className='rounded-full border border-black/80 bg-transparent px-3 py-0.5 text-center text-xs font-medium text-black/80'>Book</span></div>
+                  <div className='mt-2'><ContentCardLinks kind='book' id={book.id} title={book.title} groups={linkGroups} currentPath={bookPath(book)} /></div>
+                  <Button danger type='button' className='mt-2 w-full gap-2' onClick={() => askDelete("books", book)} aria-label={`Delete ${book.title}`}><ion-icon name='trash-outline' aria-hidden='true' />Delete</Button>
                 </article>
               ))}
             </div>
@@ -453,7 +456,7 @@ export function LibraryView() {
           <p className='text-sm'>
             Delete “{deleting.item.title || deleting.item.name}”?{" "}
             {deleting.kind === "books"
-              ? "This removes the catalog record, not your physical book."
+              ? deleting.item.reviewRequired ? "This permanently removes its catalog record and stored images." : "This removes the catalog record, not your physical book."
               : "Books will remain in your library."}
           </p>
           {deleteError && (
