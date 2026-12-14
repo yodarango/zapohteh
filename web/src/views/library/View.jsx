@@ -319,7 +319,7 @@ export function LibraryView() {
                     </div>
                   )}
                   <div className='mt-auto flex justify-center pt-2'><span className='rounded-full border border-black/80 bg-transparent px-3 py-0.5 text-center text-xs font-medium text-black/80'>Book</span></div>
-                  <div className='mt-2'><ContentCardLinks kind='book' id={book.id} title={book.title} groups={linkGroups} currentPath={bookPath(book)} /></div>
+                  <div className='mt-2'><ContentCardLinks kind='book' id={book.id} title={book.title} groups={linkGroups} /></div>
                   <Button danger type='button' className='mt-2 w-full gap-2' onClick={() => askDelete("books", book)} aria-label={`Delete ${book.title}`}><ion-icon name='trash-outline' aria-hidden='true' />Delete</Button>
                 </article>
               ))}

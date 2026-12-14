@@ -7,6 +7,7 @@ import {
   SubjectsView,
   HighlightsView,
   MeView,
+  UsersView,
   ShareView,
   NotificationsView,
   AudioPlayerView,
@@ -35,6 +36,7 @@ import {
   ROUTE_VIRTUAL_READER,
   ROUTE_SUBJECTS,
   ROUTE_USERS_ME,
+  ROUTE_USERS,
   ROUTE_CREATE,
   ROUTE_HIGHLIGHTS,
   ROUTE_SHARE,
@@ -67,6 +69,7 @@ const router = createBrowserRouter(
           <Route path={ROUTE_SUBJECTS} element={<SubjectsView />} />
           <Route path={ROUTE_HIGHLIGHTS} element={<HighlightsView />} />
           <Route path={ROUTE_USERS_ME} element={<MeView />} />
+          <Route path={ROUTE_USERS} element={<UsersView />} />
           <Route path={`${ROUTE_LEARN}/:topic`} element={<LearnView />} />
           <Route path={`${ROUTE_VIRTUAL_READER}/:topic`} element={<LearnView />} />
         </Route>

@@ -1,4 +1,4 @@
-import { USER_STATUS_ACTIVE, USER_STATUS_PENDING, API_NOTIFICATIONS } from "@constants";
+import { USER_STATUS_ACTIVE, USER_STATUS_PENDING, API_NOTIFICATIONS, API_PRESENCE } from "@constants";
 import { initialAppData, AppContext } from "./appContext";
 import { useContext, useEffect, useState, useCallback, useRef } from "react";
 import update from "immutability-helper";
@@ -50,6 +50,27 @@ export const AppContextProvider = (props) => {
     window.addEventListener("focus", onFocus);
     return () => { clearInterval(timer); window.removeEventListener("focus", onFocus); };
   }, [state.isAuthenticated, refreshNotifications]);
+
+  // A visible authenticated tab sends best-effort heartbeats across all app routes.
+  useEffect(() => {
+    if (!state.isAuthenticated) return;
+    const heartbeat = () => {
+      if (document.visibilityState !== "visible") return;
+      const token = localStorage.getItem("auth");
+      if (!token) return;
+      fetch(API_PRESENCE, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    };
+    heartbeat();
+    const timer = setInterval(heartbeat, 30000);
+    document.addEventListener("visibilitychange", heartbeat);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", heartbeat);
+    };
+  }, [state.isAuthenticated, state.user.id]);
 
   function toggleMenu() {
     setState((prevState) =>

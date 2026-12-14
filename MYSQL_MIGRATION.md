@@ -36,6 +36,12 @@ docker compose run --rm --no-deps zapohteh_app ./migrate
 ```
 
 For local development, `go run ./cmd/migrate` performs the same operation.
+Migration `0024_user_presence.sql` creates the Zapohteh-specific `user_presence`
+table. Apply it before deploying this version; it does not change the shared
+`users` table or Bennana's separate presence records. Visible authenticated tabs
+send heartbeats every 30 seconds, and users are online for 90 seconds after their
+last heartbeat. The Users page refreshes every 30 seconds and shows offline
+users' last recorded heartbeat in the viewer's local time, or unknown if absent.
 Migration `0017_chat_conversations.sql` is required for assistant conversation
 history. Existing lesson chats remain available as the original conversation.
 Migration `0018_chat_token_usage.sql` adds per-response token usage; older usage

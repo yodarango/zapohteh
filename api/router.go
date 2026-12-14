@@ -22,6 +22,8 @@ import (
 func Router() http.Handler {
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/users", models.Authenticate(ListUsers))
+	mux.HandleFunc("POST /api/presence", models.Authenticate(UpdatePresence))
 	mux.HandleFunc("GET /api/audibles", models.Authenticate(AudiblesHandler))
 	mux.HandleFunc("POST /api/audibles", models.Authenticate(AudiblesHandler))
 	mux.HandleFunc("POST /api/audibles/tanjreen", models.Authenticate(TanjreenImportHandler))

@@ -9,6 +9,7 @@ export { CoursesView } from "./courses/View";
 export { SubjectsView } from "./subjects/View";
 export { HighlightsView } from "./highlights/View";
 export { MeView } from "./users/MeView";
+export { UsersView } from "./users/View";
 export { NotificationsView } from "./notifications/View";
 export { LibraryView } from "./library/View";
 export { LibraryBookView } from "./library/BookView";

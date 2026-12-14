@@ -19,9 +19,12 @@ export const lessonPath = (title, source) =>
   `${isVirtualSource(source) ? ROUTE_VIRTUAL_READER : ROUTE_LEARN}/${encodeURIComponent(title)}`;
 export const ROUTE_COURSES = "/courses";
 export const ROUTE_USERS_ME = "/users/me";
+export const ROUTE_USERS = "/users";
 
 // api base
 export const API_BASE = import.meta.env.VITE_API_BASE || "/api";
+export const API_USERS = API_BASE + "/users";
+export const API_PRESENCE = API_BASE + "/presence";
 
 // api auth routes
 export const API_POST_LOGIN = API_BASE + "/login";

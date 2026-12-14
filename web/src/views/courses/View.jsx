@@ -178,7 +178,7 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarr
     {/* eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape. */}
     {isVirtualSource(course.source) && <div className='flex justify-center'><span className='rounded-full border border-black/80 bg-transparent px-3 py-0.5 text-center text-xs font-medium capitalize text-black/80'>{course.materialType || "Unclassified"}</span></div>}
     {/* eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape. */}
-    <ContentCardLinks kind={isVirtualSource(course.source) ? "virtual" : "course"} id={course.databaseId} title={course.name} groups={linkGroups} currentPath={lessonPath(course.id, course.source)} includeLinked={course.role !== "collaborator"} />
+    <ContentCardLinks kind={isVirtualSource(course.source) ? "virtual" : "course"} id={course.databaseId} title={course.name} groups={linkGroups} includeLinked={course.role !== "collaborator"} />
     {onLeave ? (
       <Button
         onClick={(e) => {

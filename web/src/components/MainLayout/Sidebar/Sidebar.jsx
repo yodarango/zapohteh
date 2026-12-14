@@ -13,6 +13,7 @@ import {
   ROUTE_SUBJECTS,
   ROUTE_HIGHLIGHTS,
   ROUTE_USERS_ME,
+  ROUTE_USERS,
 } from "@constants";
 import { useAppContext } from "@views/context/appContextProvider";
 import { NotesPanel } from "@views/learn/NotesPanel";
@@ -32,6 +33,7 @@ const GENERAL = [
   { label: "Create", icon: "add-circle-outline", to: ROUTE_CREATE },
   { label: "Organization", icon: "albums-outline", to: ROUTE_SUBJECTS },
   { label: "Highlights", icon: "color-palette-outline", to: ROUTE_HIGHLIGHTS },
+  { label: "Users", icon: "people-outline", to: ROUTE_USERS },
 ];
 
 const NavItem = ({ item, onClick, compact }) => {

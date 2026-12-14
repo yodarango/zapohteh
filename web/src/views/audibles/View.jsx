@@ -59,7 +59,7 @@ export function AudiblesView() {
         <Tooltip align='auto' className='mt-2 w-full min-w-0 font-semibold text-dr-text' hoverTrigger={<span tabIndex={0} className='block w-full truncate'>{item.title}</span>}>{item.title}</Tooltip>
         <SubjectTagMarquee subjects={(item.subjectIds || []).map((id) => subjects.find((entry) => entry.id === id)).filter(Boolean)} className='mt-2 text-sm' />
         <ContentRating contentType='audible' contentId={item.id} label={`Your rating for ${item.title}`} />
-        <div className='mt-auto pt-2'><ContentCardLinks kind='audible' id={item.id} title={item.title} groups={linkGroups} currentPath={`${ROUTE_AUDIBLES}/${item.id}/audioplayer`} /></div>
+        <div className='mt-auto pt-2'><ContentCardLinks kind='audible' id={item.id} title={item.title} groups={linkGroups} /></div>
         <Button danger type='button' className='mt-2 w-full gap-2' onClick={() => setDeleting(item)} aria-label={`Delete ${item.title}`}><ion-icon name='trash-outline' aria-hidden='true' />Delete</Button>
       </article>)}
     </div>}
