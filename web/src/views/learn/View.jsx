@@ -49,7 +49,6 @@ import {
   isVirtualSource,
   VIRTUAL_MATERIAL_TYPES,
   lessonPath,
-  audioPlayerPath,
   // Narrate feature disabled for now — unused
   // TANJREEN_API_URL,
   // TANJREEN_API_KEY,
@@ -2316,18 +2315,6 @@ export const LearnView = () => {
                     description: narrationRunning
                       ? narrationDescription
                       : undefined,
-                  },
-                ]
-              : []),
-            ...(isVirtual && narrationAudioUrl
-              ? [
-                  {
-                    label: "Play narration",
-                    icon: "play-outline",
-                    onClick: () => {
-                      closeLearnMenu();
-                      navigate(audioPlayerPath(topic));
-                    },
                   },
                 ]
               : []),

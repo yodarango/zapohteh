@@ -33,17 +33,11 @@ checks the Virtual's source revision, and atomically installs it at:
 `sounds` is a sibling of the existing `images` folder. Existing audio is preserved
 if generation/download fails or content changes during narration. A successful
 **Narrate again** replaces the previous MP3; old audio is not versioned. The source
-Markdown is never modified. The reader's Actions menu links to the full-screen,
-mobile-friendly audio player. Virtual cards with a nonempty saved MP3 show **Play narration**
-directly above Delete (or Leave for collaborator cards), in both All and Shared tabs.
-The player provides custom playback, seeking, skip controls, playback speed, and private
-per-user bookmarks and listening progress. It opens at `/learn/virtual/:topic/audioplayer`.
-Bookmarks and progress are associated with the installed audio file; when the narration
-is replaced, the new recording starts without the previous recording's positions. Library APIs
-include `narrationUrl` only for Virtuals whose saved audio file exists and is nonempty.
-Collaborators can listen, but only the owner can start/restart narration. Public
-share pages do not expose this feature. Audio uses the same `/data/` serving and
-access model as existing lesson assets; asset URLs are not private bearer links.
+Markdown is never modified. Narrations are copied to linked Audibles for playback;
+see `AUDIBLES.md` for synchronization and ownership details. Only the owner can
+start/restart narration. Public share pages do not expose this feature. The original
+Virtual audio uses the same `/data/` serving and access model as existing lesson assets;
+asset URLs are not private bearer links.
 
 ## Configuration
 
@@ -63,11 +57,10 @@ as it already must be for normal audiobook concatenation. Both backends need the
   existing Tangereen `voices/sample-<voice>.mp3`, limited to supported voices.
 - Zapohteh `GET /api/virtual-narration?topic=…`: owner/collaborator authentication,
   returns `id`, `status`, `phase`, `progress`, `remainingSeconds`, `error`, `audioUrl`, `settings`.
-- Zapohteh `GET /api/audio-player?topic=…`: authorized audio metadata, bookmarks and progress.
+- Zapohteh `GET /api/audio-player?topic=…`: legacy authorized Virtual audio metadata, bookmarks and progress.
 - Zapohteh `POST /api/audio-bookmarks?topic=…`, `DELETE /api/audio-bookmarks/{id}?topic=…`,
   and `PUT /api/audio-progress?topic=…`: private, authenticated bookmark and progress storage.
-  The `audio_bookmarks` and `audio_progress` tables are not specific to Virtuals, although
-  these endpoints currently resolve Virtual narrations only.
+  The `audio_bookmarks` and `audio_progress` tables also support Audibles.
 - Tangereen `GET /api/narrations/settings`: API-key-authenticated supported settings.
 - Tangereen `POST /api/narrations`: `X-API-Key` auth, JSON
   `{jobId, content, voice, language, sanitize}`. Job ID is 32 lowercase hexadecimal characters.

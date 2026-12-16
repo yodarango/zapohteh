@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { ContentRating, CompletionButton, ContentCardBadge, ContentCardLinks, useContentCardLinks, SubjectTagMarquee } from "@components/shared";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
   Loading,
   Input,
@@ -19,7 +19,6 @@ import {
   ROUTE_CREATE,
   lessonPath,
   isVirtualSource,
-  audioPlayerPath,
 } from "@constants";
 import { useGet, formatLocalTime } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
@@ -80,7 +79,7 @@ const ReadingProgress = ({ course, completed }) => {
  * own shared courses carry a small people marker.
  * *************************************************************************************************
  */
-const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarration, linkGroups }) => {
+const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, linkGroups }) => {
   const [completed, setCompleted] = useState(course.isRead ?? false);
   // eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape.
   const deleteLabel = `Delete ${course.name}`;
@@ -162,22 +161,6 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarr
 
     {/* eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape. */}
     {course.databaseId > 0 && <ContentRating contentType={isVirtualSource(course.source) ? "virtual" : "course"} contentId={course.databaseId} label={`Your rating for ${course.name}`} />}
-
-    {isVirtualSource(course.source) && course.narrationUrl && (
-      <Button
-        type='button'
-        secondary
-        aria-label={`Play narration for ${course.name}`}
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          onPlayNarration(course);
-        }}
-      >
-        <ion-icon name='play-outline' className='text-lg' />
-        Play narration
-      </Button>
-    )}
 
     <div className='flex items-center justify-start gap-1'>
       {/* eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape. */}
@@ -307,7 +290,6 @@ export const CoursesView = ({ virtuals = false }) => {
 
   const [courseToDelete, setCourseToDelete] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const navigate = useNavigate();
 
   // "all" lists every own course with filters; "shared" lists the courses that
   // involve collaborators (mine with accepted collaborators + shared with me)
@@ -539,7 +521,6 @@ export const CoursesView = ({ virtuals = false }) => {
                   index={index}
                   linkGroups={linkGroups}
                   sharedMarker={course.role === "owner"}
-                  onPlayNarration={(course) => navigate(audioPlayerPath(course.id))}
                   onDelete={
                     course.role === "owner"
                       ? (c) => setCourseToDelete(c)
@@ -604,7 +585,6 @@ export const CoursesView = ({ virtuals = false }) => {
               index={index}
               linkGroups={linkGroups}
               onDelete={(c) => setCourseToDelete(c)}
-              onPlayNarration={(course) => navigate(audioPlayerPath(course.id))}
             />
           ))}
         </div>

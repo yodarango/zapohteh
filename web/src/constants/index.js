@@ -12,7 +12,6 @@ export const ROUTE_LIBRARY_LISTS = `${ROUTE_LIBRARY}/lists`;
 export const bookPath = (book) => `${ROUTE_LIBRARY}/${book.id}-${encodeURIComponent(Array.from(book.title.trim().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "")).slice(0, 80).join("") || "book")}`;
 export const API_LIBRARY = (import.meta.env.VITE_API_BASE || "/api") + "/library";
 export const ROUTE_VIRTUAL_READER = "/learn/virtual";
-export const audioPlayerPath = (title) => `${ROUTE_VIRTUAL_READER}/${encodeURIComponent(title)}/audioplayer`;
 export const isVirtualSource = (source) => source === "doc" || source === "web";
 export const VIRTUAL_MATERIAL_TYPES = ["book", "article", "essay", "blog"];
 export const lessonPath = (title, source) =>

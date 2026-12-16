@@ -12,9 +12,9 @@ content groups. Back up the database and private attachment storage first.
 
 Audio uploads are limited to 100 MiB and use private `ATTACHMENT_DIR` storage.
 MP3, WAV, Ogg, FLAC, and supported M4A files are recognized by file signature.
-The audio endpoint requires the owner's bearer token. Audibles use the same player
-as Virtuals, with separate per-user bookmarks and listening position keyed to the
-recording. The browser downloads the entire private audio file before playback.
+The audio endpoint requires the owner's bearer token. The Audible player provides
+per-user bookmarks and a listening position keyed to the recording. The browser
+downloads the entire private audio file before playback.
 
 After startup, a background pass discovers existing virtual narrations and repeats
 approximately once a minute. It copies each recording to private storage and creates
