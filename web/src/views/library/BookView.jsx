@@ -209,7 +209,7 @@ export function LibraryBookView() {
   return (
     <div className='flex h-full min-w-0 overflow-x-hidden'>
       <main className='h-[calc(100vh-72px)] min-w-0 flex-1 overflow-auto px-4 py-6 lg:px-8 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden'>
-        <div className='mx-auto w-full max-w-[1000px] space-y-6'>
+        <div className='mx-auto w-full max-w-[800px] space-y-6'>
           <header className='flex items-start justify-between gap-4'>
             <div>
               <h1 className='mt-2 break-words text-3xl font-bold text-dr-text'>

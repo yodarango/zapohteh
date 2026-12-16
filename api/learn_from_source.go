@@ -171,7 +171,7 @@ func LearnFromSource(w http.ResponseWriter, r *http.Request) {
 	if name == "" && webURL != "" {
 		name = titleFromURL(webURL)
 	}
-	name = utils.SanitizeFilename(name)
+	name = utils.SanitizeFilename(utils.ImportedTitleCase(name))
 	if name == "" {
 		name = "Imported Lesson"
 	}

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useMatch, useNavigate, useSearchParams } from "react-router-dom";
 import { ROUTE_CREATE, ROUTE_LIBRARY_BOOKS, ROUTE_LIBRARY_LISTS, bookPath } from "@constants";
 import { Button, Select } from "@ds";
-import { CompletionButton, ContentRating, ContentCardLinks, useContentCardLinks } from "@components/shared";
+import { CompletionButton, ContentRating, ContentCardBadge, ContentCardLinks, useContentCardLinks } from "@components/shared";
 import { SubjectFilter } from "@components/shared/SubjectFilter";
 import { GroupForm } from "./GroupForm";
 import { BookDetailsPanel } from "./BookDetailsPanel";
@@ -300,7 +300,8 @@ export function LibraryView() {
                       id={book.id}
                       className='absolute right-2 top-2 z-10'
                     />}
-                    {!book.reviewRequired && <button type='button' onClick={() => setEditor({ kind: "books", item: book })} aria-label={`Edit ${book.title}`} title='Edit book' className='absolute right-12 top-2 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white text-dr-accent shadow-sm transition-colors hover:bg-dr-accent-light focus-visible:outline-2 focus-visible:outline-dr-accent'><ion-icon name='create-outline' className='text-xl' aria-hidden='true' /></button>}
+                    {!book.reviewRequired && <button type='button' onClick={() => setEditor({ kind: "books", item: book })} aria-label={`Edit ${book.title}`} title='Edit book' className='absolute right-14 top-2 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white text-dr-accent shadow-sm transition-colors hover:bg-dr-accent-light focus-visible:outline-2 focus-visible:outline-dr-accent'><ion-icon name='create-outline' className='text-xl' aria-hidden='true' /></button>}
+                    <ContentCardBadge label='Book' className='right-2 top-14' />
                   </div>
                   <Link
                     to={bookPath(book)}
@@ -318,9 +319,10 @@ export function LibraryView() {
                       <ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} />
                     </div>
                   )}
-                  <div className='mt-auto flex justify-center pt-2'><span className='rounded-full border border-black/80 bg-transparent px-3 py-0.5 text-center text-xs font-medium text-black/80'>Book</span></div>
-                  <div className='mt-2'><ContentCardLinks kind='book' id={book.id} title={book.title} groups={linkGroups} /></div>
-                  <Button danger type='button' className='mt-2 w-full gap-2' onClick={() => askDelete("books", book)} aria-label={`Delete ${book.title}`}><ion-icon name='trash-outline' aria-hidden='true' />Delete</Button>
+                  <div className='mt-auto flex items-center justify-start gap-1 pt-2'>
+                    <ContentCardLinks kind='book' id={book.id} title={book.title} groups={linkGroups} />
+                    <button type='button' className='flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-dr-danger shadow-none focus-visible:outline-2 focus-visible:outline-dr-danger' onClick={() => askDelete("books", book)} aria-label={`Delete ${book.title}`} title={`Delete ${book.title}`}><ion-icon name='trash-outline' className='text-lg' aria-hidden='true' /></button>
+                  </div>
                 </article>
               ))}
             </div>

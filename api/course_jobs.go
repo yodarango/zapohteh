@@ -221,6 +221,9 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if input.Source == "doc" || input.Source == "web" {
+		input.Title = utils.ImportedTitleCase(input.Title)
+	}
 	input.Title = utils.SanitizeFilename(input.Title)
 	if len(input.RequestKey) < 16 || len(input.RequestKey) > 128 {
 		sendJobResponse(w, 400, nil, "A valid request key is required")
@@ -523,7 +526,7 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 		if research.Title == "" {
 			research.Title = titleFromURL(input.URL)
 		}
-		research.Title = utils.SanitizeFilename(research.Title)
+		research.Title = utils.SanitizeFilename(utils.ImportedTitleCase(research.Title))
 		if research.Title == "" {
 			research.Title = "Imported Lesson"
 		}

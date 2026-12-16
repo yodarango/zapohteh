@@ -312,6 +312,8 @@ export const LearnView = () => {
   const [assetCompleted, setAssetCompleted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [lessonError, setLessonError] = useState("");
+  const loadedTopic = useRef(null);
+  const openedEditLocation = useRef(null);
   // titles of chapters whose images are currently being generated
   const [generating, setGenerating] = useState(new Set());
   // zero-based indices of chapters that have been marked as read
@@ -1041,6 +1043,7 @@ export const LearnView = () => {
     const controller = new AbortController();
     (async () => {
       setLoading(true);
+      loadedTopic.current = null;
       setLessonError("");
       setContent("");
       setBibliography("");
@@ -1155,6 +1158,7 @@ export const LearnView = () => {
         } catch {
           // ignore highlights loading errors
         }
+        if (!controller.signal.aborted) loadedTopic.current = routeTopic;
       } catch (err) {
         if (err.name !== "AbortError") {
           setLessonError(err.message || "Could not load this lesson");
@@ -1169,6 +1173,33 @@ export const LearnView = () => {
     })();
     return () => controller.abort();
   }, [routeTopic, showToast, isAuthenticated]);
+
+  const openEditModal = useCallback(async () => {
+    setEditTitle(topic);
+    setEditLanguage(courseLanguage);
+    setEditMaterialType(materialType);
+    setEditSubjectIds(new Set(courseSubjectIds));
+    setSelectedCoverImage(coverImagePath);
+    setShowEditModal(true);
+    try {
+      const res = await fetch(
+        `${API_GET_COURSE_IMAGES}?topic=${encodeURIComponent(topic)}`,
+        { headers: authHeaders() },
+      );
+      const result = await res.json();
+      if (res.ok && result.data?.images) {
+        setCourseImages(result.data.images);
+      }
+    } catch {
+      // ignore image loading errors
+    }
+  }, [topic, courseLanguage, materialType, courseSubjectIds, coverImagePath]);
+
+  useEffect(() => {
+    if (loading || lessonError || loadedTopic.current !== routeTopic || role !== "owner" || !locationState?.openEdit || openedEditLocation.current === locationKey) return;
+    openedEditLocation.current = locationKey;
+    openEditModal();
+  }, [loading, lessonError, routeTopic, role, locationState, locationKey, openEditModal]);
 
   const createImage = async (chapter) => {
     setGenerating((prev) => new Set(prev).add(chapter));
@@ -1687,27 +1718,6 @@ export const LearnView = () => {
     }
   };
 
-  const openEditModal = async () => {
-    setEditTitle(topic);
-    setEditLanguage(courseLanguage);
-    setEditMaterialType(materialType);
-    setEditSubjectIds(new Set(courseSubjectIds));
-    setSelectedCoverImage(coverImagePath);
-    setShowEditModal(true);
-    try {
-      const res = await fetch(
-        `${API_GET_COURSE_IMAGES}?topic=${encodeURIComponent(topic)}`,
-        { headers: authHeaders() },
-      );
-      const result = await res.json();
-      if (res.ok && result.data?.images) {
-        setCourseImages(result.data.images);
-      }
-    } catch {
-      // ignore image loading errors
-    }
-  };
-
   const handleSaveEdit = async () => {
     const title = editTitle.trim();
     if (!title) {
@@ -1918,7 +1928,7 @@ export const LearnView = () => {
         onClick={handleContentClick}
         className='min-w-0 flex-1 h-[calc(100vh-72px)] overflow-auto px-4 py-6 lg:px-8 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden'
       >
-        <div className='mx-auto w-full max-w-[1000px]'>
+        <div className='mx-auto w-full max-w-[800px]'>
           <div className='relative mb-6'>
             {coverImagePath ? (
               <Thumbnail

@@ -531,15 +531,17 @@ func ListSharedCourses(userId uint) ([]Course, error) {
 		}
 		checkpointPercent := 0
 		narrationURL := ""
+		displayName := utils.ToTitleCase(folderName)
 		if IsVirtualSource(src) {
 			checkpointPercent = research.checkpointPercent(checkpoint)
 			narrationURL = research.NarrationURL()
+			displayName = utils.ImportedTitleCase(folderName)
 		}
 
 		shared = append(shared, Course{
 			DatabaseID:        databaseID,
 			ID:                folderName,
-			Name:              utils.ToTitleCase(folderName),
+			Name:              displayName,
 			CoverImagePath:    cover.String,
 			NarrationURL:      narrationURL,
 			Language:          language.String,

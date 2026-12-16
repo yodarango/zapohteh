@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { API_BASE, API_GET_SUBJECTS, ROUTE_AUDIBLES } from "@constants";
-import { CategoryTree, CompletionButton, ContentRating, ContentLinks, ContentCardLinks, useContentCardLinks, SubjectTagMarquee } from "@components/shared";
+import { CategoryTree, CompletionButton, ContentRating, ContentLinks, ContentCardBadge, ContentCardLinks, useContentCardLinks, SubjectTagMarquee } from "@components/shared";
 import { Button, ConfirmationModal, Input, Select, Switch, Tabs, TabItem, Tooltip } from "@ds";
 import { authHeaders, useGet } from "@utils";
 import { SubjectFilter } from "@components/shared/SubjectFilter";
@@ -55,12 +55,16 @@ export function AudiblesView() {
         <div className='relative aspect-square overflow-hidden rounded-xl bg-dr-accent-light'>
           <Link to={`${ROUTE_AUDIBLES}/${item.id}/audioplayer`} aria-label={`Play ${item.title}`} className='flex h-full w-full items-center justify-center text-dr-accent hover:bg-dr-accent/10'>{item.coverImagePath ? <img src={assetUrl(item.coverImagePath)} alt='' className='h-full w-full object-cover' /> : <ion-icon name='headset-outline' className='text-6xl' aria-hidden='true' />}</Link>
           <CompletionButton kind='audible' id={item.id} className='absolute right-2 top-2 z-10' />
+          <Link to={`${ROUTE_AUDIBLES}/${item.id}/edit`} aria-label={`Edit ${item.title}`} title='Edit audible' className='absolute right-14 top-2 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white text-dr-accent shadow-sm transition-colors hover:bg-dr-accent-light focus-visible:outline-2 focus-visible:outline-dr-accent'><ion-icon name='create-outline' className='text-xl' aria-hidden='true' /></Link>
+          <ContentCardBadge label={item.materialType} className='right-2 top-14' />
         </div>
         <Tooltip align='auto' className='mt-2 w-full min-w-0 font-semibold text-dr-text' hoverTrigger={<span tabIndex={0} className='block w-full truncate'>{item.title}</span>}>{item.title}</Tooltip>
         <SubjectTagMarquee subjects={(item.subjectIds || []).map((id) => subjects.find((entry) => entry.id === id)).filter(Boolean)} className='mt-2 text-sm' />
         <ContentRating contentType='audible' contentId={item.id} label={`Your rating for ${item.title}`} />
-        <div className='mt-auto pt-2'><ContentCardLinks kind='audible' id={item.id} title={item.title} groups={linkGroups} /></div>
-        <Button danger type='button' className='mt-2 w-full gap-2' onClick={() => setDeleting(item)} aria-label={`Delete ${item.title}`}><ion-icon name='trash-outline' aria-hidden='true' />Delete</Button>
+        <div className='mt-auto flex items-center justify-start gap-1 pt-2'>
+          <ContentCardLinks kind='audible' id={item.id} title={item.title} groups={linkGroups} />
+          <button type='button' className='flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-dr-danger shadow-none focus-visible:outline-2 focus-visible:outline-dr-danger' onClick={() => setDeleting(item)} aria-label={`Delete ${item.title}`} title={`Delete ${item.title}`}><ion-icon name='trash-outline' className='text-lg' aria-hidden='true' /></button>
+        </div>
       </article>)}
     </div>}
     <ConfirmationModal open={!!deleting} onClose={() => setDeleting(null)} onConfirm={deleteAudible} title='Delete audible' message={deleting ? `Delete "${deleting.title}"? This action cannot be undone.` : ""} confirmText='Delete' confirmVariant='danger' isLoading={deleteBusy} />

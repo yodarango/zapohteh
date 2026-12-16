@@ -167,8 +167,9 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 	title := strings.TrimSpace(r.FormValue("title"))
 	if title == "" {
 		name := filepath.Base(strings.ReplaceAll(info.Filename, "\\", "/"))
-		title = strings.TrimSpace(strings.Join(strings.Fields(strings.NewReplacer("_", " ", "-", " ").Replace(strings.TrimSuffix(name, filepath.Ext(name)))), " "))
+		title = strings.TrimSuffix(name, filepath.Ext(name))
 	}
+	title = utils.ImportedTitleCase(title)
 	var subjectIDs []int64
 	for _, raw := range r.MultipartForm.Value["subjectIds"] {
 		subject, err := strconv.ParseInt(raw, 10, 64)

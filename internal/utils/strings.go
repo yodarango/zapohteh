@@ -73,6 +73,38 @@ func ToTitleCase(s string) string {
 	return strings.Join(words, " ")
 }
 
+// ImportedTitleCase turns filename and URL slug separators into readable words.
+// Short connecting words stay lowercase except at the start or end of a title
+// or immediately after a colon. Existing uppercase acronyms are preserved.
+func ImportedTitleCase(s string) string {
+	words := strings.Fields(strings.NewReplacer("-", " ", "_", " ").Replace(s))
+	minor := map[string]bool{
+		"a": true, "an": true, "and": true, "as": true, "at": true,
+		"but": true, "by": true, "for": true, "in": true, "nor": true,
+		"of": true, "on": true, "or": true, "per": true, "the": true,
+		"to": true, "via": true, "vs": true, "with": true, "yet": true,
+	}
+	for i, word := range words {
+		lower := strings.ToLower(word)
+		if minor[lower] && i > 0 && i < len(words)-1 && !strings.HasSuffix(words[i-1], ":") {
+			words[i] = lower
+			continue
+		}
+		if length := len([]rune(word)); length > 1 && length <= 4 && word == strings.ToUpper(word) && word != lower {
+			continue
+		}
+		runes := []rune(lower)
+		for j, r := range runes {
+			if unicode.IsLetter(r) {
+				runes[j] = unicode.ToUpper(r)
+				break
+			}
+		}
+		words[i] = string(runes)
+	}
+	return strings.Join(words, " ")
+}
+
 /**************************************************************************************
 * SanitizeFilename strips characters that are unsafe for file and folder names,
 * keeping letters, numbers, spaces, dashes and underscores. The result is trimmed

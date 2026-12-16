@@ -337,14 +337,16 @@ func ListCourses(userId uint) ([]Course, error) {
 		}
 		checkpointPercent := 0
 		narrationURL := ""
+		displayName := utils.ToTitleCase(name)
 		if IsVirtualSource(source) {
 			checkpointPercent = research.checkpointPercent(checkpoints[name])
 			narrationURL = research.NarrationURL()
+			displayName = utils.ImportedTitleCase(name)
 		}
 		courses = append(courses, Course{
 			DatabaseID:        databaseIDs[name],
 			ID:                name,
-			Name:              utils.ToTitleCase(name),
+			Name:              displayName,
 			CoverImagePath:    coverPaths[name],
 			NarrationURL:      narrationURL,
 			Language:          languages[name],

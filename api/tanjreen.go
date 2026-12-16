@@ -133,7 +133,7 @@ func TanjreenImportHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	title := utils.SanitizeFilename(strings.Join(strings.Fields(strings.NewReplacer("_", " ", "-", " ").Replace(stem)), " "))
+	title := utils.SanitizeFilename(utils.ImportedTitleCase(stem))
 	if title == "" || strings.EqualFold(title, "images") {
 		sendJobResponse(w, 400, nil, "The audio filename cannot be used as a title")
 		return

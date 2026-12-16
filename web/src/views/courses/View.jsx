@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { ContentRating, CompletionButton, ContentCardLinks, useContentCardLinks, SubjectTagMarquee } from "@components/shared";
+import { ContentRating, CompletionButton, ContentCardBadge, ContentCardLinks, useContentCardLinks, SubjectTagMarquee } from "@components/shared";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Loading,
@@ -82,9 +82,13 @@ const ReadingProgress = ({ course, completed }) => {
  */
 const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarration, linkGroups }) => {
   const [completed, setCompleted] = useState(course.isRead ?? false);
+  // eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape.
+  const deleteLabel = `Delete ${course.name}`;
   return (
   <div className='group relative flex flex-col gap-3 rounded-2xl border border-dr-border bg-dr-surface p-4 transition-colors hover:border-dr-accent'>
     <CompletionButton kind={isVirtualSource(course.source) ? "virtual" : "course"} id={course.databaseId || course.id} byTitle={!course.databaseId} onStatusChange={setCompleted} className='absolute right-6 top-6 z-10' />
+    {course.role !== "collaborator" && <Link to={lessonPath(course.id, course.source)} state={{ openEdit: true }} aria-label={`Edit ${course.name}`} title={isVirtualSource(course.source) ? "Edit Virtual" : "Edit course"} className='absolute right-18 top-6 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white text-dr-accent shadow-sm transition-colors hover:bg-dr-accent-light focus-visible:outline-2 focus-visible:outline-dr-accent'><ion-icon name='create-outline' className='text-xl' aria-hidden='true' /></Link>}
+    <ContentCardBadge label={isVirtualSource(course.source) ? course.materialType : "Course"} className='right-6 top-[4.5rem]' />
     <Link
       to={lessonPath(course.id, course.source)}
       className='flex flex-col gap-3'
@@ -175,37 +179,38 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, onPlayNarr
       </Button>
     )}
 
-    {/* eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape. */}
-    {isVirtualSource(course.source) && <div className='flex justify-center'><span className='rounded-full border border-black/80 bg-transparent px-3 py-0.5 text-center text-xs font-medium capitalize text-black/80'>{course.materialType || "Unclassified"}</span></div>}
-    {/* eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape. */}
-    <ContentCardLinks kind={isVirtualSource(course.source) ? "virtual" : "course"} id={course.databaseId} title={course.name} groups={linkGroups} includeLinked={course.role !== "collaborator"} />
-    {onLeave ? (
-      <Button
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          onLeave(course);
-        }}
-        className='w-full'
-        secondary
-      >
-        <ion-icon name='exit-outline' className='text-lg' />
-        Leave
-      </Button>
-    ) : (
-      <Button
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          onDelete(course);
-        }}
-        className='w-full'
-        danger
-      >
-        <ion-icon name='trash-outline' className='text-lg' />
-        Delete
-      </Button>
-    )}
+    <div className='flex items-center justify-start gap-1'>
+      {/* eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape. */}
+      <ContentCardLinks kind={isVirtualSource(course.source) ? "virtual" : "course"} id={course.databaseId} title={course.name} groups={linkGroups} includeLinked={course.role !== "collaborator"} />
+      {onLeave ? (
+        <Button
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onLeave(course);
+          }}
+          className='w-full'
+          secondary
+        >
+          <ion-icon name='exit-outline' className='text-lg' />
+          Leave
+        </Button>
+      ) : (
+        <button
+          type='button'
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onDelete(course);
+          }}
+          className='flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-dr-danger shadow-none focus-visible:outline-2 focus-visible:outline-dr-danger'
+          aria-label={deleteLabel}
+          title={deleteLabel}
+        >
+          <ion-icon name='trash-outline' className='text-lg' aria-hidden='true' />
+        </button>
+      )}
+    </div>
   </div>
   );
 };
