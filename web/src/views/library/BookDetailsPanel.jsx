@@ -59,7 +59,7 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersG
     } catch (err) { setError(err.message); } finally { setBusy(""); }
   };
   const regenerate = async () => {
-    if (busy || !draft.originalImageId || !draft.title.trim() || !draft.author.trim()) return;
+    if (busy || (!draft.originalImageId && !artistic) || !draft.title.trim() || !draft.author.trim()) return;
     const controller = new AbortController(); request.current = controller;
     setBusy("Regenerating cover…"); setError(""); setNotice("");
     try {
@@ -115,6 +115,7 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersG
     },
   }));
   const subjects = (editing ? draft.categoryIds : book.categoryIds).map((id) => categories.find((category) => category.id === id)).filter(Boolean);
+  const regenerating = busy === "Regenerating cover…";
 
   return <aside ref={panel} aria-label='Book details' className={modal ? 'flex min-w-0 flex-col' : `relative sticky top-0 z-auto flex h-[calc(100vh-72px)] shrink-0 flex-col border-l border-dr-border bg-dr-surface ${open ? "p-3" : "w-14 p-[3px]"}`} style={modal ? undefined : open ? editing ? { width, maxWidth: "calc(100% - 56px)" } : { width: "min(30%, 400px)", minWidth: "min(260px, calc(100% - 56px))" } : undefined}>
     {!modal && open && editing && <div role='separator' aria-label='Resize book details' aria-orientation='vertical' aria-valuemin={Math.min(260, Math.max(0, (panel.current?.parentElement?.clientWidth || 316) - 56))} aria-valuemax={Math.min(700, Math.max(0, (panel.current?.parentElement?.clientWidth || 756) - 56))} aria-valuenow={width} tabIndex={0}
@@ -145,7 +146,7 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersG
         <fieldset disabled={!!busy || chapterSaving} className='space-y-4'>
           <div className='relative mx-auto w-full max-w-48'>
             <LibraryImage id={draft.coverImageId} alt={`Cover of ${draft.title}`} className='aspect-[2/3] w-full rounded-lg bg-dr-bg shadow-md' />
-            <button type='button' onClick={regenerate} disabled={!draft.originalImageId || !draft.title.trim() || !draft.author.trim()} aria-label='Regenerate book cover' title={draft.originalImageId ? "Regenerate book cover" : "Upload a cover photo to enable regeneration"} className='absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-lg border border-dr-border bg-dr-surface text-dr-accent shadow-sm hover:bg-dr-surface-light disabled:opacity-50'><ion-icon name='refresh-outline' className='text-xl' aria-hidden='true' /></button>
+            <button type='button' onClick={regenerate} disabled={(!draft.originalImageId && !artistic) || !draft.title.trim() || !draft.author.trim()} aria-label={regenerating ? "Regenerating book cover" : "Regenerate book cover"} aria-busy={regenerating} title={regenerating ? "Regenerating book cover" : !draft.originalImageId && !artistic ? "Upload a cover photo or allow artistic AI cover" : "Regenerate book cover"} className='absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-lg border border-dr-border bg-dr-surface text-dr-accent shadow-sm hover:bg-dr-surface-light disabled:opacity-50'><ion-icon name={regenerating ? "sync-outline" : "refresh-outline"} className={regenerating ? "animate-spin text-xl" : "text-xl"} aria-hidden='true' /></button>
           </div>
           <LibraryField label='Upload thumbnail' hint='JPEG or PNG, up to 10 MB. A compressed copy is retained for AI regeneration.'><Input type='file' accept='image/jpeg,image/png' onChange={(event) => { upload(event.target.files?.[0]); event.target.value = ""; }} className='text-xs' /></LibraryField>
           <div className='flex items-center gap-3 text-sm'><Switch id='edit-book-artistic-cover' size='small' checked={artistic} onChange={setArtistic} disabled={!!busy} /><label htmlFor='edit-book-artistic-cover'>Allow original artistic artwork for a book without an illustrated cover.</label></div>

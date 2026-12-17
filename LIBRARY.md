@@ -155,7 +155,11 @@ formats are validated; unknown or invalid AI edition data stays blank. Edition
 identity and generated artwork are not guaranteed correct. The UI labels AI
 reconstructions/artistic covers and retains a compressed copy of the uploaded photograph. A separate,
 explicit checkbox permits original artistic cover artwork for old books without
-an illustrated cover. Generation failures do not discard identified metadata.
+an illustrated cover. On an existing book, selecting “Allow artistic AI cover” also
+enables cover generation without a reference photo. The title and author are sent
+to the image provider, and the result is original artwork, not an authenticated
+historical cover. When a reference photo exists it remains the input to image editing.
+Generation failures do not discard identified metadata.
 Chapter summaries are AI suggestions, not verified book text: they may be inaccurate
 or unavailable, and should be reviewed against the actual edition. The model is
 instructed to leave them empty when it cannot identify the chapters reliably. Users
@@ -175,7 +179,7 @@ available for the edition, and generation may take longer for books with many ch
 Use the existing `OPEN_AI`, `OPENAI_MODEL`, `OPENAI_IMAGE_MODEL`,
 `OPENAI_RESPONSES_URL`, and `OPENAI_IMAGE_URL` configuration. The configured text
 model must support image input, web search and structured outputs; the image model must support
-reference-image editing, PNG output, and portrait `1024x1536` images. Optionally set
+reference-image editing and text-to-image generation, PNG output, and portrait `1024x1536` images. Optionally set
 `OPENAI_IMAGE_EDIT_URL` to override the edit endpoint; otherwise it is derived from
 the existing generation endpoint by replacing `/generations` with `/edits`.
 API keys remain server-side. Photos are sent to the configured AI provider only

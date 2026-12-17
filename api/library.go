@@ -964,13 +964,22 @@ func LibraryAIHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 200, result, "")
 		return
 	}
-	data, err := loadLibraryImage(r, input.ImageID)
-	if err != nil {
-		sendJobResponse(w, 404, nil, "Cover photograph not found")
+	action := r.PathValue("action")
+	if action != "identify" && action != "cover" {
+		sendJobResponse(w, 404, nil, "AI action not found")
 		return
 	}
+	var data []byte
+	if action == "identify" || input.ImageID != "" || !input.Artistic {
+		var err error
+		data, err = loadLibraryImage(r, input.ImageID)
+		if err != nil {
+			sendJobResponse(w, 404, nil, "Cover photograph not found")
+			return
+		}
+	}
 	service := lib.NewOpenAIService()
-	if r.PathValue("action") == "identify" {
+	if action == "identify" {
 		result, err := service.IdentifyBook(r.Context(), data)
 		if err != nil {
 			sendJobResponse(w, 502, nil, err.Error())
@@ -989,10 +998,6 @@ func LibraryAIHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 200, result, "")
 		return
 	}
-	if r.PathValue("action") != "cover" {
-		sendJobResponse(w, 404, nil, "AI action not found")
-		return
-	}
 	if strings.TrimSpace(input.Title) == "" || strings.TrimSpace(input.Author) == "" || utf8.RuneCountInString(input.Title) > 500 || utf8.RuneCountInString(input.Author) > 500 {
 		sendJobResponse(w, 400, nil, "Enter the title and author before generating a cover")
 		return
@@ -1001,7 +1006,13 @@ func LibraryAIHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 502, nil, err.Error())
 		return
 	}
-	generated, err := service.ReconstructBookCover(r.Context(), data, input.Title, input.Author, input.Artistic)
+	var generated []byte
+	var err error
+	if input.ImageID == "" && input.Artistic {
+		generated, err = service.GenerateArtisticBookCover(r.Context(), input.Title, input.Author)
+	} else {
+		generated, err = service.ReconstructBookCover(r.Context(), data, input.Title, input.Author, input.Artistic)
+	}
 	if err != nil {
 		sendJobResponse(w, 502, nil, err.Error())
 		return

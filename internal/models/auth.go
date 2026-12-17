@@ -128,8 +128,9 @@ func Authenticate(next http.HandlerFunc) http.HandlerFunc {
 
 		// add the user to the context
 		ctx := context.WithValue(r.Context(), constants.USER_CONTEXT_AUTH_KEY, user)
+		r = r.WithContext(ctx)
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
-			locked, err := creationReviewLocked(r.WithContext(ctx), user.Id)
+			locked, err := creationReviewLocked(r, user.Id)
 			if err != nil {
 				http.Error(w, "Could not verify content review status", http.StatusInternalServerError)
 				return
@@ -141,7 +142,7 @@ func Authenticate(next http.HandlerFunc) http.HandlerFunc {
 				return
 			}
 		}
-		next(w, r.WithContext(ctx))
+		next(w, r)
 
 	}
 }
