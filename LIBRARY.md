@@ -58,11 +58,21 @@ it reviewed to unlock editing, excerpts, ratings and read status, or discard it 
 delete the book and its unshared stored cover and original image. Existing books and
 the default single-photo workflow are unchanged.
 
+New books offer automatic AI chapter research, enabled by default for manual,
+single-cover, cover-batch and reference creation. Turn the switch off before
+starting to skip it. Existing chapter entries are preserved rather than replaced.
+Single-book creation still saves the book if research fails; queued items can be
+retried. Research may return no chapters when the edition cannot be verified.
+
 New books, courses and Virtuals offer automatic subject selection, enabled by
-default. After creation, the configured AI provider receives the item details
-and one level of the user's subject tree at a time, traversing selected branches
-to choose at most five leaf subjects. Manually selected subjects are preserved,
-so the total including manual choices may exceed five. AI suggestions may be
+default. After a book is saved, its title, author, description, ISBN, publication
+date, existing subject IDs, and the complete subject hierarchy are sent together
+to the configured AI provider. AI suggestions are limited to leaf subjects, at
+most three subjects total including manual selections, and no siblings (including
+root subjects). Existing manual selections are preserved, even if they already
+exceed the limit or violate those rules; no conflicting suggestions are added.
+Course and Virtual classification still traverses one level at a time and chooses
+at most five leaves in addition to manual selections. AI suggestions may be
 inaccurate and can be edited afterward. Book classification runs in a separate
 request; keep the creation page open until it finishes. Batch photos are
 classified sequentially while their queue remains open. Classification failure
@@ -112,13 +122,16 @@ must have those children moved or deleted before it can be removed.
 
 ## AI setup and behavior
 
-The From reference tab accepts a Chicago, Turabian, APA, MLA or other book
-reference, including just a title and author. The reference is sent to the
-configured AI provider, which uses web search to identify the cited edition or,
-when none is specified, the most recent matching edition it can find. Results
-are suggestions rather than verified catalog records; review them before saving.
-Missing or uncertain optional edition details do not prevent saving. AI requests
-may incur costs, and manual entry remains available if identification fails.
+The From reference tab accepts one or more Chicago, Turabian, APA, MLA or other
+references, one per line; blank lines are ignored. References can contain just a
+title and author. Each is sent to the configured AI provider for identification,
+then saved for review, optionally classified, and supplied with a likely cover from
+Open Library. The ISBN is tried first; otherwise search results must match the title
+and author and may represent another edition. The cover is compressed and sent to
+the AI provider for reconstruction. The original and reconstructed covers are
+retained, and results must be reviewed. The queue runs sequentially in the browser;
+keep the page open. Failed items can be retried from their last completed stage or
+removed; already saved books remain in the library. AI requests may incur costs.
 
 The default creation tab accepts a cover photo, then performs three separate steps:
 
@@ -168,6 +181,7 @@ All routes are authenticated and owner-scoped:
 
 - `GET /api/library`: books, shared subjects (in `categories`), memberships, lists, allowed list icons.
 - `POST /api/library/books`; `PUT`/`DELETE /api/library/books/{id}`.
+- `POST /api/library/books/{id}/web-cover` and `POST /api/library/books/{id}/reconstructed-cover` attach a catalog cover and its reconstruction to a book awaiting review.
 - `PUT /api/library/books/{id}/chapters`: replace only that book's chapter summaries.
 - `GET`/`POST /api/library/books/{id}/excerpts`; `PUT`/`DELETE /api/library/books/{id}/excerpts/{excerptId}`. POST accepts JSON for manual entries or multipart `file`, `content`, and `pageReference` for a photo-backed entry.
 - `POST /api/library/books/{id}/excerpts/ocr`: multipart `file`, returns editable OCR text without saving an excerpt.

@@ -5,6 +5,7 @@ import { CategoryTree } from "@components/shared";
 import { LibraryDialog, LibraryField } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
 import { BookBatch } from "./BookBatch";
+import { ReferenceBatch } from "./ReferenceBatch";
 import { libraryRequest } from "./libraryApi";
 import { useAppContext } from "@views/context/appContextProvider";
 
@@ -18,11 +19,10 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [warning, setWarning] = useState("");
-  const [reference, setReference] = useState("");
-  const [referenceReady, setReferenceReady] = useState(false);
   const [artistic, setArtistic] = useState(false);
   const [batch, setBatch] = useState(false);
   const [autoSubjects, setAutoSubjects] = useState(true);
+  const [autoChapters, setAutoChapters] = useState(true);
   const [batchPending, setBatchPending] = useState(false);
   const [aiDetailsReady, setAiDetailsReady] = useState(false);
   const [aiDetailsOpen, setAiDetailsOpen] = useState(false);
@@ -57,6 +57,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
     const result = await libraryRequest("/ai/chapters", { method: "POST", body: JSON.stringify({ title: metadata.title, author: metadata.author, isbn: metadata.isbn || "", publicationDate: metadata.publicationDate || "" }), signal });
     if (result.chapters.length) update("chapters", result.chapters);
     if (result.warning || !result.chapters.length) setWarning(result.warning || "AI could not reliably identify chapters for this edition.");
+    return result;
   };
 
   const upload = async (file, identify, retry = null) => {
@@ -67,7 +68,6 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
     }
     if (identify && !retry) {
       setCoverPhoto(file);
-      setReferenceReady(false);
       setAiDetailsReady(false);
       setAiDetailsOpen(false);
     }
@@ -93,8 +93,6 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
           metadata = Object.fromEntries(Object.entries(result).filter(([key]) => key !== "warning"));
           setForm((current) => ({ ...current, ...metadata }));
           identified = true;
-          // Keep cover identification fast and reliable. Chapter research is
-          // available from the details panel and must not block cover creation.
         }
         // Do not block book creation on synchronous image generation. A proxy
         // such as Cloudflare can time out before the AI cover is ready. The
@@ -138,22 +136,6 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
     finally { activeRequest.current = null; setBusy(""); }
   };
 
-  const identifyReference = async (event) => {
-    event.preventDefault();
-    if (busy || !reference.trim()) return;
-    const controller = new AbortController(); activeRequest.current = controller;
-    setBusy("Identifying book from reference…"); setError(""); setWarning("");
-    try {
-      const result = await libraryRequest("/ai/reference", { method: "POST", body: JSON.stringify({ reference: reference.trim() }), signal: controller.signal });
-      setForm((current) => ({ ...current, title: result.title || "", author: result.author || "", description: result.description || "", isbn: result.isbn || "", publicationDate: result.publicationDate || "", coverImageId: "", originalImageId: "", chapters: [] }));
-      setGenerated(null); setCoverKind("photo"); setAiDetailsReady(false); setPhotoRetry(null); setCoverPhoto(null);
-      setWarning(result.warning || "Review the identified book and edition before saving.");
-      setReferenceReady(true);
-    } catch (err) {
-      if (err.name !== "AbortError") setError(err.message);
-    } finally { activeRequest.current = null; setBusy(""); }
-  };
-
   const save = async (event) => {
     event.preventDefault(); if (busy) return;
     setPhotoRetry(null);
@@ -166,6 +148,18 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
     let saved;
     try {
       const payload = Object.fromEntries(Object.keys(blank).map((key) => [key, form[key]]));
+      if (!book && autoChapters && !payload.chapters.length) {
+        try {
+          const result = await generateChapters(payload);
+          payload.chapters = result.chapters;
+          if (result.warning || !result.chapters.length) {
+            showToast({ type: "danger", message: result.warning || "AI could not reliably identify chapters for this edition." });
+          }
+        } catch (err) {
+          showToast({ type: "danger", message: `Chapter generation failed: ${err.message}. The book will be saved without generated chapters.` });
+        }
+      }
+      setBusy("Saving book…");
       saved = await libraryRequest(`/books${book ? `/${book.id}` : ""}`, { method: book ? "PUT" : "POST", body: JSON.stringify(payload) });
     } catch (err) { setError(err.message); setBusy(""); }
     if (!saved) return;
@@ -178,12 +172,12 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
   };
 
   const aiAccordion = !book && tab === "ai" && aiDetailsReady;
-  const showBookDetails = book || tab === "manual" || (tab === "reference" && referenceReady) || (aiAccordion && aiDetailsOpen);
+  const showBookDetails = book || tab === "manual" || (aiAccordion && aiDetailsOpen);
   const readyToSave = !!form.title.trim() && !!form.author.trim() && form.chapters.every((chapter) => chapter.title.trim() && chapter.summary.trim());
-  const saving = busy === "Saving book…" || busy === "Selecting subjects with AI…";
+  const saving = busy === "Saving book…" || busy === "Selecting subjects with AI…" || (!book && autoChapters && busy === "Researching chapter summaries…");
 
   return (
-    <LibraryDialog title={book ? "Edit book" : "Add to My Library"} onClose={onClose} busy={!!busy} inline={inline}>
+    <LibraryDialog title={book ? "Edit book" : "Add to My Library"} onClose={onClose} busy={!!busy || batchPending} inline={inline}>
       {!book && <div role='tablist' aria-label='Book entry method' className='mb-5 flex flex-wrap gap-2 border-b border-dr-border pb-3'>
         {[{ id: "manual", label: "Manual entry", icon: "create-outline" }, { id: "ai", label: "AI from cover", icon: "camera-outline" }, { id: "reference", label: "From reference", icon: "document-text-outline" }].map((item) => (
           <button key={item.id} id={`book-tab-${item.id}`} role='tab' aria-selected={tab === item.id} aria-controls='book-entry-panel' type='button' disabled={!!busy || batchPending} onClick={() => setTab(item.id)} className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${tab === item.id ? "bg-dr-accent-light text-dr-accent" : "text-dr-text-muted"}`}>
@@ -191,18 +185,15 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
           </button>
         ))}
       </div>}
+      {!book && <div className='mb-4 flex items-center gap-3 text-sm'><Switch id='book-auto-chapters' size='small' checked={autoChapters} disabled={!!busy || batchPending} onChange={setAutoChapters} /><label htmlFor='book-auto-chapters'>Automatically generate chapter summaries with AI</label></div>}
+      {!book && autoChapters && <p className='mb-4 text-xs text-dr-text-muted'>The title, author and available edition details are sent to the configured AI provider for research. Results may be inaccurate or unavailable; existing chapter entries are kept.</p>}
       {!book && <div className='mb-4 flex items-center gap-3 text-sm'><Switch id='book-auto-subjects' size='small' checked={autoSubjects} disabled={!!busy || batchPending} onChange={setAutoSubjects} /><label htmlFor='book-auto-subjects'>Automatically select subjects with AI after saving</label></div>}
-      {!book && autoSubjects && <p className='mb-4 text-xs text-dr-text-muted'>Subject names and book details are sent to the configured AI provider. Manual selections are kept.</p>}
+      {!book && autoSubjects && <p className='mb-4 text-xs text-dr-text-muted'>The complete subject hierarchy and book details are sent to the configured AI provider after saving. AI selects up to three subjects total, only leaf subjects and never siblings. Manual selections are kept.</p>}
       <div id='book-entry-panel' role={book ? undefined : "tabpanel"} aria-labelledby={book ? undefined : `book-tab-${tab}`}>
         {!book && tab === "ai" && <div className='mb-4 flex items-center gap-3 text-sm'><Switch id='book-batch-processing' size='small' checked={batch} disabled={!!busy || batchPending} onChange={setBatch} /><label htmlFor='book-batch-processing'>Batch processing</label></div>}
-        {batch && tab === "ai" && <BookBatch onPendingChange={setBatchPending} autoSubjects={autoSubjects} />}
+        {batch && tab === "ai" && <BookBatch onPendingChange={setBatchPending} autoSubjects={autoSubjects} autoChapters={autoChapters} />}
         {(!batch || tab !== "ai") && <>
-        {!book && tab === "reference" && <form onSubmit={identifyReference} className='mb-5 space-y-3 rounded-xl border border-dashed border-dr-border bg-dr-bg p-4'>
-          <h3 className='font-semibold'>Start with a book reference</h3>
-          <p className='text-sm text-dr-text-muted'>Paste a Chicago, Turabian, APA, MLA, or other reference. A title and author are enough. If no edition is specified, AI looks for the most recent matching edition. The reference is sent to the configured AI provider for research; review the result before saving.</p>
-          <LibraryField label='Book reference'><TextArea required disabled={!!busy} minRows={4} maxCharacters={10000} value={reference} onChange={(event) => { setReference(event.target.value); setReferenceReady(false); setWarning(""); }} /></LibraryField>
-          <Button secondary type='submit' disabled={!!busy || !reference.trim()}>{referenceReady ? "Identify again" : "Identify book"}</Button>
-        </form>}
+        {!book && tab === "reference" && <ReferenceBatch autoSubjects={autoSubjects} autoChapters={autoChapters} onPendingChange={setBatchPending} />}
         {tab === "ai" && !busy && <section className='mb-5 rounded-xl border border-dashed border-dr-border bg-dr-bg p-4'>
           <h3 className='font-semibold'>Start with a cover photograph</h3>
           <p className='my-2 text-sm text-dr-text-muted'>Photograph the front cover clearly. AI proposes the book details, and the source photo is kept as the initial cover. You can optionally generate a flat reconstruction after the details are ready. Verify all results; an exact replica is not guaranteed. A compressed copy of your photo is retained.</p>
@@ -229,7 +220,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
           <p>{error}</p>
           {tab === "ai" && photoRetry && !busy && <button type='button' onClick={() => upload(photoRetry.file, true, photoRetry)} className='mt-2 font-semibold underline'>Retry</button>}
         </div>}
-        {(book || tab === "manual" || aiAccordion || (tab === "reference" && referenceReady)) && <form onSubmit={save} className='space-y-5'>
+        {(book || tab === "manual" || aiAccordion) && <form onSubmit={save} className='space-y-5'>
         {aiAccordion && <div className='overflow-hidden rounded-xl border border-dr-border bg-dr-surface'>
           <button type='button' aria-expanded={aiDetailsOpen} aria-controls='ai-book-details' onClick={() => setAiDetailsOpen((open) => !open)} className='flex w-full items-center gap-3 p-3 text-left transition-colors hover:bg-dr-surface-light'>
             <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${readyToSave ? "bg-green-100 text-green-700" : "bg-dr-danger/10 text-dr-danger"}`} aria-label={readyToSave ? "Book information is ready" : "Book information needs attention"}><ion-icon name={readyToSave ? 'checkmark-outline' : 'alert-outline'} aria-hidden='true' /></span>
@@ -263,7 +254,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
           <fieldset disabled={!!busy} className='space-y-3'>
             <div className='flex flex-wrap items-center justify-between gap-3'>
               <div><h3 className='font-semibold'>Chapter summaries</h3><p className='text-xs text-dr-text-muted'>AI suggestions may be incomplete or inaccurate. Review them against your edition.</p></div>
-              <Button secondary type='button' disabled={!form.title.trim() || !form.author.trim()} onClick={retryChapters}>{form.chapters.length ? "Regenerate with AI" : "Generate with AI"}</Button>
+              {(book || !autoChapters || form.chapters.length > 0) && <Button secondary type='button' disabled={!form.title.trim() || !form.author.trim()} onClick={retryChapters}>{form.chapters.length ? "Regenerate with AI" : "Generate with AI"}</Button>}
             </div>
             {form.chapters.map((chapter, index) => <div key={index} className='space-y-2 rounded-xl border border-dr-border p-3'>
               <div className='flex items-center justify-between gap-2'><span className='text-sm font-semibold'>Chapter {index + 1}</span><button type='button' onClick={() => update("chapters", form.chapters.filter((_, i) => i !== index))} className='text-sm text-dr-danger'>Remove</button></div>

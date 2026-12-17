@@ -8,6 +8,8 @@ export async function libraryRequest(path = "", options = {}) {
     "/ai/reference": "identifying the book from the reference",
     "/ai/chapters": "researching chapter summaries",
     "/ai/cover": "generating the AI cover",
+    ...(path.endsWith("/web-cover") ? { [path]: "finding a web cover" } : {}),
+    ...(path.endsWith("/reconstructed-cover") ? { [path]: "saving the reconstructed cover" } : {}),
   }[path] || "processing the library request";
   let response;
   try {
