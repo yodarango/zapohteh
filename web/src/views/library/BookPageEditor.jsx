@@ -1,0 +1,90 @@
+/* eslint-disable react/prop-types */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Checkbox } from "@ds";
+import { libraryRequest } from "./libraryApi";
+
+const fields = ["title", "author", "description", "isbn", "publicationDate", "location", "coverImageId", "originalImageId", "categoryIds", "listIds"];
+export const iconButton = "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-dr-text-muted hover:bg-dr-surface-light hover:text-dr-text disabled:opacity-40";
+
+// The metadata endpoint replaces the entire record, so page edits must share a queue.
+export function useBookPageEditor(book, onSaved) {
+  const [draft, setDraft] = useState(book);
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const draftRef = useRef(book), savedRef = useRef(book), dirty = useRef(new Set());
+  const timer = useRef(null), inFlight = useRef(false), saveRef = useRef(null), callback = useRef(onSaved), unmounted = useRef(false);
+  callback.current = onSaved;
+  useEffect(() => {
+    if (!book) return;
+    savedRef.current = book;
+    const next = { ...book };
+    dirty.current.forEach((key) => { next[key] = draftRef.current[key]; });
+    draftRef.current = next; setDraft(next);
+  }, [book]);
+  const save = useCallback(async () => {
+    clearTimeout(timer.current);
+    if (inFlight.current || !dirty.current.size) return;
+    const snapshot = { ...draftRef.current }, keys = [...dirty.current];
+    if (!snapshot.title.trim() || !snapshot.author.trim()) { setError("Title and author are required."); return; }
+    if (keys.includes("chapters") && snapshot.chapters.some((chapter) => !chapter.title.trim() || !chapter.summary.trim())) { setError("Enter a title and summary for every chapter before saving."); return; }
+    const currentPage = Number(snapshot.currentPage), totalPages = snapshot.totalPages === "" || snapshot.totalPages == null ? null : Number(snapshot.totalPages);
+    const progressChanged = keys.includes("currentPage") || keys.includes("totalPages");
+    if (progressChanged && (snapshot.currentPage === "" || !Number.isInteger(currentPage) || currentPage < 0 || currentPage > 1000000 || (totalPages === null && currentPage !== 0) || (totalPages !== null && (!Number.isInteger(totalPages) || totalPages < 1 || totalPages > 1000000 || currentPage > totalPages)))) { setError("Enter a valid current page and total. Set total pages in Other details."); return; }
+    inFlight.current = true; setStatus("Saving…"); setError("");
+    let failed = false;
+    try {
+      const payload = Object.fromEntries(fields.map((field) => [field, snapshot[field]]));
+      if (keys.includes("chapters")) payload.chapters = snapshot.chapters;
+      if (progressChanged) payload.progress = { currentPage, totalPages };
+      const result = await libraryRequest(`/books/${book.id}`, { method: "PUT", body: JSON.stringify(payload) });
+      keys.forEach((key) => { if (draftRef.current[key] === snapshot[key]) dirty.current.delete(key); });
+      const updated = { ...savedRef.current, ...payload, coverKind: snapshot.coverKind, ...(result.progress ? { currentPage: result.progress.currentPage, totalPages: result.progress.totalPages, readingStarted: result.progress.started, isRead: result.progress.completed } : {}) };
+      delete updated.progress;
+      savedRef.current = updated; callback.current(updated);
+      if (result.progress) window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { ...result.progress, kind: "book" } }));
+      setStatus(dirty.current.size ? "Unsaved changes" : "Saved");
+    } catch (err) { failed = true; setError(`${err.message} Changes have not been saved.`); setStatus("Unsaved changes"); }
+    finally {
+      inFlight.current = false;
+      if (dirty.current.size && (!failed || [...dirty.current].some((key) => draftRef.current[key] !== snapshot[key]))) timer.current = setTimeout(() => saveRef.current(), unmounted.current ? 0 : 3000);
+    }
+  }, [book?.id]);
+  saveRef.current = save;
+  const change = useCallback((changes, immediate = false) => {
+    draftRef.current = { ...draftRef.current, ...changes }; setDraft(draftRef.current);
+    Object.keys(changes).forEach((key) => dirty.current.add(key));
+    setError(""); setStatus("Unsaved changes"); clearTimeout(timer.current);
+    timer.current = setTimeout(() => saveRef.current(), immediate ? 0 : 3000);
+  }, []);
+  useEffect(() => {
+    unmounted.current = false;
+    const warn = (event) => { if (dirty.current.size || inFlight.current) { event.preventDefault(); event.returnValue = ""; } };
+    const dirtyFields = dirty.current;
+    window.addEventListener("beforeunload", warn);
+    return () => { unmounted.current = true; window.removeEventListener("beforeunload", warn); clearTimeout(timer.current); if (dirtyFields.size && !inFlight.current) saveRef.current(); };
+  }, []);
+  return { draft, change, save, error, status };
+}
+
+export function BookListPicker({ lists, selectedIds, onChange, disabled }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef(null);
+  useEffect(() => {
+    const dismiss = (event) => { if (!root.current?.contains(event.target)) setOpen(false); };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, []);
+  const selected = lists.find((list) => selectedIds.includes(list.id));
+  return <div ref={root} className='relative shrink-0'>
+    <button type='button' disabled={disabled} aria-label='Choose book lists' title={selected ? `Lists: ${selected.name}` : "Choose book lists"} aria-expanded={open} onClick={() => setOpen(!open)} className={iconButton}><ion-icon name={selected?.icon || "list-outline"} className='text-xl' aria-hidden='true' /></button>
+    {open && <div className='absolute left-0 top-full z-30 w-56 space-y-2 rounded-xl border border-dr-border bg-dr-surface p-3 shadow-lg'><p className='text-sm font-semibold'>Lists</p>{lists.map((list) => <Checkbox key={list.id} checked={selectedIds.includes(list.id)} onChange={() => onChange(selectedIds.includes(list.id) ? selectedIds.filter((id) => id !== list.id) : [...selectedIds, list.id])} className='flex'><ion-icon name={list.icon} aria-hidden='true' />{list.name}</Checkbox>)}{!lists.length && <p className='text-sm text-dr-text-muted'>No lists yet.</p>}</div>}
+  </div>;
+}
+
+export function InlineBookField({ label, value, onSave, disabled, className = "" }) {
+  const [editing, setEditing] = useState(false);
+  const editable = useRef(null);
+  useEffect(() => { if (editing && editable.current) editable.current.focus(); }, [editing]);
+  const commit = () => { const next = editable.current?.textContent?.trim() || ""; if (!next || next.length > 500) return; onSave(next); setEditing(false); };
+  return <div className='flex min-w-0 items-start gap-1'><div key={editing ? "edit" : "view"} ref={editable} role={editing ? "textbox" : undefined} aria-label={editing ? label : undefined} aria-multiline={editing ? "false" : undefined} contentEditable={editing} suppressContentEditableWarning onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commit(); } if (event.key === "Escape") setEditing(false); }} className={`${className} min-w-0 break-words ${editing ? "rounded outline outline-1 outline-dr-accent" : ""}`}>{value}</div>{!disabled && (editing ? <><button type='button' onClick={commit} aria-label={`Save ${label}`} className={`${iconButton} text-green-600`}><ion-icon name='checkmark-outline' className='text-xl' aria-hidden='true' /></button><button type='button' onClick={() => setEditing(false)} aria-label={`Cancel editing ${label}`} className={iconButton}><ion-icon name='close-outline' className='text-xl' aria-hidden='true' /></button></> : <button type='button' onClick={() => setEditing(true)} aria-label={`Edit ${label}`} className={iconButton}><ion-icon name='pencil-outline' aria-hidden='true' /></button>)}</div>;
+}

@@ -398,7 +398,7 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 			sendJobResponse(w, 404, nil, "Book not found")
 			return
 		}
-		if needsReview && r.Method != http.MethodDelete {
+		if needsReview {
 			sendJobResponse(w, 409, nil, "Review this book before changing it")
 			return
 		}
@@ -542,14 +542,14 @@ func LibraryBookReviewHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 404, nil, "Book not found")
 		return
 	}
-	result, err := RouterConfig.DB.Conn.ExecContext(r.Context(), "UPDATE books SET review_required=0, review_warning=NULL WHERE id=? AND user_id=? AND review_required=1", id, libraryUser(r))
+	result, err := RouterConfig.DB.Conn.ExecContext(r.Context(), "UPDATE books SET review_required=0, review_warning=NULL WHERE id=? AND user_id=? AND review_required=1 AND NOT EXISTS (SELECT 1 FROM course_jobs WHERE result_book_id=books.id AND user_id=books.user_id AND status IN ('queued','running'))", id, libraryUser(r))
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not mark book reviewed")
 		return
 	}
 	count, err := result.RowsAffected()
 	if err != nil || count == 0 {
-		sendJobResponse(w, 404, nil, "Book not found or already reviewed")
+		sendJobResponse(w, 409, nil, "Book not found, already reviewed, or still being created")
 		return
 	}
 	sendJobResponse(w, 200, map[string]any{"id": id}, "")

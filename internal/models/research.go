@@ -46,6 +46,8 @@ type Research struct {
 	SourceContent string `json:"-"`
 	// SkipCoverGeneration is used when an import already has a cover.
 	SkipCoverGeneration bool `json:"-"`
+	// ReuseCoverDescription preserves a successful description across job retries.
+	ReuseCoverDescription bool `json:"-"`
 	// SourceImages holds the images extracted from the import source. Each
 	// Token matches an [IMAGE_N] marker in SourceContent.
 	SourceImages []SourceImage `json:"-"`
@@ -134,6 +136,7 @@ type Course struct {
 	Language          string     `json:"language"`
 	Source            string     `json:"source"`
 	MaterialType      string     `json:"materialType,omitempty"`
+	ReviewRequired    bool       `json:"reviewRequired"`
 	TotalChapters     int        `json:"totalChapters"`
 	ReadChapters      int        `json:"readChapters"`
 	CheckpointPercent int        `json:"checkpointPercent"`
@@ -192,6 +195,7 @@ func ListCourses(userId uint) ([]Course, error) {
 	sources := make(map[string]string)
 	materialTypes := make(map[string]string)
 	databaseIDs := make(map[string]int64)
+	reviewRequired := make(map[string]bool)
 	checkpoints := make(map[string]VirtualCheckpoint)
 	readAssets := make(map[int64]bool)
 	if ModelsRepo != nil && ModelsRepo.DB != nil && ModelsRepo.DB.Conn != nil {
@@ -218,7 +222,7 @@ func ListCourses(userId uint) ([]Course, error) {
 		rows, err := ModelsRepo.DB.Conn.Query(
 			`SELECT c.id, c.title, c.cover_image_path, c.created_at, c.completed_at, c.language, c.source, c.material_type,
 			 COALESCE(v.revision, ''), COALESCE(v.word_index, 0), COALESCE(v.word_count, 0),
-			 (d.course_id IS NOT NULL)
+			 (d.course_id IS NOT NULL), c.review_required
 			 FROM courses c LEFT JOIN virtual_checkpoints v ON v.course_id = c.id AND v.user_id = c.user_id
 			 LEFT JOIN course_documents d ON d.course_id = c.id
 			 WHERE c.user_id = ?`,
@@ -238,15 +242,17 @@ func ListCourses(userId uint) ([]Course, error) {
 			var materialType sql.NullString
 			var checkpoint VirtualCheckpoint
 			var hasDocument bool
-			if err := rows.Scan(&databaseID, &title, &path, &createdAt, &completedAt, &language, &source, &materialType, &checkpoint.Revision, &checkpoint.WordIndex, &checkpoint.WordCount, &hasDocument); err != nil {
+			var needsReview bool
+			if err := rows.Scan(&databaseID, &title, &path, &createdAt, &completedAt, &language, &source, &materialType, &checkpoint.Revision, &checkpoint.WordIndex, &checkpoint.WordCount, &hasDocument, &needsReview); err != nil {
 				rows.Close()
 				return nil, fmt.Errorf("failed to scan course: %w", err)
 			}
 			key := utils.SanitizeFilename(title)
-			if hasDocument && key != "" && key != imagesDirName {
+			if (hasDocument || needsReview) && key != "" && key != imagesDirName {
 				lessonNames[key] = struct{}{}
 			}
 			databaseIDs[key] = databaseID
+			reviewRequired[key] = needsReview
 			if checkpoint.Revision != "" {
 				checkpoints[key] = checkpoint
 			}
@@ -352,6 +358,7 @@ func ListCourses(userId uint) ([]Course, error) {
 			Language:          languages[name],
 			Source:            source,
 			MaterialType:      materialTypes[name],
+			ReviewRequired:    reviewRequired[name],
 			TotalChapters:     total,
 			ReadChapters:      readCount,
 			CheckpointPercent: checkpointPercent,
@@ -750,6 +757,9 @@ func (r *Research) writeBibliography() error {
 	}
 	return nil
 }
+
+// WriteBibliography compiles already saved chapter sources for resumable jobs.
+func (r *Research) WriteBibliography() error { return r.writeBibliography() }
 
 // ReadBibliography returns an empty string for older and imported lessons.
 func (r *Research) ReadBibliography() (string, error) {
@@ -1528,13 +1538,21 @@ func (r *Research) GenerateCoverImage() error {
 		r.OnCoverImage("description", "")
 	}
 
-	description, err := r.generateCoverImageDescription(title)
-	if err != nil {
-		return err
+	var description string
+	if r.ReuseCoverDescription {
+		if err := ModelsRepo.DB.Conn.QueryRow("SELECT COALESCE(cover_image_description,'') FROM courses WHERE user_id=? AND title=?", r.UserID, title).Scan(&description); err != nil {
+			return err
+		}
 	}
-
-	if err := r.SaveCoverImageDescription(title, description); err != nil {
-		return fmt.Errorf("failed to save cover image description: %w", err)
+	if description == "" {
+		var err error
+		description, err = r.generateCoverImageDescription(title)
+		if err != nil {
+			return err
+		}
+		if err := r.SaveCoverImageDescription(title, description); err != nil {
+			return fmt.Errorf("failed to save cover image description: %w", err)
+		}
 	}
 
 	if r.OnCoverImage != nil {

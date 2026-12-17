@@ -4,8 +4,9 @@ Run `go run ./cmd/migrate` before restarting the backend after upgrading. Migrat
 0021 adds per-book reading progress; existing read statuses are preserved.
 The book status button cycles from not started to in progress to finished and
 back to not started. Resetting clears the current page but keeps the total.
-In the book details editor (on the book page or from the library), enter the
-total number of pages for your edition and the current page, then save the book.
+On the book page, enter the total number of pages in Other details and the
+current page in the main content. Changes save automatically after three seconds.
+The library's edit dialog still uses its Save changes button.
 Saving a nonzero page starts the book; reaching the last page
 does not automatically finish it. Use the status button to finish it.
 
@@ -160,9 +161,9 @@ not send the cover photo or book text for that step.
 
 Newly generated summaries request an in-depth explanation, a main idea, and two
 clearly identified real-life examples per chapter. Each summary can contain up to
-8,000 characters. On an existing book page, generated summaries appear immediately
-and are saved automatically; unrelated changes in the details editor still require
-saving. If automatic saving fails, retry from the summary section before leaving.
+8,000 characters. On an existing book page, generated summaries are saved automatically together
+with other pending book edits. If saving fails, correct any invalid fields and
+retry before leaving.
 New book drafts must still be saved. Existing summaries are unchanged unless regenerated.
 Depth depends on reliable information
 available for the edition, and generation may take longer for books with many chapters.

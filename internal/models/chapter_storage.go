@@ -115,7 +115,10 @@ func (r *Research) saveChapter(index int, content string, sources []string, impo
 		return err
 	}
 	if n == 0 {
-		return fmt.Errorf("chapter %d not found", index)
+		var found int
+		if err := ModelsRepo.DB.Conn.QueryRow("SELECT COUNT(*) FROM course_chapters WHERE course_id=? AND chapter_index=?", id, index).Scan(&found); err != nil || found != 1 {
+			return fmt.Errorf("chapter %d not found", index)
+		}
 	}
 	return nil
 }

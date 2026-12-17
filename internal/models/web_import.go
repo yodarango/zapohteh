@@ -45,6 +45,27 @@ type webImageRef struct {
 	alt         string
 }
 
+// WebImageCheckpoint keeps the extracted image references available after a restart.
+type WebImageCheckpoint struct {
+	Placeholder string `json:"placeholder"`
+	URL         string `json:"url"`
+	Alt         string `json:"alt"`
+}
+
+func (r *Research) WebImageCheckpoint() []WebImageCheckpoint {
+	refs := make([]WebImageCheckpoint, 0, len(r.webSourceImages))
+	for _, ref := range r.webSourceImages {
+		refs = append(refs, WebImageCheckpoint{ref.placeholder, ref.url, ref.alt})
+	}
+	return refs
+}
+
+func (r *Research) RestoreWebImages(refs []WebImageCheckpoint) {
+	for _, ref := range refs {
+		r.webSourceImages = append(r.webSourceImages, webImageRef{ref.Placeholder, ref.URL, ref.Alt})
+	}
+}
+
 // imagePlaceholderPattern matches the temporary [IMAGE_Pn] markers used while
 // walking the article HTML.
 var imagePlaceholderPattern = regexp.MustCompile(`\[IMAGE_P\d+\]`)

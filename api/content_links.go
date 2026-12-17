@@ -28,8 +28,8 @@ func ContentLinkGroupsHandler(w http.ResponseWriter, r *http.Request) {
 		SELECT b.id,b.title,c.id,c.title,v.id,v.title,a.id,a.title
 		FROM content_links l
 		LEFT JOIN books b ON b.id=l.book_id AND b.user_id=l.user_id AND b.review_required=0
-		LEFT JOIN courses c ON c.id=l.course_id AND c.user_id=l.user_id AND c.source NOT IN ('doc','web')
-		LEFT JOIN courses v ON v.id=l.virtual_id AND v.user_id=l.user_id AND v.source IN ('doc','web')
+		LEFT JOIN courses c ON c.id=l.course_id AND c.user_id=l.user_id AND c.review_required=0 AND c.source NOT IN ('doc','web')
+		LEFT JOIN courses v ON v.id=l.virtual_id AND v.user_id=l.user_id AND v.review_required=0 AND v.source IN ('doc','web')
 		LEFT JOIN audibles a ON a.id=l.audible_id AND a.user_id=l.user_id
 		WHERE l.user_id=?`, libraryUser(r))
 	if err != nil {
@@ -96,8 +96,8 @@ func ContentLinksHandler(w http.ResponseWriter, r *http.Request) {
 	conn := RouterConfig.DB.Conn
 	queries := map[string]string{
 		"book":    "SELECT id,title FROM books WHERE user_id=? AND review_required=0 ORDER BY title",
-		"course":  "SELECT id,title FROM courses WHERE user_id=? AND source NOT IN ('doc','web') ORDER BY title",
-		"virtual": "SELECT id,title FROM courses WHERE user_id=? AND source IN ('doc','web') ORDER BY title",
+		"course":  "SELECT id,title FROM courses WHERE user_id=? AND review_required=0 AND source NOT IN ('doc','web') ORDER BY title",
+		"virtual": "SELECT id,title FROM courses WHERE user_id=? AND review_required=0 AND source IN ('doc','web') ORDER BY title",
 		"audible": "SELECT id,title FROM audibles WHERE user_id=? ORDER BY title",
 	}
 	options := []contentLinkOption{}

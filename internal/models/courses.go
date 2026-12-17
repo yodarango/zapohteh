@@ -39,6 +39,11 @@ type CourseDB struct {
 // existing course. The transaction serializes competing database insertions;
 // Mkdir also protects legacy folders that have no database row.
 func CreateImportedCourse(userId uint, title, language, source, materialType string) error {
+	return CreateJobCourse(userId, title, language, source, materialType, 0)
+}
+
+// CreateJobCourse associates a reservation with its creation job in the same transaction.
+func CreateJobCourse(userId uint, title, language, source, materialType string, jobID int64) error {
 	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
 		return fmt.Errorf("database is not available")
 	}
@@ -60,9 +65,9 @@ func CreateImportedCourse(userId uint, title, language, source, materialType str
 	defer tx.Rollback()
 
 	_, err = tx.Exec(`
-		INSERT INTO courses (user_id, title, language, source, material_type)
-		VALUES (?, ?, ?, ?, NULLIF(?, ''))
-	`, userId, title, language, source, materialType)
+		INSERT INTO courses (user_id, title, language, source, material_type, creation_job_id, review_required)
+		VALUES (?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, 0), ? <> 0)
+	`, userId, title, language, source, materialType, jobID, jobID)
 	if db.IsDuplicateKey(err) {
 		return collision
 	}

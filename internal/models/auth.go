@@ -13,13 +13,13 @@ import (
 )
 
 type AuthUser struct {
-	FirstName      string `json:"first_name"`
-	LastName       string `json:"last_name"`
-	Username       string `json:"username"`
-	Email          string `json:"email"`
-	Avatar         string `json:"avatar"`
-	Status         Status `json:"status"`
-	Id            uint   `json:"ID"`
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+	Username  string `json:"username"`
+	Email     string `json:"email"`
+	Avatar    string `json:"avatar"`
+	Status    Status `json:"status"`
+	Id        uint   `json:"ID"`
 }
 
 /**************************************************************************************
@@ -34,13 +34,13 @@ func (user *AuthUser) GenerateJWT() (string, error) {
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256,
 		jwt.MapClaims{
 			// "exp":       time.Now().Add(time.Hour * 24).Unix() //no exp date
-			"first_name":     user.FirstName,
-			"last_name":      user.LastName,
-			"avatar":         user.Avatar,
-			"email":          user.Email,
-			"username":       user.Username,
-			"id":             user.Id,
-			"status":         user.Status,
+			"first_name": user.FirstName,
+			"last_name":  user.LastName,
+			"avatar":     user.Avatar,
+			"email":      user.Email,
+			"username":   user.Username,
+			"id":         user.Id,
+			"status":     user.Status,
 		})
 
 	tokenString, err := token.SignedString(secret)
@@ -79,20 +79,19 @@ func VerifyToken(tokenString string) (*AuthUser, error) {
 	if ok && token.Valid {
 		// Access the claim values and construct AuthUser object
 		authUser := &AuthUser{
-			FirstName:      claims["first_name"].(string),
-			LastName:       claims["last_name"].(string),
-			Email:          claims["email"].(string),
-			Avatar:         claims["avatar"].(string),
-			Status:         Status(claims["status"].(string)),
-			Username:       claims["username"].(string),
-			Id:             uint(claims["id"].(float64)),
+			FirstName: claims["first_name"].(string),
+			LastName:  claims["last_name"].(string),
+			Email:     claims["email"].(string),
+			Avatar:    claims["avatar"].(string),
+			Status:    Status(claims["status"].(string)),
+			Username:  claims["username"].(string),
+			Id:        uint(claims["id"].(float64)),
 		}
 		return authUser, nil
 	} else {
 		return nil, errors.New("failed to parse claims")
 	}
 }
-
 
 /**************************************************************************************
 * I Will either return an error if not authenticated or continue with the request
@@ -129,6 +128,19 @@ func Authenticate(next http.HandlerFunc) http.HandlerFunc {
 
 		// add the user to the context
 		ctx := context.WithValue(r.Context(), constants.USER_CONTEXT_AUTH_KEY, user)
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+			locked, err := creationReviewLocked(r.WithContext(ctx), user.Id)
+			if err != nil {
+				http.Error(w, "Could not verify content review status", http.StatusInternalServerError)
+				return
+			}
+			if locked {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"success":false,"errors":"Mark this content as reviewed before taking actions"}`))
+				return
+			}
+		}
 		next(w, r.WithContext(ctx))
 
 	}

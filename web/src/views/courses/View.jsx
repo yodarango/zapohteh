@@ -83,6 +83,11 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, linkGroups
   const [completed, setCompleted] = useState(course.isRead ?? false);
   // eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape.
   const deleteLabel = `Delete ${course.name}`;
+  if (course.reviewRequired) return <div className='flex flex-col gap-3 rounded-2xl border border-amber-300 bg-dr-surface p-4'>
+    <span className='self-start rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900'>Review required</span>
+    <Link to={lessonPath(course.id, course.source)} className='font-semibold text-dr-text'>{course.name}</Link>
+    <p className='text-sm text-dr-text-muted'>Creation needs attention. Open this item to review it or retry failed steps from the creation queue.</p>
+  </div>;
   return (
   <div className='group relative flex flex-col gap-3 rounded-2xl border border-dr-border bg-dr-surface p-4 transition-colors hover:border-dr-accent'>
     <CompletionButton kind={isVirtualSource(course.source) ? "virtual" : "course"} id={course.databaseId || course.id} byTitle={!course.databaseId} onStatusChange={setCompleted} className='absolute right-6 top-6 z-10' />

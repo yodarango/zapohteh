@@ -234,8 +234,14 @@ func (r *Research) runImport() error {
 	for i, section := range sections {
 		r.Chapters[i] = section.Heading
 	}
-	if err := r.WriteChaptersFile(); err != nil {
+	_, _, _, exists, err := r.storedDocument()
+	if err != nil {
 		return err
+	}
+	if !exists {
+		if err := r.WriteChaptersFile(); err != nil {
+			return err
+		}
 	}
 
 	if r.OnChapters != nil {

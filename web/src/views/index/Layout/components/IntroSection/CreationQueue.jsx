@@ -15,10 +15,10 @@ const statuses = {
 export function CreationQueue({ jobs, error, navigate, onRefresh }) {
   const [actionError, setActionError] = useState("");
   const [acting, setActing] = useState(null);
-  const action = async (job, name) => {
+  const action = async (job, name, step) => {
     setActing(job.id); setActionError("");
     try {
-      const response = await fetch(`${API_BASE}/creation-jobs/${job.id}/${name}`, { method: "POST", headers: authHeaders("application/json") });
+      const response = await fetch(`${API_BASE}/creation-jobs/${job.id}/${name}`, { method: "POST", headers: authHeaders("application/json"), ...(step ? { body: JSON.stringify({ step }) } : {}) });
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.errors || "Could not update job");
       await onRefresh();
@@ -40,11 +40,14 @@ export function CreationQueue({ jobs, error, navigate, onRefresh }) {
           {job.phase && job.status === "running" && !job.detail && <p className='mt-2 text-xs capitalize text-dr-text-muted'>{job.phase}</p>}
           {job.chapters?.length > 0 && <p className='mt-2 text-xs text-dr-text-muted'>{job.completed?.length || 0} of {job.chapters.length} chapters completed</p>}
           {job.warning && <p className='mt-2 text-xs text-dr-text-muted'>{job.warning}</p>}
+          {Object.keys(job.steps || {}).length > 0 && <ul className='mt-2 space-y-1 text-xs'>{Object.entries(job.steps).map(([name, step]) => <li key={name} className={step.status === "failed" ? "text-dr-danger" : "text-dr-text-muted"}><span className='capitalize'>{name.replaceAll("_", " ")}</span>: {step.status}{step.error ? ` — ${step.error}` : ""}{job.status === "failed" && step.status === "failed" && <button type='button' disabled={acting === job.id} className='ml-2 font-semibold text-dr-accent underline' onClick={() => action(job, "retry-step", name)}>Retry step</button>}</li>)}</ul>}
+          {!Object.keys(job.steps || {}).length && Object.entries(job.stepErrors || {}).map(([step, message]) => <p key={step} className='mt-2 text-xs text-dr-danger'><span className='capitalize'>{step}</span> failed: {message}</p>)}
+          {job.status === "failed" && job.phase && <p className='mt-2 text-xs text-dr-text-muted'>Last active step: {job.phase}</p>}
           {job.error && <p className='mt-2 text-xs text-dr-danger'>{job.error}</p>}
           <div className='mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs font-semibold'>
             {job.bookId && <button type='button' className='text-dr-accent' onClick={() => navigate(bookPath({ id: job.bookId, title: job.title || "book" }))}>View book</button>}
-            {job.status === "succeeded" && job.source !== "book" && job.courseTitle && <button type='button' className='text-dr-accent' onClick={() => navigate(lessonPath(job.courseTitle, job.source))}>Open {kind.toLowerCase()}</button>}
-            {job.source === "book" && ["failed", "interrupted"].includes(job.status) && <button type='button' disabled={acting === job.id} className='text-dr-accent' onClick={() => action(job, "retry")}>Retry</button>}
+            {job.source !== "book" && job.courseTitle && <button type='button' className='text-dr-accent' onClick={() => navigate(lessonPath(job.courseTitle, job.source))}>Open {kind.toLowerCase()}</button>}
+            {["failed", "interrupted"].includes(job.status) && <button type='button' disabled={acting === job.id} className='text-dr-accent' onClick={() => action(job, "retry")}>Retry failed steps</button>}
             {job.status === "queued" && <button type='button' disabled={acting === job.id} className='text-dr-danger' onClick={() => action(job, "cancel")}>Cancel</button>}
             {terminal && <button type='button' disabled={acting === job.id} className='text-dr-text-muted' onClick={() => action(job, "dismiss")}>Dismiss</button>}
           </div>

@@ -53,6 +53,19 @@ func LinkedStatusTargets(ctx context.Context, tx *sql.Tx, user uint, kind string
 		id   sql.NullInt64
 	}{{"book", book}, {"course", course}, {"virtual", virtual}, {"audible", audible}} {
 		if item.id.Valid {
+			if item.kind == "book" || item.kind == "course" || item.kind == "virtual" {
+				table := "courses"
+				if item.kind == "book" {
+					table = "books"
+				}
+				var locked bool
+				if err := tx.QueryRowContext(ctx, "SELECT review_required FROM "+table+" WHERE id=? AND user_id=?", item.id.Int64, user).Scan(&locked); err != nil {
+					return nil, err
+				}
+				if locked && (item.kind != kind || item.id.Int64 != id) {
+					continue
+				}
+			}
 			targets = append(targets, LinkedStatusTarget{Kind: item.kind, ID: item.id.Int64})
 		}
 	}

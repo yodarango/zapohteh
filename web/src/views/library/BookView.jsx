@@ -1,4 +1,3 @@
-/* eslint-disable react/prop-types */
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Link,
@@ -10,10 +9,11 @@ import {
 import { ROUTE_LIBRARY_BOOKS } from "@constants";
 import { Button } from "@ds";
 import { CompletionButton } from "@components/shared";
-import { BookDetailsPanel } from "./BookDetailsPanel";
+import { BookPageDetails } from "./BookPageDetails";
+import { BookListPicker, InlineBookField, iconButton, useBookPageEditor } from "./BookPageEditor";
 import { BookExcerpts } from "./BookExcerpts";
 import { LibraryDialog } from "./LibraryDialog";
-import { libraryRequest } from "./libraryApi";
+import { categoryPath, libraryRequest } from "./libraryApi";
 
 export function LibraryBookView() {
   const { bookName = "" } = useParams();
@@ -83,6 +83,9 @@ export function LibraryBookView() {
   }, [id]);
 
   const book = data?.books.find((item) => String(item.id) === id);
+  const editor = useBookPageEditor(book, (updated) => {
+    setData((current) => ({ ...current, books: current.books.map((item) => item.id === updated.id ? updated : item) }));
+  });
   const hasBook = !!book;
   const currentPage = book?.currentPage ?? 0;
   const totalPages = book?.totalPages;
@@ -141,14 +144,10 @@ export function LibraryBookView() {
     }
   };
   const showGeneratedChapters = async (chapters, warning) => {
-    setData((current) => ({
-      ...current,
-      books: current.books.map((item) =>
-        item.id === book.id ? { ...item, chapters } : item,
-      ),
-    }));
+    editor.change({ chapters });
+    setUnsavedChapters(null);
+    setChapterStatus(`Chapter summaries generated; saving automatically.${warning ? ` ${warning}` : ""}`);
     setTab("summary");
-    await saveChapters(chapters, warning);
   };
   const remove = async () => {
     setBusy(true);
@@ -212,12 +211,15 @@ export function LibraryBookView() {
         <div className='mx-auto w-full max-w-[800px] space-y-6'>
           <header className='flex items-start justify-between gap-4'>
             <div>
-              <h1 className='mt-2 break-words text-3xl font-bold text-dr-text'>
-                {book.title}
-              </h1>
-              <p className='mt-2 break-words text-dr-text-muted'>
-                {book.author}
-              </p>
+              <InlineBookField label='title' value={editor.draft?.title ?? book.title} onSave={(title) => editor.change({ title }, true)} disabled={book.reviewRequired} className='mt-2 text-3xl font-bold text-dr-text' />
+              <InlineBookField label='author' value={editor.draft?.author ?? book.author} onSave={(author) => editor.change({ author }, true)} disabled={book.reviewRequired} className='mt-2 text-dr-text-muted' />
+              <div className='mt-2 flex flex-wrap items-center gap-2'>
+                <BookListPicker lists={data.lists} selectedIds={editor.draft?.listIds || book.listIds} disabled={book.reviewRequired} onChange={(listIds) => editor.change({ listIds }, true)} />
+                {(editor.draft?.categoryIds || book.categoryIds).map((id) => data.categories.find((category) => category.id === id)).filter(Boolean).map((category) => <span key={category.id} title={categoryPath(category, data.categories)} className='rounded-full border px-2 py-1 text-xs' style={{ borderColor: category.color }}>{category.name}</span>)}
+                {!book.reviewRequired && <button type='button' onClick={() => detailsRef.current?.openSubjects()} aria-label='Edit subjects' title='Edit subjects' className={iconButton}><ion-icon name='pencil-outline' aria-hidden='true' /></button>}
+              </div>
+              {!book.reviewRequired && <label className='mt-2 flex items-center gap-2 text-sm text-dr-text-muted'>Current page <input type='number' min='0' max={editor.draft?.totalPages || 1000000} value={editor.draft?.currentPage ?? 0} onChange={(event) => editor.change({ currentPage: event.target.value })} className='w-24 rounded-lg border border-dr-border bg-dr-surface px-2 py-1 text-dr-text' /> <span>of {editor.draft?.totalPages || "unknown"}</span></label>}
+              {editor.error && <p role='alert' className='mt-2 text-sm text-dr-danger'>{editor.error} <button type='button' onClick={editor.save} className='underline'>Retry</button></p>}
             </div>
             {!book.reviewRequired && (
               <CompletionButton kind='book' id={book.id} />
@@ -343,9 +345,9 @@ export function LibraryBookView() {
                     )}
                   </div>
                 )}
-                {book.chapters?.length ? (
+                {(editor.draft?.chapters || book.chapters)?.length ? (
                   <ol className='space-y-4'>
-                    {book.chapters.map((chapter, index) => (
+                    {(editor.draft?.chapters || book.chapters).map((chapter, index) => (
                       <li
                         key={index}
                         className='border-b border-dr-border pb-4'
@@ -405,22 +407,13 @@ export function LibraryBookView() {
           </div>
         </div>
       </main>
-      <BookDetailsPanel
+      {editor.draft && <BookPageDetails
         key={book.id}
         ref={detailsRef}
         book={book}
+        editor={editor}
         categories={data.categories}
         lists={data.lists}
-        onSaved={(updated) => {
-          setUnsavedChapters(null);
-          setChapterStatus("");
-          setData((current) => ({
-            ...current,
-            books: current.books.map((item) =>
-              item.id === updated.id ? updated : item,
-            ),
-          }));
-        }}
         onChaptersGenerated={showGeneratedChapters}
         onChapterStatus={setChapterStatus}
         chapterSaving={chapterSaving}
@@ -429,7 +422,7 @@ export function LibraryBookView() {
           setDeleting(true);
         }}
         onReview={review}
-      />
+      />}
       {deleting && (
         <LibraryDialog
           title={book.reviewRequired ? "Discard book?" : "Delete book?"}

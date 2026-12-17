@@ -1,7 +1,7 @@
 # Creation queue
 
-Run `go run ./cmd/migrate` before starting the updated backend. Migration 0026
-extends the existing course-job table and updates its notification trigger; back
+Run `go run ./cmd/migrate` before starting the updated backend. Migrations 0026–0027
+extend the creation queue and content review state; back
 up MySQL and drain running creation jobs before deploying. Run only one application
 instance: the existing startup recovery marks running jobs interrupted and is not
 safe for rolling multi-instance deployments.
@@ -14,13 +14,24 @@ The panel polls every five seconds. Finished history is currently not paginated.
 
 Book cover photos and references use the same backend workflow. Uploads must finish
 before navigating away; accepted jobs continue on the server. Manual books can also
-be submitted through the queue. AI-generated books are saved for review and the
-original and reconstructed covers can be inaccurate. Manual books are saved without
-the review requirement. Book jobs preserve completed stages for retry, but an
-interrupted external AI call may be repeated and can incur additional cost. An
-interrupted course or Virtual job is not automatically retried; partial content may
-remain. Cancel applies to queued jobs, not running work, and dismissing a job does
-not delete its content.
+be submitted through the queue. Successfully completed jobs unlock their content;
+content from failed or interrupted jobs is flagged for review. After a successful
+retry, the review lock remains until explicitly cleared. External AI
+results can be inaccurate. An interrupted external call may be repeated and incur
+additional cost. Cancel applies to queued jobs, not running work, and dismissing a
+job does not delete its content.
+
+Course and Virtual checkpoints retain individual step states, errors and extracted
+text. Retrying a single failed step or all failed steps skips successful steps and
+resumes blocked dependent steps. PDF
+extraction is required before cleanup, translation, content, and cover work; cleanup
+failure does not prevent cover generation or subject selection. Course chapter text
+is saved chapter by chapter. Book metadata, chapters, subjects and cover checkpoints
+are reused; chapter and subject failures do not prevent cover processing. A reviewed
+item cannot be retried, preventing later jobs from overwriting user changes. Failed
+uploads are retained until the job is dismissed. Jobs created by older versions may
+lack enough checkpoints to resume safely. If extraction fails before any content is
+reserved, only the queue entry is available for retry; there is no item to review.
 
 Private cover uploads use the persistent `JOB_UPLOAD_DIR`, outside `CONTENT_DIR`,
 and are retained for failed or interrupted book jobs until dismissal. Users may

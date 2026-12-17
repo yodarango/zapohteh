@@ -84,7 +84,7 @@ func AutoBookSubjectsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	user := libraryUser(r)
 	var title, author, description, isbn, date string
-	err = RouterConfig.DB.Conn.QueryRowContext(r.Context(), `SELECT title,author,description,isbn,publication_date FROM books WHERE id=? AND user_id=?`, id, user).Scan(&title, &author, &description, &isbn, &date)
+	err = RouterConfig.DB.Conn.QueryRowContext(r.Context(), `SELECT title,author,description,isbn,publication_date FROM books WHERE id=? AND user_id=? AND review_required=0`, id, user).Scan(&title, &author, &description, &isbn, &date)
 	if errors.Is(err, sql.ErrNoRows) {
 		sendJobResponse(w, 404, nil, "Book not found")
 		return

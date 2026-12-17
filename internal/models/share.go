@@ -149,7 +149,7 @@ func GetSharedCourse(token string, viewer *AuthUser) (*SharedCourse, error) {
 		SELECT c.id, c.user_id, c.title, c.cover_image_path, c.language, u.username, c.source
 		FROM courses c
 		JOIN users u ON u.id = c.user_id
-		WHERE c.share_token = ?
+		WHERE c.share_token = ? AND c.review_required=0
 	`, token).Scan(&courseID, &ownerID, &title, &cover, &lang, &ownerUsername, &source)
 	if err == sql.ErrNoRows {
 		return nil, fmt.Errorf("this share link is invalid or has been disabled")

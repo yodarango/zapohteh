@@ -76,6 +76,7 @@ func Router() http.Handler {
 	mux.HandleFunc("GET /api/course-jobs/{id}", models.Authenticate(CourseJobHandler))
 	mux.HandleFunc("POST /api/creation-jobs/books", models.Authenticate(BookCreationJobsHandler))
 	mux.HandleFunc("POST /api/creation-jobs/{id}/{action}", models.Authenticate(CreationJobActionHandler))
+	mux.HandleFunc("POST /api/creation-review/{id}", models.Authenticate(CourseCreationReviewHandler))
 	mux.HandleFunc("GET /api/notifications", models.Authenticate(ListNotifications))
 	mux.HandleFunc("GET /api/notifications/unread-count", models.Authenticate(NotificationUnreadCount))
 	mux.HandleFunc("POST /api/notifications/actions", models.Authenticate(NotificationActions))
@@ -1074,6 +1075,22 @@ func GetTopic(w http.ResponseWriter, r *http.Request) {
 		httpResponse.Success = false
 		httpResponse.Data = nil
 		httpResponse.Send(w)
+		return
+	}
+	var needsReview bool
+	if err := RouterConfig.DB.Conn.QueryRowContext(r.Context(), `SELECT review_required FROM courses WHERE id=?`, courseID).Scan(&needsReview); err != nil {
+		sendJobResponse(w, 500, nil, "Could not load review status")
+		return
+	}
+	if needsReview {
+		if role != models.CourseRoleOwner {
+			sendJobResponse(w, 403, nil, "Content is awaiting review")
+			return
+		}
+		research := models.Research{Title: name, UserID: ownerId}
+		content, _ := research.ReadContent()
+		source, _ := models.CourseSourceByID(courseID)
+		sendJobResponse(w, 200, map[string]interface{}{"topic": name, "content": content, "source": source, "role": role, "reviewRequired": true, "databaseId": courseID}, "")
 		return
 	}
 

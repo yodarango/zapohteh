@@ -84,7 +84,7 @@ func ContentReviewHandler(w http.ResponseWriter, r *http.Request) {
 		if kind == "virtual" {
 			sourceCondition = "c.source IN ('doc','web')"
 		}
-		err = tx.QueryRowContext(r.Context(), `SELECT c.id FROM courses c WHERE c.id=? AND `+sourceCondition+` AND (c.user_id=? OR EXISTS (SELECT 1 FROM course_collaborators cc WHERE cc.course_id=c.id AND cc.user_id=? AND cc.status='accepted')) FOR SHARE`, id, user, user).Scan(&found)
+		err = tx.QueryRowContext(r.Context(), `SELECT c.id FROM courses c WHERE c.id=? AND c.review_required=0 AND `+sourceCondition+` AND (c.user_id=? OR EXISTS (SELECT 1 FROM course_collaborators cc WHERE cc.course_id=c.id AND cc.user_id=? AND cc.status='accepted')) FOR SHARE`, id, user, user).Scan(&found)
 	}
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

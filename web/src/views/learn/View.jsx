@@ -46,6 +46,7 @@ import {
   ROUTE_VIRTUAL_READER,
   ROUTE_HOME,
   ROUTE_VIRTUALS,
+  ROUTE_CREATE,
   isVirtualSource,
   VIRTUAL_MATERIAL_TYPES,
   lessonPath,
@@ -279,6 +280,8 @@ export const LearnView = () => {
   const xKeyHeld = useRef(false);
 
   const [content, setContent] = useState("");
+  const [creationReview, setCreationReview] = useState(null);
+  const [reviewBusy, setReviewBusy] = useState(false);
   const [bibliography, setBibliography] = useState("");
   const [coverImagePath, setCoverImagePath] = useState("");
   const [courseLanguage, setCourseLanguage] = useState("");
@@ -1049,6 +1052,7 @@ export const LearnView = () => {
       loadedTopic.current = null;
       setLessonError("");
       setContent("");
+      setCreationReview(null);
       setBibliography("");
       setRevision("");
       setSource("");
@@ -1108,6 +1112,11 @@ export const LearnView = () => {
           setIsImportedLesson(!!topicResult.data?.imported);
           setSource(topicResult.data?.source || "");
           setRevision(topicResult.data?.revision || "");
+		  if (topicResult.data?.reviewRequired) {
+		    setCreationReview({ id: topicResult.data.databaseId });
+		    loadedTopic.current = routeTopic;
+		    return;
+		  }
         }
 
         if (progressResult.data && Array.isArray(progressResult.data)) {
@@ -1463,6 +1472,25 @@ export const LearnView = () => {
         </Button>
       </div>
     );
+  }
+
+  if (creationReview) {
+    const markReviewed = async () => {
+      setReviewBusy(true);
+      try {
+        const response = await fetch(`${API_BASE}/creation-review/${creationReview.id}`, { method: "POST", headers: authHeaders() });
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.errors || "Could not mark reviewed");
+        window.location.reload();
+      } catch (err) { showToast({ type: "danger", message: err.message }); }
+      finally { setReviewBusy(false); }
+    };
+    return <section className='m-6 space-y-4 rounded-2xl border border-amber-300 bg-dr-surface p-6'>
+      <h1 className='text-xl font-bold'>{routeTopic}</h1>
+      <p className='text-sm'>Creation had a failed or interrupted step. Review the available content and check the creation queue before unlocking actions.</p>
+      <div className='flex flex-wrap gap-3'><Button primary type='button' disabled={reviewBusy} onClick={markReviewed}>Mark as reviewed</Button><Button secondary type='button' onClick={() => navigate(ROUTE_CREATE)}>Open creation queue</Button></div>
+      {content && <div className='research-content' dangerouslySetInnerHTML={{ __html: marked.parse(content) }} />}
+    </section>;
   }
 
   const usedChapterIds = new Set();

@@ -41,6 +41,9 @@ type bookCreationCheckpoint struct {
 	BookID       int64                   `json:"bookId,omitempty"`
 	SubjectsDone bool                    `json:"subjectsDone"`
 	Warning      string                  `json:"warning,omitempty"`
+	StepErrors   map[string]string       `json:"stepErrors,omitempty"`
+	Steps        map[string]creationStep `json:"steps,omitempty"`
+	NeedsReview  bool                    `json:"needsReview,omitempty"`
 }
 
 var bookRequestKey = regexp.MustCompile(`^[a-f0-9-]{36}$`)
@@ -212,7 +215,28 @@ func CreationJobActionHandler(w http.ResponseWriter, r *http.Request) {
 	var result sql.Result
 	switch r.PathValue("action") {
 	case "retry":
-		result, err = RouterConfig.DB.Conn.Exec(`UPDATE course_jobs SET status='queued',phase='queued',detail='',error='',updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND source='book' AND dismissed=0 AND status IN ('failed','interrupted')`, id, user)
+		result, err = RouterConfig.DB.Conn.Exec(`UPDATE course_jobs SET checkpoint_json=CASE WHEN status='interrupted' THEN JSON_SET(checkpoint_json,'$.needsReview',true) ELSE checkpoint_json END,status='queued',phase='queued',detail='',error='',updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND dismissed=0 AND status IN ('failed','interrupted') AND (source<>'book' OR result_book_id IS NULL OR EXISTS (SELECT 1 FROM books WHERE books.id=course_jobs.result_book_id AND books.user_id=course_jobs.user_id AND books.review_required=1)) AND (source='book' OR NOT EXISTS (SELECT 1 FROM courses WHERE courses.creation_job_id=course_jobs.id AND courses.review_required=0))`, id, user)
+	case "retry-step":
+		var input struct {
+			Step string `json:"step"`
+		}
+		if !libraryJSONLimit(w, r, &input, 1024) {
+			return
+		}
+		var source, raw string
+		if err = RouterConfig.DB.Conn.QueryRow(`SELECT source,checkpoint_json FROM course_jobs WHERE id=? AND user_id=? AND dismissed=0 AND status='failed'`, id, user).Scan(&source, &raw); err != nil {
+			sendJobResponse(w, 409, nil, "Step retry is unavailable")
+			return
+		}
+		var cp struct {
+			Steps      map[string]creationStep `json:"steps"`
+			StepErrors map[string]string       `json:"stepErrors"`
+		}
+		if json.Unmarshal([]byte(raw), &cp) != nil || (cp.Steps[input.Step].Status != "failed" && cp.StepErrors[input.Step] == "") {
+			sendJobResponse(w, 409, nil, "Step is not failed")
+			return
+		}
+		result, err = RouterConfig.DB.Conn.Exec(`UPDATE course_jobs SET status='queued',phase='queued',detail=?,error='',updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='failed' AND dismissed=0 AND (source<>'book' OR result_book_id IS NULL OR EXISTS (SELECT 1 FROM books WHERE id=course_jobs.result_book_id AND user_id=course_jobs.user_id AND review_required=1)) AND (source='book' OR NOT EXISTS (SELECT 1 FROM courses WHERE creation_job_id=course_jobs.id AND review_required=0))`, input.Step, id, user)
 	case "cancel":
 		result, err = RouterConfig.DB.Conn.Exec(`UPDATE course_jobs SET status='canceled',phase='canceled',detail='',updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='queued'`, id, user)
 	case "dismiss":
@@ -232,7 +256,7 @@ func CreationJobActionHandler(w http.ResponseWriter, r *http.Request) {
 	sendJobResponse(w, 200, nil, "")
 }
 
-func runBookCreationJob(id int64, user uint, payload, uploadPath string) error {
+func runBookCreationJob(id int64, user uint, payload, uploadPath string) (jobErr error) {
 	var input bookCreationInput
 	if err := json.Unmarshal([]byte(payload), &input); err != nil {
 		return err
@@ -249,14 +273,73 @@ func runBookCreationJob(id int64, user uint, payload, uploadPath string) error {
 	if cp.BookID == 0 && resultBookID.Valid {
 		cp.BookID = resultBookID.Int64
 	}
+	if cp.StepErrors == nil {
+		cp.StepErrors = make(map[string]string)
+	}
+	if cp.Steps == nil {
+		cp.Steps = make(map[string]creationStep)
+	}
+	var selectedStep string
+	if err := RouterConfig.DB.Conn.QueryRow(`SELECT detail FROM course_jobs WHERE id=? AND user_id=?`, id, user).Scan(&selectedStep); err != nil {
+		return err
+	}
+	if cp.Metadata != nil {
+		cp.Steps["identify"] = creationStep{Status: "succeeded"}
+	}
+	if cp.OriginalID != "" {
+		cp.Steps["upload"] = creationStep{Status: "succeeded"}
+	}
+	if cp.ChaptersDone {
+		cp.Steps["chapters"] = creationStep{Status: "succeeded"}
+	}
+	if cp.BookID != 0 {
+		cp.Steps["save"] = creationStep{Status: "succeeded"}
+	}
+	if cp.SubjectsDone {
+		cp.Steps["subjects"] = creationStep{Status: "succeeded"}
+	}
+	if cp.CoverID != "" {
+		cp.Steps["cover"] = creationStep{Status: "succeeded"}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(context.WithValue(ctx, constants.USER_CONTEXT_AUTH_KEY, &models.AuthUser{Id: user}), http.MethodGet, "/", nil)
 	progress := func(phase, detail string) error {
+		if cp.Steps[phase].Status == "running" {
+			cp.Steps[phase] = creationStep{Status: "succeeded"}
+		}
+		for key, state := range cp.Steps {
+			if key != phase && state.Status == "running" {
+				cp.Steps[key] = creationStep{Status: "succeeded"}
+			}
+		}
+		cp.Steps[phase] = creationStep{Status: "running"}
+		delete(cp.StepErrors, phase)
 		_, err := RouterConfig.DB.Conn.ExecContext(ctx, `UPDATE course_jobs SET phase=?,detail=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='running'`, phase, detail, id, user)
 		return err
 	}
 	checkpoint := func() error {
+		if cp.Metadata != nil {
+			cp.Steps["identify"] = creationStep{Status: "succeeded"}
+		}
+		if cp.OriginalID != "" && uploadPath != "" {
+			cp.Steps["upload"] = creationStep{Status: "succeeded"}
+		}
+		if cp.ChaptersDone {
+			cp.Steps["chapters"] = creationStep{Status: "succeeded"}
+		}
+		if cp.BookID != 0 {
+			cp.Steps["save"] = creationStep{Status: "succeeded"}
+		}
+		if cp.SubjectsDone {
+			cp.Steps["subjects"] = creationStep{Status: "succeeded"}
+		}
+		if cp.CoverID != "" && input.Book == nil {
+			cp.Steps["cover"] = creationStep{Status: "succeeded"}
+		}
+		for key, message := range cp.StepErrors {
+			cp.Steps[key] = creationStep{Status: "failed", Error: message}
+		}
 		data, err := json.Marshal(cp)
 		if err != nil {
 			return err
@@ -264,6 +347,25 @@ func runBookCreationJob(id int64, user uint, payload, uploadPath string) error {
 		_, err = RouterConfig.DB.Conn.ExecContext(ctx, `UPDATE course_jobs SET checkpoint_json=?,result_book_id=NULLIF(?,0),warning=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='running'`, string(data), cp.BookID, cp.Warning, id, user)
 		return err
 	}
+	defer func() {
+		if jobErr == nil {
+			return
+		}
+		var phase string
+		if err := RouterConfig.DB.Conn.QueryRow(`SELECT phase FROM course_jobs WHERE id=? AND user_id=?`, id, user).Scan(&phase); err != nil {
+			return
+		}
+		if phase != "" && phase != "starting" && jobErr.Error() != "book saved for review; creation steps failed" {
+			cp.StepErrors[phase] = jobErr.Error()
+		}
+		if jobErr.Error() == "book saved for review; creation steps failed" && cp.Steps[phase].Status == "running" {
+			cp.Steps[phase] = creationStep{Status: "succeeded"}
+		}
+		cp.NeedsReview = true
+		if err := checkpoint(); err != nil {
+			jobErr = fmt.Errorf("%v; could not save failure: %w", jobErr, err)
+		}
+	}()
 	service := lib.NewOpenAIService()
 	if input.Book != nil && cp.Metadata == nil {
 		b := input.Book
@@ -338,17 +440,20 @@ func runBookCreationJob(id int64, user uint, payload, uploadPath string) error {
 		}
 	}
 	m := cp.Metadata
-	if input.AutoChapters && !cp.ChaptersDone {
+	if input.AutoChapters && !cp.ChaptersDone && (selectedStep == "" || selectedStep == "chapters" || cp.StepErrors["chapters"] == "") {
 		if err := progress("chapters", "Researching chapter summaries"); err != nil {
 			return err
 		}
 		result, err := service.SuggestBookChapters(ctx, m.Title, m.Author, m.ISBN, m.PublicationDate)
 		if err != nil {
-			return err
-		}
-		cp.Chapters, cp.ChaptersDone = result.Chapters, true
-		if result.Warning != "" {
-			cp.Warning = strings.TrimSpace(cp.Warning + " " + result.Warning)
+			cp.StepErrors["chapters"] = err.Error()
+			cp.NeedsReview = true
+		} else {
+			cp.Chapters, cp.ChaptersDone = result.Chapters, true
+			delete(cp.StepErrors, "chapters")
+			if result.Warning != "" {
+				cp.Warning = strings.TrimSpace(cp.Warning + " " + result.Warning)
+			}
 		}
 		if err = checkpoint(); err != nil {
 			return err
@@ -375,7 +480,7 @@ func runBookCreationJob(id int64, user uint, payload, uploadPath string) error {
 			var result sql.Result
 			location, coverID, review := "", cp.OriginalID, true
 			if input.Book != nil {
-				location, coverID, review = input.Book.Location, cp.CoverID, false
+				location, coverID = input.Book.Location, cp.CoverID
 			}
 			result, err = tx.ExecContext(ctx, `INSERT INTO books(user_id,title,author,description,isbn,publication_date,location,cover_image_id,original_image_id,review_required,batch_key,review_warning,chapter_summaries) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, user, m.Title, m.Author, m.Description, m.ISBN, m.PublicationDate, location, nullableLibraryImage(coverID), nullableLibraryImage(cp.OriginalID), review, input.RequestKey, cp.Warning, string(chapters))
 			if err == nil {
@@ -418,23 +523,61 @@ func runBookCreationJob(id int64, user uint, payload, uploadPath string) error {
 			return err
 		}
 	}
-	if input.AutoSubjects && !cp.SubjectsDone {
+	if cp.ChaptersDone && input.AutoChapters && cp.BookID != 0 {
+		chapters, err := json.Marshal(cp.Chapters)
+		if err != nil {
+			return err
+		}
+		if _, err = RouterConfig.DB.Conn.ExecContext(ctx, `UPDATE books SET chapter_summaries=? WHERE id=? AND user_id=? AND review_required=1`, string(chapters), cp.BookID, user); err != nil {
+			return err
+		}
+	}
+	if input.AutoSubjects && !cp.SubjectsDone && (selectedStep == "" || selectedStep == "subjects" || cp.StepErrors["subjects"] == "") {
 		if err := progress("subjects", "Selecting subjects"); err != nil {
 			return err
 		}
 		if err := classifyQueuedBook(ctx, req, user, cp.BookID, *m); err != nil {
-			return fmt.Errorf("book saved for review; subject selection failed: %w", err)
+			if cp.StepErrors == nil {
+				cp.StepErrors = make(map[string]string)
+			}
+			cp.StepErrors["subjects"] = err.Error()
+			cp.NeedsReview = true
+		} else {
+			cp.SubjectsDone = true
+			delete(cp.StepErrors, "subjects")
 		}
-		cp.SubjectsDone = true
 		if err := checkpoint(); err != nil {
 			return err
 		}
 	}
 	if input.Book != nil {
-		_, err := RouterConfig.DB.Conn.ExecContext(ctx, `UPDATE course_jobs SET status='succeeded',phase='done',detail='Book saved',result_book_id=?,warning=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='running'`, cp.BookID, cp.Warning, id, user)
-		return err
+		if len(cp.StepErrors) > 0 {
+			return fmt.Errorf("book saved for review; creation steps failed")
+		}
+		tx, err := RouterConfig.DB.Conn.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if !cp.NeedsReview {
+			if _, err = tx.ExecContext(ctx, `UPDATE books SET review_required=0 WHERE id=? AND user_id=?`, cp.BookID, user); err != nil {
+				return err
+			}
+		}
+		for key, state := range cp.Steps {
+			if state.Status == "running" {
+				cp.Steps[key] = creationStep{Status: "succeeded"}
+			}
+		}
+		if err = checkpoint(); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE course_jobs SET status='succeeded',phase='done',detail='Book saved',result_book_id=?,warning=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='running'`, cp.BookID, cp.Warning, id, user); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
-	if cp.OriginalID == "" {
+	if cp.OriginalID == "" && (selectedStep == "" || selectedStep == "cover" || cp.StepErrors["cover"] == "") {
 		if err := progress("cover", "Finding a likely web cover"); err != nil {
 			return err
 		}
@@ -454,7 +597,7 @@ func runBookCreationJob(id int64, user uint, payload, uploadPath string) error {
 			return err
 		}
 	}
-	if cp.CoverID == "" {
+	if cp.CoverID == "" && (selectedStep == "" || selectedStep == "cover" || cp.StepErrors["cover"] == "") {
 		if err := progress("cover", "Reconstructing cover"); err != nil {
 			return err
 		}
@@ -486,19 +629,49 @@ func runBookCreationJob(id int64, user uint, payload, uploadPath string) error {
 			return err
 		}
 	}
+	if cp.CoverID == "" {
+		return fmt.Errorf("book saved for review; creation steps failed")
+	}
+	delete(cp.StepErrors, "cover")
 	result, err := RouterConfig.DB.Conn.ExecContext(ctx, `UPDATE books SET original_image_id=?,cover_image_id=?,review_warning=? WHERE id=? AND user_id=? AND review_required=1 AND (original_image_id IS NULL OR original_image_id=?)`, cp.OriginalID, cp.CoverID, cp.Warning, cp.BookID, user, cp.OriginalID)
 	if err != nil {
 		return err
 	}
 	if count, _ := result.RowsAffected(); count != 1 {
-		return fmt.Errorf("book was changed or reviewed before cover was saved")
+		var exists int
+		if err := RouterConfig.DB.Conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM books WHERE id=? AND user_id=? AND review_required=1 AND original_image_id=? AND cover_image_id=?`, cp.BookID, user, cp.OriginalID, cp.CoverID).Scan(&exists); err != nil || exists != 1 {
+			return fmt.Errorf("book was changed or reviewed before cover was saved")
+		}
+	}
+	if len(cp.StepErrors) > 0 {
+		return fmt.Errorf("book saved for review; creation steps failed")
+	}
+	for key, state := range cp.Steps {
+		if state.Status == "running" {
+			cp.Steps[key] = creationStep{Status: "succeeded"}
+		}
+	}
+	if err := checkpoint(); err != nil {
+		return err
 	}
 	title := m.Title
 	if runes := []rune(title); len(runes) > 255 {
 		title = string(runes[:255])
 	}
-	_, err = RouterConfig.DB.Conn.ExecContext(ctx, `UPDATE course_jobs SET status='succeeded',phase='done',detail='Saved for review',title=?,result_book_id=?,warning=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='running'`, title, cp.BookID, cp.Warning, id, user)
-	return err
+	tx, err := RouterConfig.DB.Conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if !cp.NeedsReview {
+		if _, err = tx.ExecContext(ctx, `UPDATE books SET review_required=0 WHERE id=? AND user_id=?`, cp.BookID, user); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE course_jobs SET status='succeeded',phase='done',detail='Book saved',title=?,result_book_id=?,warning=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='running'`, title, cp.BookID, cp.Warning, id, user); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func classifyQueuedBook(ctx context.Context, req *http.Request, user uint, id int64, m lib.BookIdentification) error {
