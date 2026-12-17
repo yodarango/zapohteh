@@ -9,11 +9,13 @@ import { BookDetailsPanel } from "./BookDetailsPanel";
 import { LibraryDialog, libraryControl } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
 import { descendantIds, libraryRequest } from "./libraryApi";
+import { useAppContext } from "@views/context/appContextProvider";
 
 const empty = { books: [], categories: [], lists: [], icons: [] };
 
 export function LibraryView() {
   const navigate = useNavigate();
+  const { showToast } = useAppContext();
   const linkGroups = useContentCardLinks();
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = useMatch(ROUTE_LIBRARY_LISTS) ? "lists" : "books";
@@ -38,6 +40,9 @@ export function LibraryView() {
   const [busy, setBusy] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [reviewing, setReviewing] = useState(null);
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewError, setReviewError] = useState("");
   const completionTimers = useRef(new Map());
 
   const load = useCallback(async (signal) => {
@@ -148,6 +153,22 @@ export function LibraryView() {
   const askDelete = (kind, item) => {
     setDeleteError("");
     setDeleting({ kind, item });
+  };
+
+  const approveReview = async () => {
+    if (!reviewing || reviewBusy) return;
+    setReviewBusy(true);
+    setReviewError("");
+    try {
+      await libraryRequest(`/books/${reviewing.id}/review`, { method: "POST" });
+      setData((current) => ({ ...current, books: current.books.map((book) => book.id === reviewing.id ? { ...book, reviewRequired: false, reviewWarning: "" } : book) }));
+      setReviewing(null);
+      showToast({ type: "success", message: "Book marked as reviewed." });
+    } catch (err) {
+      setReviewError(err.message);
+    } finally {
+      setReviewBusy(false);
+    }
   };
 
   return (
@@ -295,7 +316,7 @@ export function LibraryView() {
                         className='aspect-[2/3] w-full rounded-lg bg-dr-surface shadow-md'
                       />
                     </Link>
-                    {book.reviewRequired ? <span className='absolute right-2 top-2 rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900'>Review</span> : <CompletionButton
+                    {book.reviewRequired ? <button type='button' onClick={() => { setReviewError(""); setReviewing(book); }} aria-label={`Review ${book.title}`} className='absolute right-2 top-2 z-10 rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent'>Review</button> : <CompletionButton
                       kind='book'
                       id={book.id}
                       className='absolute right-2 top-2 z-10'
@@ -421,6 +442,16 @@ export function LibraryView() {
         </section>
       )}
 
+      {reviewing && (
+        <LibraryDialog title={`Review ${reviewing.title}`} busy={reviewBusy} onClose={() => setReviewing(null)}>
+          <div className='space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900'>
+            <p>Review the book information and chapter summaries before continuing. Other actions are unavailable until you review this book.</p>
+            {reviewing.reviewWarning && <p className='whitespace-pre-wrap break-words'>{reviewing.reviewWarning}</p>}
+            {reviewError && <p role='alert' className='text-dr-danger'>{reviewError}</p>}
+            <Button primary type='button' disabled={reviewBusy} onClick={approveReview}>{reviewBusy ? "Saving…" : "Mark as reviewed"}</Button>
+          </div>
+        </LibraryDialog>
+      )}
       {editor?.kind === "books" && (
         <LibraryDialog title='Edit book' busy={editBusy} onClose={() => setEditor(null)}>
           <BookDetailsPanel
