@@ -36,6 +36,10 @@ docker compose run --rm --no-deps zapohteh_app ./migrate
 ```
 
 For local development, `go run ./cmd/migrate` performs the same operation.
+Migration `0028_content_filters.sql` adds per-account filter and sort settings for
+books, audibles, virtuals, and courses. Apply it before starting the updated
+server. Old browser-only filters are not imported because they are not scoped to
+an account; users can select their filters again to sync them across devices.
 Migration `0024_user_presence.sql` creates the Zapohteh-specific `user_presence`
 table. Apply it before deploying this version; it does not change the shared
 `users` table or Bennana's separate presence records. Visible authenticated tabs

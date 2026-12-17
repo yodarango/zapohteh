@@ -7,6 +7,7 @@ import { LibraryImage } from "./LibraryImage";
 import { BookBatch } from "./BookBatch";
 import { ReferenceBatch } from "./ReferenceBatch";
 import { libraryRequest } from "./libraryApi";
+import { prepareBookCover } from "./prepareBookCover";
 import { useAppContext } from "@views/context/appContextProvider";
 import { API_BASE } from "@constants";
 import { authHeaders } from "@utils";
@@ -66,8 +67,8 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
   const upload = async (file, identify, retry = null) => {
     if (!file || busy) return;
     setPhotoRetry(null);
-    if (!["image/jpeg", "image/png"].includes(file.type) || !file.size || file.size > 10 * 1024 * 1024) {
-      setError("Choose a JPEG or PNG photograph up to 10 MB. Export HEIC photographs as JPEG first."); return;
+    if (!["image/jpeg", "image/png"].includes(file.type) || !file.size) {
+      setError("Choose a nonempty JPEG or PNG photograph. Export HEIC photographs as JPEG first."); return;
     }
     if (identify && !retry) {
       setCoverPhoto(file);
@@ -75,14 +76,16 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
       setAiDetailsOpen(false);
     }
     const controller = new AbortController(); activeRequest.current = controller;
-    setBusy("Uploading cover…"); setError("");
+    setBusy(file.size > 10 * 1024 * 1024 && !retry?.imageId ? "Compressing cover…" : "Uploading cover…"); setError("");
     if (!retry) setWarning("");
     let imageId = retry?.imageId;
     let metadata = retry?.metadata;
     let identified = !!metadata;
     try {
       if (!imageId) {
-        const body = new FormData(); body.append("file", file);
+        const prepared = await prepareBookCover(file, { signal: controller.signal });
+        setBusy("Uploading cover…");
+        const body = new FormData(); body.append("file", prepared);
         const image = await libraryRequest("/images", { method: "POST", body, signal: controller.signal });
         imageId = image.id;
         setForm((current) => ({ ...current, coverImageId: imageId, originalImageId: identify ? imageId : current.originalImageId || imageId }));
@@ -225,7 +228,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
             <button type='button' disabled={!!busy} onClick={() => coverInput.current?.click()} className='flex h-[150px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-dr-border bg-dr-surface-light text-sm text-dr-text-muted transition-colors hover:border-dr-accent hover:text-dr-text disabled:opacity-50'>
               <ion-icon name='cloud-upload-outline' className='text-2xl' />
               {aiDetailsReady ? "Click or drop another cover photo" : "Click or drop a cover photo"}
-              <span className='text-xs'>JPEG or PNG · Up to 10 MB · Photos are sent to the compression service and configured AI provider</span>
+              <span className='text-xs'>JPEG or PNG · Photos over 10 MB are compressed in your browser · Sent to the compression service and configured AI provider</span>
             </button>
           </div>
         </section>}
@@ -253,7 +256,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
               {generated && <button type='button' className='block text-sm font-medium text-dr-accent' onClick={() => { update("coverImageId", generated.id); setCoverKind(generated.kind); }}>Use AI cover</button>}
               {form.coverImageId && <button type='button' className='block text-sm text-dr-text-muted' onClick={() => update("coverImageId", "")}>No thumbnail</button>}
               {form.originalImageId && <button type='button' disabled={!form.title.trim() || !form.author.trim()} className='block text-left text-sm font-medium text-dr-accent disabled:opacity-40' onClick={retryCover}>{generated ? "Regenerate" : "Generate"} cover</button>}
-              <LibraryField label='Upload thumbnail (optional)' hint='JPEG or PNG, up to 10 MB.'><Input type='file' accept='image/jpeg,image/png' onChange={(event) => { upload(event.target.files?.[0], false); event.target.value = ""; }} className='text-xs' /></LibraryField>
+              <LibraryField label='Upload thumbnail (optional)' hint='JPEG or PNG. Photos over 10 MB are compressed in your browser.'><Input type='file' accept='image/jpeg,image/png' onChange={(event) => { upload(event.target.files?.[0], false); event.target.value = ""; }} className='text-xs' /></LibraryField>
             </div>
             <div className='min-w-0 space-y-4'>
               <LibraryField label='Name / title *'><Input autoFocus={!!book || tab === "manual"} required maxLength={500} value={form.title} onChange={(event) => update("title", event.target.value)} /></LibraryField>

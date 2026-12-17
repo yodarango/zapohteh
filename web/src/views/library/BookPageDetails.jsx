@@ -6,6 +6,7 @@ import { LibraryField } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
 import { categoryPath, libraryRequest } from "./libraryApi";
 import { BookListPicker, InlineBookField, iconButton } from "./BookPageEditor";
+import { prepareBookCover } from "./prepareBookCover";
 
 export function BookPageDetails({ book, editor, categories, lists, onDelete, onReview, onChaptersGenerated, onChapterStatus, chapterSaving, modal = false, onBusyChange, ref }) {
   const { draft, change, error, status } = editor;
@@ -27,9 +28,9 @@ export function BookPageDetails({ book, editor, categories, lists, onDelete, onR
   useImperativeHandle(ref, () => ({ createSummary: generateChapters, openSubjects() { setOpen(true); setSection("subjects"); } }));
   const upload = async (image) => {
     if (!image) return;
-    if (!["image/jpeg", "image/png"].includes(image.type) || !image.size || image.size > 10 * 1024 * 1024) { setLocalError("Choose a JPEG or PNG image up to 10 MB."); return; }
-    setBusy("Uploading cover…"); setLocalError("");
-    try { const body = new FormData(); body.append("file", image); const result = await libraryRequest("/images", { method: "POST", body }); change({ coverImageId: result.id, originalImageId: result.id, coverKind: "photo" }); }
+    if (!["image/jpeg", "image/png"].includes(image.type) || !image.size) { setLocalError("Choose a nonempty JPEG or PNG image. Export HEIC photographs as JPEG first."); return; }
+    setBusy(image.size > 10 * 1024 * 1024 ? "Compressing cover…" : "Uploading cover…"); setLocalError("");
+    try { const prepared = await prepareBookCover(image); setBusy("Uploading cover…"); const body = new FormData(); body.append("file", prepared); const result = await libraryRequest("/images", { method: "POST", body }); change({ coverImageId: result.id, originalImageId: result.id, coverKind: "photo" }); }
     catch (err) { setLocalError(err.message); } finally { setBusy(""); }
   };
   const regenerate = async () => {

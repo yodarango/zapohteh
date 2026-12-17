@@ -123,8 +123,11 @@ new image bytes. Back up both the database and content directory. Fetching image
 authentication and owner checks as editing a book; credentials never appear in
 image URLs. Foreign keys also enforce owner consistency for covers and memberships.
 
-Uploads accept JPEG/PNG up to 10 MB and 20 megapixels. Export HEIC or WebP photos to
-JPEG/PNG first. Image storage is limited to 500 MB per user. Unreferenced image
+Book cover uploads accept JPEG/PNG. Photos over 10 MiB are resized and encoded as
+JPEG in the browser before upload; smaller photos are sent unchanged. The server
+still limits uploads and their PNG re-encoding to 10 MiB and 20 megapixels, so a
+smaller file with unusually high resolution or PNG output can still be rejected.
+Export HEIC or WebP photos to JPEG/PNG first. Image storage is limited to 500 MB per user. Unreferenced image
 previews older than 24 hours are pruned on the user's next image upload/generation;
 images referenced as a saved book's thumbnail or original photograph are retained.
 Deleting a subject/list removes memberships, never books. A subject with children

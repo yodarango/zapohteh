@@ -4,6 +4,7 @@ import { API_BASE } from "@constants";
 import { authHeaders } from "@utils";
 import { BookForm } from "./BookForm";
 import { libraryRequest } from "./libraryApi";
+import { prepareBookCover } from "./prepareBookCover";
 
 /* eslint-disable react/prop-types */
 export function BookQueueForm({ onQueued }) {
@@ -28,7 +29,7 @@ export function BookQueueForm({ onQueued }) {
 
   const add = async (sources) => {
     if (busy || !sources.length) return;
-    if (mode === "cover" && sources.some((file) => !["image/jpeg", "image/png"].includes(file.type) || !file.size || file.size > 10 * 1024 * 1024)) { setError("Choose JPEG or PNG photos up to 10 MB each."); return; }
+    if (mode === "cover" && sources.some((file) => !["image/jpeg", "image/png"].includes(file.type) || !file.size)) { setError("Choose nonempty JPEG or PNG photos. Export HEIC photos as JPEG first."); return; }
     setBusy(true); setError(""); setMessage("");
     let added = 0;
     try {
@@ -40,8 +41,9 @@ export function BookQueueForm({ onQueued }) {
         let body;
         if (typeof source === "string") body = JSON.stringify({ reference: source, requestKey, autoSubjects, autoChapters, artistic: false });
         else {
+          const prepared = await prepareBookCover(source);
           body = new FormData();
-          body.append("file", source); body.append("requestKey", requestKey);
+          body.append("file", prepared); body.append("requestKey", requestKey);
           body.append("autoSubjects", String(autoSubjects)); body.append("autoChapters", String(autoChapters)); body.append("artistic", String(artistic));
         }
         const response = await fetch(`${API_BASE}/creation-jobs/books`, { method: "POST", headers: authHeaders(body instanceof FormData ? null : "application/json"), body });
@@ -71,7 +73,7 @@ export function BookQueueForm({ onQueued }) {
       <div className='flex items-center gap-3 text-sm'><Switch id='queue-book-artistic' size='small' checked={artistic} disabled={busy} onChange={setArtistic} /><label htmlFor='queue-book-artistic'>Allow original artistic artwork for covers without illustrations.</label></div>
       <div onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); add(Array.from(event.dataTransfer.files)); }}>
         <Input ref={input} type='file' accept='image/jpeg,image/png' multiple className='sr-only' disabled={busy} aria-label='Choose book cover photos' onChange={(event) => { add(Array.from(event.target.files)); event.target.value = ""; }} />
-        <button type='button' disabled={busy} onClick={() => input.current?.click()} className='flex min-h-28 w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-dr-border bg-dr-bg p-3 text-sm text-dr-text-muted hover:border-dr-accent disabled:opacity-50'><ion-icon name='cloud-upload-outline' className='text-2xl' aria-hidden='true' />Choose or drop one or more cover photos<span className='text-xs'>JPEG or PNG · 10 MB each · Sent to the compression service and AI provider</span></button>
+        <button type='button' disabled={busy} onClick={() => input.current?.click()} className='flex min-h-28 w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-dr-border bg-dr-bg p-3 text-sm text-dr-text-muted hover:border-dr-accent disabled:opacity-50'><ion-icon name='cloud-upload-outline' className='text-2xl' aria-hidden='true' />Choose or drop one or more cover photos<span className='text-xs'>JPEG or PNG · Photos over 10 MB are compressed in your browser · Sent to the compression service and AI provider</span></button>
       </div>
     </div> : <form onSubmit={(event) => { event.preventDefault(); add(references.split(/\r\n|\n|\r/).map((line) => line.trim()).filter(Boolean)); }} className='space-y-3 rounded-xl border border-dashed border-dr-border p-4'>
       <label htmlFor='queue-book-references' className='text-sm font-semibold'>Book references, one per line</label>
@@ -79,7 +81,7 @@ export function BookQueueForm({ onQueued }) {
       <p className='text-xs text-dr-text-muted'>A likely web cover is retrieved and reconstructed. Editions and generated covers may be inaccurate.</p>
       <Button secondary type='submit' disabled={busy || !references.trim()}>Add references to queue</Button>
     </form>}
-    {busy && <p role='status' className='text-sm text-dr-text-muted'>Uploading and adding jobs; keep this page open until confirmed.</p>}
+    {busy && <p role='status' className='text-sm text-dr-text-muted'>Preparing photos, uploading and adding jobs; keep this page open until confirmed.</p>}
     {message && <p role='status' className='text-sm text-dr-success'>{message}</p>}
     {error && <p role='alert' className='text-sm text-dr-danger'>{error}</p>}
     </>}

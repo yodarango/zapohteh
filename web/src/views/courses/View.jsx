@@ -23,7 +23,8 @@ import {
 import { useGet, formatLocalTime } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 import { FilterDropdowns } from "../FilterDropdowns";
-import { useStoredFilters } from "../useStoredFilters";
+import { useSyncedFilters } from "../useSyncedFilters";
+import { FilterSyncStatus } from "../FilterSyncStatus";
 import { descendantIds } from "../library/libraryApi";
 
 // Soft background tints rotated across the course cards to echo the reference
@@ -220,8 +221,8 @@ export const CoursesView = ({ virtuals = false }) => {
     unreadOnly, setUnreadOnly,
     selectedYears, setSelectedYears,
     selectedMonths, setSelectedMonths,
-    hasFilters, clearFilters,
-  } = useStoredFilters(`zapohteh-${library}-filters`);
+    hasFilters, clearFilters, sortBy, setSortBy, ready: filtersReady, error: filterError, retry: retryFilters,
+  } = useSyncedFilters(library);
 
   const { data: subjectsData } = useGet({ url: API_GET_SUBJECTS });
   const subjects = useMemo(() => subjectsData || [], [subjectsData]);
@@ -354,19 +355,6 @@ export const CoursesView = ({ virtuals = false }) => {
     }
   };
 
-  const [sortBy, setSortBy] = useState(() => {
-    const defaultSort = virtuals ? "created" : "lastRead";
-    if (typeof window === "undefined") return defaultSort;
-    const stored = window.localStorage.getItem(virtuals ? "virtualsSort" : "coursesSort");
-    return virtuals && stored === "lastRead" ? defaultSort : stored || defaultSort;
-  });
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(virtuals ? "virtualsSort" : "coursesSort", sortBy);
-    }
-  }, [sortBy, virtuals]);
-
   const sortedCourses = useMemo(() => {
     const sorted = courses.filter((course) => !unreadOnly || !(readOverrides[`id:${course.databaseId}`] ?? readOverrides[`topic:${course.id}`] ?? course.isRead));
     switch (sortBy) {
@@ -444,6 +432,8 @@ export const CoursesView = ({ virtuals = false }) => {
       setCourseToDelete(null);
     }
   };
+
+  if (!filtersReady) return filterError ? <FilterSyncStatus error={filterError} retry={retryFilters} /> : <p role='status' className='py-12 text-center text-dr-text-muted'>Loading saved filters…</p>;
 
   return (
     <section>
@@ -551,6 +541,7 @@ export const CoursesView = ({ virtuals = false }) => {
         />
       </div>
 
+      <FilterSyncStatus error={filterError} retry={retryFilters} />
       <FilterDropdowns
         subjects={subjects}
         availableYears={availableYears}

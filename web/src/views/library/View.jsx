@@ -10,6 +10,8 @@ import { LibraryDialog, libraryControl } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
 import { descendantIds, libraryRequest } from "./libraryApi";
 import { useAppContext } from "@views/context/appContextProvider";
+import { useContentFilters } from "../useContentFilters";
+import { FilterSyncStatus } from "../FilterSyncStatus";
 
 const empty = { books: [], categories: [], lists: [], icons: [] };
 
@@ -19,22 +21,31 @@ export function LibraryView() {
   const linkGroups = useContentCardLinks();
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = useMatch(ROUTE_LIBRARY_LISTS) ? "lists" : "books";
-  const list = searchParams.get("list") || "";
-  const setList = (value) => setSearchParams((current) => {
-    const next = new URLSearchParams(current);
-    if (value) next.set("list", value);
-    else next.delete("list");
-    return next;
-  });
+  const { values: filters, update: updateFilter, ready: filtersReady, error: filterError, retry: retryFilters } = useContentFilters("books", { query: "", category: "", list: "", location: "", readingState: "all", sort: "recent" });
+  const listParam = searchParams.get("list");
+  const list = listParam ?? filters.list;
+  const setList = (value) => {
+    updateFilter("list", value);
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value) next.set("list", value);
+      else next.delete("list");
+      return next;
+    });
+  };
+  useEffect(() => {
+    if (filtersReady && listParam !== null && listParam !== filters.list) updateFilter("list", listParam);
+  }, [filtersReady, listParam, filters.list, updateFilter]);
   const [data, setData] = useState(empty);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("");
-  const [location, setLocation] = useState("");
-  const [readingState, setReadingState] = useState("all");
-  const [sort, setSort] = useState("recent");
+  const { query, category, location, readingState, sort } = filters;
+  const setQuery = (value) => updateFilter("query", value);
+  const setCategory = (value) => updateFilter("category", value);
+  const setLocation = (value) => updateFilter("location", value);
+  const setReadingState = (value) => updateFilter("readingState", value);
+  const setSort = (value) => updateFilter("sort", value);
   const [editor, setEditor] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -169,6 +180,8 @@ export function LibraryView() {
     }
   };
 
+  if (!filtersReady) return filterError ? <FilterSyncStatus error={filterError} retry={retryFilters} /> : <p role='status' className='py-12 text-center text-dr-text-muted'>Loading saved filters…</p>;
+
   return (
     <div className='space-y-6'>
       <header className='flex flex-wrap items-start justify-between gap-4'>
@@ -194,6 +207,7 @@ export function LibraryView() {
           </p>
         </div>
       </header>
+      <FilterSyncStatus error={filterError} retry={retryFilters} />
       {error && (
         <div
           role='alert'

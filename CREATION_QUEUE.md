@@ -12,8 +12,10 @@ most one running job per user and three workers globally. A Virtual waiting for
 external cleanup occupies its user's slot until the callback arrives or times out.
 The panel polls every five seconds. Finished history is currently not paginated.
 
-Book cover photos and references use the same backend workflow. Uploads must finish
-before navigating away; accepted jobs continue on the server. Manual books can also
+Book cover photos and references use the same backend workflow. Oversized JPEG/PNG
+cover photos are compressed locally in the browser before upload; the server still
+limits each uploaded photo to 10 MiB. Uploads must finish before navigating away;
+accepted jobs continue on the server. Manual books can also
 be submitted through the queue. Successfully completed jobs unlock their content;
 content from failed or interrupted jobs is flagged for review. After a successful
 retry, the review lock remains until explicitly cleared. External AI

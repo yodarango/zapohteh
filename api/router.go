@@ -23,6 +23,8 @@ func Router() http.Handler {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/users", models.Authenticate(ListUsers))
+	mux.HandleFunc("GET /api/content-filters/{kind}", models.Authenticate(ContentFiltersHandler))
+	mux.HandleFunc("PUT /api/content-filters/{kind}", models.Authenticate(ContentFiltersHandler))
 	mux.HandleFunc("POST /api/presence", models.Authenticate(UpdatePresence))
 	mux.HandleFunc("GET /api/audibles", models.Authenticate(AudiblesHandler))
 	mux.HandleFunc("POST /api/audibles", models.Authenticate(AudiblesHandler))
