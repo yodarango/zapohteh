@@ -1,0 +1,55 @@
+import { useState } from "react";
+import { API_BASE, bookPath, isVirtualSource, lessonPath } from "@constants";
+import { authHeaders } from "@utils";
+
+const statuses = {
+  queued: ["Waiting", "time-outline", "text-dr-text-muted"],
+  running: ["In progress", "sync-outline", "text-dr-accent"],
+  succeeded: ["Finished", "checkmark-circle-outline", "text-dr-success"],
+  failed: ["Failed", "alert-circle-outline", "text-dr-danger"],
+  interrupted: ["Interrupted", "warning-outline", "text-dr-danger"],
+  canceled: ["Canceled", "close-circle-outline", "text-dr-text-muted"],
+};
+
+/* eslint-disable react/prop-types */
+export function CreationQueue({ jobs, error, navigate, onRefresh }) {
+  const [actionError, setActionError] = useState("");
+  const [acting, setActing] = useState(null);
+  const action = async (job, name) => {
+    setActing(job.id); setActionError("");
+    try {
+      const response = await fetch(`${API_BASE}/creation-jobs/${job.id}/${name}`, { method: "POST", headers: authHeaders("application/json") });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.errors || "Could not update job");
+      await onRefresh();
+    } catch (err) { setActionError(err.message); }
+    finally { setActing(null); }
+  };
+  return <aside className='rounded-2xl border border-dr-border bg-dr-surface-light p-4 lg:sticky lg:top-4 lg:self-start' aria-label='Creation queue'>
+    <div className='flex items-center justify-between gap-2'><div><h2 className='text-lg font-semibold text-dr-text'>Creation queue</h2><p className='text-xs text-dr-text-muted'>Your jobs across all devices</p></div><button type='button' aria-label='Refresh queue' onClick={onRefresh} className='rounded-lg p-2 text-dr-text-muted hover:text-dr-accent'><ion-icon name='refresh-outline' className='text-xl' /></button></div>
+    {(error || actionError) && <p role='alert' className='mt-3 text-sm text-dr-danger'>{actionError || error}</p>}
+    {!error && !jobs.length && <p className='mt-4 text-sm text-dr-text-muted'>No creation jobs yet.</p>}
+    <ol className='mt-3 max-h-[70vh] space-y-3 overflow-y-auto' aria-label='Creation jobs'>
+      {jobs.map((job) => {
+        const [label, icon, color] = statuses[job.status] || [job.status, "help-circle-outline", "text-dr-text-muted"];
+        const kind = job.source === "book" ? "Book" : isVirtualSource(job.source) ? "Virtual" : "Course";
+        const terminal = ["succeeded", "failed", "interrupted", "canceled"].includes(job.status);
+        return <li key={job.id} className='rounded-xl border border-dr-border bg-dr-surface p-3 text-sm'>
+          <div className='flex items-start justify-between gap-3'><div className='min-w-0'><p className='text-xs font-medium text-dr-text-muted'>{kind}</p><p className='break-words font-semibold text-dr-text'>{job.courseTitle || job.title || "Untitled"}</p></div><span className={`flex shrink-0 items-center gap-1 text-xs font-semibold ${color}`}><ion-icon name={icon} aria-hidden='true' />{label}</span></div>
+          {job.detail && <p className='mt-2 text-xs text-dr-text-muted'>{job.detail}</p>}
+          {job.phase && job.status === "running" && !job.detail && <p className='mt-2 text-xs capitalize text-dr-text-muted'>{job.phase}</p>}
+          {job.chapters?.length > 0 && <p className='mt-2 text-xs text-dr-text-muted'>{job.completed?.length || 0} of {job.chapters.length} chapters completed</p>}
+          {job.warning && <p className='mt-2 text-xs text-dr-text-muted'>{job.warning}</p>}
+          {job.error && <p className='mt-2 text-xs text-dr-danger'>{job.error}</p>}
+          <div className='mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs font-semibold'>
+            {job.bookId && <button type='button' className='text-dr-accent' onClick={() => navigate(bookPath({ id: job.bookId, title: job.title || "book" }))}>View book</button>}
+            {job.status === "succeeded" && job.source !== "book" && job.courseTitle && <button type='button' className='text-dr-accent' onClick={() => navigate(lessonPath(job.courseTitle, job.source))}>Open {kind.toLowerCase()}</button>}
+            {job.source === "book" && ["failed", "interrupted"].includes(job.status) && <button type='button' disabled={acting === job.id} className='text-dr-accent' onClick={() => action(job, "retry")}>Retry</button>}
+            {job.status === "queued" && <button type='button' disabled={acting === job.id} className='text-dr-danger' onClick={() => action(job, "cancel")}>Cancel</button>}
+            {terminal && <button type='button' disabled={acting === job.id} className='text-dr-text-muted' onClick={() => action(job, "dismiss")}>Dismiss</button>}
+          </div>
+        </li>;
+      })}
+    </ol>
+  </aside>;
+}

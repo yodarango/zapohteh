@@ -6,7 +6,7 @@ import { authHeaders } from "@utils";
 
 const label = (value) => value.charAt(0).toUpperCase() + value.slice(1);
 
-export const NarrationSettingsModal = ({ open, onClose, onStart, busy, disabled, initialSettings }) => {
+export const NarrationSettingsModal = ({ open, onClose, onStart, busy, disabled, initialSettings, textCleaned = false }) => {
   const [options, setOptions] = useState(null);
   const [settings, setSettings] = useState(null);
   const [error, setError] = useState("");
@@ -116,13 +116,13 @@ export const NarrationSettingsModal = ({ open, onClose, onStart, busy, disabled,
     setVoiceError("");
     submitted.current = true;
     stopSample();
-    try { await onStart(settings); } finally { submitted.current = false; }
+    try { await onStart(textCleaned ? { ...settings, sanitize: false } : settings); } finally { submitted.current = false; }
   };
 
   return (
     <Modal open={open} onClose={onClose} title='Narration settings' showCloseButton={!busy} closeOnBackdropClick={!busy} zIndex={40} role='dialog' aria-modal='true' aria-label='Narration settings'>
       <form onSubmit={submit} className='mx-auto flex max-w-lg flex-col gap-5'>
-        <p className='text-sm text-dr-text-muted'>Choose Tangereen’s narration settings. Translation and sanitization apply only to the audio; your saved Virtual text stays unchanged.</p>
+        <p className='text-sm text-dr-text-muted'>{textCleaned ? "This Virtual has already been cleaned. Translation applies only to the audio; your saved Virtual text stays unchanged." : "Choose Tangereen’s narration settings. Translation and sanitization apply only to the audio; your saved Virtual text stays unchanged."}</p>
         {error ? (
           <div role='alert' className='text-sm text-dr-danger'>
             <p>{error}</p>
@@ -142,10 +142,10 @@ export const NarrationSettingsModal = ({ open, onClose, onStart, busy, disabled,
               setSettings((current) => ({ ...current, language }));
               if (language && !options.voices.includes(settings.voice)) setVoiceError("please choose a valid voice");
             }} disabled={busy || disabled} />
-            <div className='flex items-center justify-between gap-4'>
+            {!textCleaned && <div className='flex items-center justify-between gap-4'>
               <div><p className='text-sm font-semibold'>Sanitize before narration</p><p className='text-xs text-dr-text-muted'>Use Tangereen’s speech cleanup before translating or generating audio.</p></div>
               <Switch aria-label='Sanitize before narration' size='small' checked={settings.sanitize} onChange={(sanitize) => setSettings((current) => ({ ...current, sanitize }))} disabled={busy || disabled} />
-            </div>
+            </div>}
           </>
         )}
         <p className='text-xs text-dr-text-muted'>Generating narration uses your configured API account. A successful narration replaces the previous MP3.</p>

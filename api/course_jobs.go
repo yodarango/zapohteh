@@ -30,6 +30,7 @@ type courseJobInput struct {
 	Level             string `json:"level"`
 	Language          string `json:"language"`
 	TranslateTo       string `json:"translateTo"`
+	CleanText         bool   `json:"cleanText"`
 	MaterialType      string `json:"materialType"`
 	WritingStyle      string `json:"writingStyle"`
 	SearchWeb         bool   `json:"searchWeb"`
@@ -59,15 +60,17 @@ type courseJob struct {
 	NotifyEmail        bool     `json:"notifyEmail"`
 	NotificationStatus string   `json:"notificationStatus"`
 	TranslateTo        string   `json:"translateTo,omitempty"`
+	CleanText          bool     `json:"cleanText,omitempty"`
 	CreatedAt          string   `json:"createdAt"`
+	BookID             *int64   `json:"bookId,omitempty"`
 }
 
-const jobColumns = `j.id, j.source, j.title, j.status, j.phase, j.detail, j.chapters_json, j.completed_json, j.warning, j.error, j.course_title, j.notify_email, COALESCE(n.status, ''), DATE_FORMAT(j.created_at, '%Y-%m-%d %H:%i:%s'), j.input_json`
+const jobColumns = `j.id, j.source, j.title, j.status, j.phase, j.detail, j.chapters_json, j.completed_json, j.warning, j.error, j.course_title, j.notify_email, COALESCE(n.status, ''), DATE_FORMAT(j.created_at, '%Y-%m-%d %H:%i:%s'), j.input_json, j.result_book_id`
 
 func scanCourseJob(row interface{ Scan(...interface{}) error }) (courseJob, error) {
 	var j courseJob
 	var chapters, completed, inputJSON string
-	err := row.Scan(&j.ID, &j.Source, &j.Title, &j.Status, &j.Phase, &j.Detail, &chapters, &completed, &j.Warning, &j.Error, &j.CourseTitle, &j.NotifyEmail, &j.NotificationStatus, &j.CreatedAt, &inputJSON)
+	err := row.Scan(&j.ID, &j.Source, &j.Title, &j.Status, &j.Phase, &j.Detail, &chapters, &completed, &j.Warning, &j.Error, &j.CourseTitle, &j.NotifyEmail, &j.NotificationStatus, &j.CreatedAt, &inputJSON, &j.BookID)
 	if err != nil {
 		return j, err
 	}
@@ -82,6 +85,7 @@ func scanCourseJob(row interface{ Scan(...interface{}) error }) (courseJob, erro
 		return j, err
 	}
 	j.TranslateTo = input.TranslateTo
+	j.CleanText = input.CleanText
 	return j, nil
 }
 
@@ -119,7 +123,7 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 	user := r.Context().Value(constants.USER_CONTEXT_AUTH_KEY).(*models.AuthUser)
 	db := RouterConfig.DB.Conn
 	if r.Method == http.MethodGet {
-		rows, err := db.Query(`SELECT `+jobColumns+` FROM course_jobs j LEFT JOIN course_job_notifications n ON n.job_id=j.id WHERE j.user_id=? ORDER BY CASE WHEN j.status IN ('queued','running') THEN 0 ELSE 1 END, j.id DESC LIMIT 3`, user.Id)
+		rows, err := db.Query(`SELECT `+jobColumns+` FROM course_jobs j LEFT JOIN course_job_notifications n ON n.job_id=j.id WHERE j.user_id=? AND j.dismissed=0 ORDER BY CASE WHEN j.status IN ('queued','running') THEN 0 ELSE 1 END, CASE WHEN j.status IN ('queued','running') THEN j.id END ASC, j.id DESC`, user.Id)
 		if err != nil {
 			sendJobResponse(w, 500, nil, "Could not load creation jobs")
 			return
@@ -166,7 +170,7 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 			sendJobResponse(w, 400, nil, "Only PDF files are supported")
 			return
 		}
-		input = courseJobInput{Source: "doc", Title: r.FormValue("title"), Language: r.FormValue("language"), TranslateTo: r.FormValue("translateTo"), MaterialType: r.FormValue("materialType"), WritingStyle: r.FormValue("writingStyle"), SubjectIDs: parseIntList(r.FormValue("subjectIds")), AutoSubjects: r.FormValue("autoSubjects") == "true", NotifyEmail: r.FormValue("notifyEmail") == "true", RequestKey: r.FormValue("requestKey")}
+		input = courseJobInput{Source: "doc", Title: r.FormValue("title"), Language: r.FormValue("language"), TranslateTo: r.FormValue("translateTo"), CleanText: r.FormValue("cleanText") == "true", MaterialType: r.FormValue("materialType"), WritingStyle: r.FormValue("writingStyle"), SubjectIDs: parseIntList(r.FormValue("subjectIds")), AutoSubjects: r.FormValue("autoSubjects") == "true", NotifyEmail: r.FormValue("notifyEmail") == "true", RequestKey: r.FormValue("requestKey")}
 		input.OriginalFilename = sourcePDFFilename(header.Filename)
 		if strings.TrimSpace(input.Title) == "" {
 			input.Title = strings.TrimSuffix(header.Filename, filepath.Ext(header.Filename))
@@ -241,6 +245,10 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 400, nil, "Choose a supported translation language for a Virtual")
 		return
 	}
+	if input.CleanText && input.Source != "doc" {
+		sendJobResponse(w, 400, nil, "Text cleanup is only available for PDF imports")
+		return
+	}
 	if input.Source == "doc" && uploadPath == "" {
 		sendJobResponse(w, 400, nil, "A PDF file is required")
 		return
@@ -305,7 +313,7 @@ func CourseJobHandler(w http.ResponseWriter, r *http.Request) {
 // StartCourseJobWorkers must be called once per deployment, after database setup.
 func StartCourseJobWorkers() error {
 	db := RouterConfig.DB.Conn
-	_, err := db.Exec(`UPDATE course_jobs SET status='interrupted', error='The server restarted during creation. Partial content may remain; use a new title to try again.', updated_at=CURRENT_TIMESTAMP WHERE status='running'`)
+	_, err := db.Exec(`UPDATE course_jobs SET status='interrupted', error=CASE WHEN source='book' THEN 'The server restarted during creation. Retry to continue from the last saved stage; an external AI request may be repeated.' ELSE 'The server restarted during creation. Partial content may remain; use a new title to try again.' END, updated_at=CURRENT_TIMESTAMP WHERE status='running'`)
 	if err != nil {
 		return err
 	}
@@ -319,14 +327,18 @@ func StartCourseJobWorkers() error {
 	if _, err = db.Exec(`UPDATE collaboration_emails SET status='pending' WHERE status='sending'`); err != nil {
 		return err
 	}
-	go func() {
-		for {
-			if err := processCourseJob(); err != nil {
-				log.Printf("course job worker: %v", err)
+	// Cleanup can wait for an external callback for a long time. Keep other
+	// creation jobs moving while bounding concurrent processing.
+	for i := 0; i < 3; i++ {
+		go func() {
+			for {
+				if err := processCourseJob(); err != nil {
+					log.Printf("course job worker: %v", err)
+				}
+				time.Sleep(2 * time.Second)
 			}
-			time.Sleep(2 * time.Second)
-		}
-	}()
+		}()
+	}
 	go func() {
 		for {
 			if err := cleanupJobUploads(); err != nil {
@@ -353,7 +365,7 @@ func cleanupJobUploads() error {
 	jobUploadMutex.Lock()
 	defer jobUploadMutex.Unlock()
 	db := RouterConfig.DB.Conn
-	rows, err := db.Query(`SELECT id, upload_path FROM course_jobs WHERE status IN ('interrupted','failed','succeeded') AND upload_path<>''`)
+	rows, err := db.Query(`SELECT id, upload_path FROM course_jobs WHERE upload_path<>'' AND ((source<>'book' AND status IN ('interrupted','failed','succeeded','canceled')) OR (source='book' AND (status IN ('succeeded','canceled') OR (dismissed=1 AND status IN ('failed','interrupted')))))`)
 	if err != nil {
 		return err
 	}
@@ -421,13 +433,13 @@ func processCourseJob() error {
 	db := RouterConfig.DB.Conn
 	var id int64
 	var userID uint
-	var payload, uploadPath string
+	var payload, uploadPath, source string
 	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	err = tx.QueryRow(`SELECT id,user_id,input_json,upload_path FROM course_jobs WHERE status='queued' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &userID, &payload, &uploadPath)
+	err = tx.QueryRow(`SELECT j.id,j.user_id,j.input_json,j.upload_path,j.source FROM course_jobs j JOIN users u ON u.id=j.user_id WHERE j.status='queued' AND NOT EXISTS (SELECT 1 FROM course_jobs active WHERE active.user_id=j.user_id AND active.status='running') AND NOT EXISTS (SELECT 1 FROM course_jobs earlier WHERE earlier.user_id=j.user_id AND earlier.status='queued' AND earlier.id<j.id) ORDER BY j.id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &userID, &payload, &uploadPath, &source)
 	if err == sql.ErrNoRows {
 		return nil
 	}
@@ -440,10 +452,14 @@ func processCourseJob() error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	var input courseJobInput
-	err = json.Unmarshal([]byte(payload), &input)
-	if err == nil {
-		err = runCourseJob(id, userID, input, uploadPath)
+	if source == "book" {
+		err = runBookCreationJob(id, userID, payload, uploadPath)
+	} else {
+		var input courseJobInput
+		err = json.Unmarshal([]byte(payload), &input)
+		if err == nil {
+			err = runCourseJob(id, userID, input, uploadPath)
+		}
 	}
 	if err != nil {
 		log.Printf("course job %d failed: %v", id, err)
@@ -451,7 +467,7 @@ func processCourseJob() error {
 			return updateErr
 		}
 	}
-	if uploadPath != "" {
+	if uploadPath != "" && (source != "book" || err == nil) {
 		if removeErr := os.Remove(uploadPath); removeErr != nil && !os.IsNotExist(removeErr) {
 			log.Printf("course job %d: upload cleanup: %v", id, removeErr)
 		} else {
@@ -531,6 +547,13 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 			research.Title = "Imported Lesson"
 		}
 		research.Topic = research.Title
+		if input.CleanText {
+			progress("clean", "Cleaning extracted text with Tanjreen")
+			research.SourceContent, err = cleanCourseJobText(research.Title, research.SourceContent, progress)
+			if err != nil {
+				return err
+			}
+		}
 		if input.TranslateTo != "" {
 			research.Language = input.TranslateTo
 		}
@@ -540,7 +563,7 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 		return err
 	}
 	if input.Source == "doc" && input.TanjreenAudibleID == 0 {
-		progress("save", "Saving original PDF to assets")
+		progress("reserve", "Saving original PDF to assets")
 		file, err := os.Open(uploadPath)
 		if err != nil {
 			return fmt.Errorf("could not open original PDF for assets: %w", err)
@@ -597,6 +620,15 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 	progress("chapters", "Preparing chapters")
 	if err := research.Run(); err != nil {
 		return err
+	}
+	if input.CleanText {
+		result, err := db.Exec(`UPDATE courses SET text_cleaned=TRUE WHERE user_id=? AND title=?`, userID, research.Title)
+		if err != nil {
+			return fmt.Errorf("could not record PDF cleanup: %w", err)
+		}
+		if count, err := result.RowsAffected(); err != nil || count != 1 {
+			return fmt.Errorf("could not record PDF cleanup")
+		}
 	}
 	if len(input.SubjectIDs) > 0 {
 		if err := models.SetCourseSubjects(userID, research.Title, input.SubjectIDs); err != nil {

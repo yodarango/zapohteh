@@ -84,6 +84,9 @@ on submission, and throughout the running job. Synchronous guards prevent rapid 
 submissions; stale polls cannot reset a newly accepted running job. Settings stay intact
 while the modal is open, even as background status polling continues. Generation controls
 are disabled during submission, and failures allow retrying without losing selections.
+The action also waits for the Virtual's cleanup status. For already-cleaned Virtuals,
+the narration form hides the speech-sanitization switch and submits sanitization as off,
+even if a previous narration used it. Other Virtuals retain the existing switch.
 
 TTS API usage is billable and shares Tangereen's account limits with normal uploads.
 The backend permits up to 12 hours of generation polling and MP3s up to 2 GiB.

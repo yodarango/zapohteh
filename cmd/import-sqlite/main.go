@@ -208,6 +208,10 @@ func run(path, target string, offline bool) error {
 			return fmt.Errorf("%s (entire import will roll back): %w", table, err)
 		}
 	}
+	// SQLite predates the MySQL cleanup flag; preserve completed cleanup history.
+	if _, err := tx.Exec(`UPDATE courses c SET c.text_cleaned=TRUE WHERE EXISTS (SELECT 1 FROM virtual_cleanups v WHERE v.course_id=c.id AND v.status='completed')`); err != nil {
+		return fmt.Errorf("restore cleanup history: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
@@ -232,7 +236,7 @@ func copyTable(source, target *sql.Tx, table string) error {
 			c.source = "read"
 		}
 		// The last SQLite schema predates this nullable MySQL-only field.
-		if table == "courses" && c.name == "material_type" {
+		if table == "courses" && (c.name == "material_type" || c.name == "text_cleaned") {
 			continue
 		}
 		// SQLite chat messages belong to the legacy conversation and have no usage data.

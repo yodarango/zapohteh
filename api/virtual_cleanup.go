@@ -26,6 +26,13 @@ var virtualCleanupMu sync.Mutex
 
 func cleanupHash(token string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(token))) }
 
+type cleanupProgress struct {
+	Phase            string `json:"phase"`
+	CompletedChunks  int    `json:"completedChunks"`
+	TotalChunks      int    `json:"totalChunks"`
+	RemainingSeconds *int   `json:"remainingSeconds"`
+}
+
 func VirtualCleanupHandler(w http.ResponseWriter, r *http.Request) {
 	user, ok := r.Context().Value(constants.USER_CONTEXT_AUTH_KEY).(*models.AuthUser)
 	if !ok {
@@ -46,6 +53,11 @@ func VirtualCleanupHandler(w http.ResponseWriter, r *http.Request) {
 	virtualCleanupMu.Lock()
 	defer virtualCleanupMu.Unlock()
 	conn := models.ModelsRepo.DB.Conn
+	var textCleaned bool
+	if err := conn.QueryRow(`SELECT text_cleaned FROM courses WHERE id = ?`, courseID).Scan(&textCleaned); err != nil {
+		sendJobResponse(w, 500, nil, "Could not check cleanup status")
+		return
+	}
 	if _, err := conn.Exec(`UPDATE virtual_cleanups SET status = 'failed', error = 'Cleanup timed out. Please try again.' WHERE course_id = ? AND status = 'running' AND created_at < DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 2 HOUR)`, courseID); err != nil {
 		sendJobResponse(w, 500, nil, "Could not check cleanup status")
 		return
@@ -64,7 +76,7 @@ func VirtualCleanupHandler(w http.ResponseWriter, r *http.Request) {
 		if remaining.Valid {
 			remainingSeconds = remaining.Int64
 		}
-		sendJobResponse(w, 200, map[string]interface{}{"id": id, "status": status, "error": message, "progress": progress, "phase": phase, "remainingSeconds": remainingSeconds}, "")
+		sendJobResponse(w, 200, map[string]interface{}{"id": id, "status": status, "error": message, "progress": progress, "phase": phase, "remainingSeconds": remainingSeconds, "textCleaned": textCleaned}, "")
 		return
 	}
 	key := strings.TrimSpace(os.Getenv("TANJREEN_API_KEY"))
@@ -142,23 +154,21 @@ func VirtualCleanupHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}()
-	sendJobResponse(w, http.StatusAccepted, map[string]interface{}{"id": id, "status": "running", "progress": 0, "phase": "queued", "remainingSeconds": nil}, "")
+	sendJobResponse(w, http.StatusAccepted, map[string]interface{}{"id": id, "status": "running", "progress": 0, "phase": "queued", "remainingSeconds": nil, "textCleaned": textCleaned}, "")
 }
 
 func VirtualCleanupCallback(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		JobID    string `json:"jobId"`
-		Content  string `json:"content"`
-		Error    string `json:"error"`
-		Progress *struct {
-			Phase            string `json:"phase"`
-			CompletedChunks  int    `json:"completedChunks"`
-			TotalChunks      int    `json:"totalChunks"`
-			RemainingSeconds *int   `json:"remainingSeconds"`
-		} `json:"progress"`
+		JobID    string           `json:"jobId"`
+		Content  string           `json:"content"`
+		Error    string           `json:"error"`
+		Progress *cleanupProgress `json:"progress"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<20)).Decode(&input); err != nil {
 		sendJobResponse(w, 400, nil, "Invalid cleanup payload")
+		return
+	}
+	if handleCourseJobCleanupCallback(w, r, input.JobID, input.Content, input.Error, input.Progress) {
 		return
 	}
 	virtualCleanupMu.Lock()

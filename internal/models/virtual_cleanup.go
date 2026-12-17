@@ -57,16 +57,20 @@ func (r *Research) ReplaceVirtualContent(jobID, content string) error {
 			return fmt.Errorf("course document not found")
 		}
 	}
-	result, err := ModelsRepo.DB.Conn.Exec("UPDATE course_documents SET cleaned_content=? WHERE course_id=?", content, id)
+	tx, err := ModelsRepo.DB.Conn.Begin()
 	if err != nil {
 		return err
 	}
-	n, err := result.RowsAffected()
-	if err != nil {
+	defer tx.Rollback()
+	var documentID int
+	if err := tx.QueryRow("SELECT course_id FROM course_documents WHERE course_id=? FOR UPDATE", id).Scan(&documentID); err != nil {
+		return fmt.Errorf("course document not found: %w", err)
+	}
+	if _, err := tx.Exec("UPDATE course_documents SET cleaned_content=? WHERE course_id=?", content, id); err != nil {
 		return err
 	}
-	if n == 0 {
-		return fmt.Errorf("course document not found")
+	if _, err := tx.Exec("UPDATE courses SET text_cleaned=TRUE WHERE id=?", id); err != nil {
+		return err
 	}
-	return nil
+	return tx.Commit()
 }

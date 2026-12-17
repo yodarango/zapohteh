@@ -208,11 +208,7 @@ const CourseNavigation = ({
               type='button'
               onClick={action.onClick}
               disabled={action.disabled}
-              aria-label={
-                action.description
-                  ? `${action.label}, ${action.description}`
-                  : action.label
-              }
+              aria-label={`${action.label}${action.completed ? ", previously completed" : ""}${action.description ? `, ${action.description}` : ""}`}
               aria-busy={action.progress !== undefined || undefined}
               title={
                 action.description
@@ -237,10 +233,10 @@ const CourseNavigation = ({
                   />
                 </span>
               )}
-              <ion-icon
-                name={action.icon}
-                className='relative shrink-0 text-lg'
-              />
+              <span className='relative shrink-0 leading-none'>
+                <ion-icon name={action.icon} className='text-lg' />
+                {action.completed && <span aria-hidden='true' className='absolute -right-2 -top-2 flex h-4 w-4 items-center justify-center rounded-full bg-dr-success text-white'><ion-icon name='checkmark-outline' className='text-xs' /></span>}
+              </span>
               {isOpen && (
                 <span className='relative min-w-0 text-left'>
                   <span className='block'>{action.label}</span>
@@ -298,6 +294,7 @@ export const LearnView = () => {
   const [savingCheckpoint, setSavingCheckpoint] = useState(false);
   const [cleanupJob, setCleanupJob] = useState(null);
   const [startingCleanup, setStartingCleanup] = useState(false);
+  const cleanupSubmitting = useRef(false);
   const observedCleanup = useRef(null);
   const [narrationJob, setNarrationJob] = useState(null);
   const [startingNarration, setStartingNarration] = useState(false);
@@ -440,6 +437,7 @@ export const LearnView = () => {
     const controller = new AbortController();
     let timer;
     const poll = async () => {
+      const previousRequest = observedCleanup.current;
       try {
         const response = await fetch(cleanupUrl, {
           headers: authHeaders(),
@@ -450,6 +448,10 @@ export const LearnView = () => {
           throw new Error(
             result.errors || result.error || "Could not check cleanup status",
           );
+        if (cleanupSubmitting.current || observedCleanup.current !== previousRequest) {
+          if (!controller.signal.aborted) timer = setTimeout(poll, 1000);
+          return;
+        }
         const job = result.data;
         setCleanupJob(job);
         const previous = observedCleanup.current;
@@ -508,7 +510,8 @@ export const LearnView = () => {
   }, [cleanupUrl, isVirtual, role, topic, showToast]);
 
   const cleanUpVirtual = async () => {
-    if (cleanupRunning) return;
+    if (cleanupSubmitting.current || cleanupRunning) return;
+    cleanupSubmitting.current = true;
     setStartingCleanup(true);
     try {
       const response = await fetch(cleanupUrl, {
@@ -530,6 +533,7 @@ export const LearnView = () => {
     } catch (error) {
       showToast({ type: "danger", message: error.message });
     } finally {
+      cleanupSubmitting.current = false;
       setStartingCleanup(false);
     }
   };
@@ -2283,8 +2287,9 @@ export const LearnView = () => {
               ? [
                   {
                     id: "cleanup",
-                    label: cleanupRunning ? "Cleaning up…" : "Clean up",
+                    label: cleanupRunning ? "Cleaning up…" : cleanupJob?.textCleaned ? "Clean again" : "Clean up text",
                     icon: "brush-outline",
+                    completed: !!cleanupJob?.textCleaned,
                     onClick: cleanUpVirtual,
                     disabled: cleanupRunning || narrationRunning,
                     progress: cleanupRunning ? cleanupProgress : undefined,
@@ -2300,6 +2305,7 @@ export const LearnView = () => {
                         ? "Narrate again"
                         : "Narrate",
                     icon: "volume-high-outline",
+                    completed: !!narrationAudioUrl,
                     onClick: () => {
                       if (
                         !narrationSubmitting.current &&
@@ -2309,6 +2315,7 @@ export const LearnView = () => {
                     },
                     disabled:
                       !narrationStatusLoaded ||
+                      typeof cleanupJob?.textCleaned !== "boolean" ||
                       narrationRunning ||
                       cleanupRunning,
                     progress: narrationRunning ? narrationProgress : undefined,
@@ -2350,8 +2357,9 @@ export const LearnView = () => {
           }}
           onStart={narrateVirtual}
           busy={startingNarration}
-          disabled={narrationRunning || cleanupRunning}
+          disabled={narrationRunning || cleanupRunning || typeof cleanupJob?.textCleaned !== "boolean"}
           initialSettings={narrationJob?.settings}
+          textCleaned={cleanupJob?.textCleaned === true}
         />
 
         <ConfirmationModal

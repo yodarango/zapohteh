@@ -11,6 +11,11 @@ does not automatically finish it. Use the status button to finish it.
 
 # My Library
 
+For the current create-page queue and deployment instructions, see
+`CREATION_QUEUE.md`. The older browser-batch descriptions below describe the
+previous workflow; cover and reference creation on the Create page now run as
+server-side jobs.
+
 My Library catalogs physical books independently of courses and
 virtuals. Books have a required title and author, description, optional ISBN,
 optional publication date (year, year/month, or full date), optional cover, and

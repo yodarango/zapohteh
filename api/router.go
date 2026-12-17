@@ -74,6 +74,8 @@ func Router() http.Handler {
 	mux.HandleFunc(constants.ROUTE_POST_LEARN_FROM_SOURCE, models.Authenticate(LearnFromSource))
 	mux.HandleFunc("/api/course-jobs", models.Authenticate(CourseJobsHandler))
 	mux.HandleFunc("GET /api/course-jobs/{id}", models.Authenticate(CourseJobHandler))
+	mux.HandleFunc("POST /api/creation-jobs/books", models.Authenticate(BookCreationJobsHandler))
+	mux.HandleFunc("POST /api/creation-jobs/{id}/{action}", models.Authenticate(CreationJobActionHandler))
 	mux.HandleFunc("GET /api/notifications", models.Authenticate(ListNotifications))
 	mux.HandleFunc("GET /api/notifications/unread-count", models.Authenticate(NotificationUnreadCount))
 	mux.HandleFunc("POST /api/notifications/actions", models.Authenticate(NotificationActions))

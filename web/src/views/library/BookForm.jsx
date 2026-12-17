@@ -8,14 +8,16 @@ import { BookBatch } from "./BookBatch";
 import { ReferenceBatch } from "./ReferenceBatch";
 import { libraryRequest } from "./libraryApi";
 import { useAppContext } from "@views/context/appContextProvider";
+import { API_BASE } from "@constants";
+import { authHeaders } from "@utils";
 
 const blank = { title: "", author: "", description: "", isbn: "", publicationDate: "", location: "", coverImageId: "", originalImageId: "", categoryIds: [], listIds: [], chapters: [] };
 const kindLabels = { photo: "Original photograph / uploaded thumbnail", reconstructed: "AI reconstruction — verify edition details", artistic: "Original AI artwork — not a historical cover" };
 
-export function BookForm({ book, categories, lists, onClose, onSaved, inline = false }) {
+export function BookForm({ book, categories, lists, onClose, onSaved, inline = false, queueManual = false, onQueued }) {
   const { showToast } = useAppContext();
   const [form, setForm] = useState(() => ({ ...blank, ...book }));
-  const [tab, setTab] = useState(book ? "manual" : "ai");
+  const [tab, setTab] = useState(book || queueManual ? "manual" : "ai");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [warning, setWarning] = useState("");
@@ -32,6 +34,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
   const [generated, setGenerated] = useState(book?.coverKind && book.coverKind !== "photo" ? { id: book.coverImageId, kind: book.coverKind } : null);
   const [coverKind, setCoverKind] = useState(book?.coverKind || "photo");
   const activeRequest = useRef(null);
+  const queueRequest = useRef(null);
   const coverInput = useRef(null);
   useEffect(() => () => activeRequest.current?.abort(), []);
   useEffect(() => {
@@ -148,6 +151,18 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
     let saved;
     try {
       const payload = Object.fromEntries(Object.keys(blank).map((key) => [key, form[key]]));
+      if (!book && queueManual) {
+        const signature = JSON.stringify({ payload, autoSubjects, autoChapters });
+        if (!queueRequest.current || queueRequest.current.signature !== signature) queueRequest.current = { signature, key: crypto.randomUUID() };
+        const response = await fetch(`${API_BASE}/creation-jobs/books`, { method: "POST", headers: authHeaders("application/json"), body: JSON.stringify({ requestKey: queueRequest.current.key, book: payload, autoSubjects, autoChapters }) });
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.errors || "Could not queue book");
+        queueRequest.current = null;
+        setBusy("");
+        showToast({ type: "success", message: "Book added to the creation queue." });
+        onQueued?.();
+        return;
+      }
       if (!book && autoChapters && !payload.chapters.length) {
         try {
           const result = await generateChapters(payload);
@@ -178,7 +193,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
 
   return (
     <LibraryDialog title={book ? "Edit book" : "Add to My Library"} onClose={onClose} busy={!!busy || batchPending} inline={inline}>
-      {!book && <div role='tablist' aria-label='Book entry method' className='mb-5 flex flex-wrap gap-2 border-b border-dr-border pb-3'>
+      {!book && !queueManual && <div role='tablist' aria-label='Book entry method' className='mb-5 flex flex-wrap gap-2 border-b border-dr-border pb-3'>
         {[{ id: "manual", label: "Manual entry", icon: "create-outline" }, { id: "ai", label: "AI from cover", icon: "camera-outline" }, { id: "reference", label: "From reference", icon: "document-text-outline" }].map((item) => (
           <button key={item.id} id={`book-tab-${item.id}`} role='tab' aria-selected={tab === item.id} aria-controls='book-entry-panel' type='button' disabled={!!busy || batchPending} onClick={() => setTab(item.id)} className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${tab === item.id ? "bg-dr-accent-light text-dr-accent" : "text-dr-text-muted"}`}>
             <ion-icon name={item.icon} aria-hidden='true' />{item.label}
@@ -276,7 +291,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
         </div>
           <footer className='flex justify-end gap-3 border-t border-dr-border pt-4'>
             <Button secondary type='button' disabled={!!busy} onClick={onClose}>Cancel</Button>
-            <Button primary type='submit' disabled={!!busy || !readyToSave} isLoading={saving} loadingColor='white' aria-busy={saving} aria-label={saving ? busy : undefined} className='min-w-28'>{book ? "Save changes" : "Save book"}</Button>
+            <Button primary type='submit' disabled={!!busy || !readyToSave} isLoading={saving} loadingColor='white' aria-busy={saving} aria-label={saving ? busy : undefined} className='min-w-28'>{book ? "Save changes" : queueManual ? "Add to queue" : "Save book"}</Button>
           </footer>
         </form>}
         </>}

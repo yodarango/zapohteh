@@ -193,6 +193,11 @@ func MigrateLegacyCourse(userID uint, title string, apply bool) (bool, error) {
 	if _, err = tx.Exec("INSERT INTO course_documents (course_id,bibliography,cleaned_content) VALUES (?,?,?)", id, bibliography, clean); err != nil {
 		return false, err
 	}
+	if cleanErr == nil {
+		if _, err = tx.Exec("UPDATE courses SET text_cleaned=TRUE WHERE id=?", id); err != nil {
+			return false, err
+		}
+	}
 	for _, c := range chapters {
 		if _, err = tx.Exec("INSERT INTO course_chapters (course_id,chapter_index,title,content,sources,imported) VALUES (?,?,?,?,?,?)", id, c.Index, c.Title, c.Content, c.Sources, c.Imported); err != nil {
 			return false, err

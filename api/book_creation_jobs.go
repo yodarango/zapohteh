@@ -1,0 +1,536 @@
+package api
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"zapohteh/constants"
+	"zapohteh/internal/imagecompression"
+	"zapohteh/internal/lib"
+	"zapohteh/internal/models"
+	"zapohteh/internal/utils"
+)
+
+type bookCreationInput struct {
+	RequestKey   string       `json:"requestKey"`
+	Reference    string       `json:"reference"`
+	Filename     string       `json:"filename"`
+	AutoSubjects bool         `json:"autoSubjects"`
+	AutoChapters bool         `json:"autoChapters"`
+	Artistic     bool         `json:"artistic"`
+	Book         *libraryBook `json:"book,omitempty"`
+}
+
+type bookCreationCheckpoint struct {
+	Metadata     *lib.BookIdentification `json:"metadata,omitempty"`
+	Chapters     []lib.BookChapter       `json:"chapters,omitempty"`
+	ChaptersDone bool                    `json:"chaptersDone"`
+	OriginalID   string                  `json:"originalId,omitempty"`
+	CoverID      string                  `json:"coverId,omitempty"`
+	BookID       int64                   `json:"bookId,omitempty"`
+	SubjectsDone bool                    `json:"subjectsDone"`
+	Warning      string                  `json:"warning,omitempty"`
+}
+
+var bookRequestKey = regexp.MustCompile(`^[a-f0-9-]{36}$`)
+
+// BookCreationJobsHandler accepts one source per job. Files are durably stored
+// before acknowledging the request; callers may submit as many jobs as needed.
+func BookCreationJobsHandler(w http.ResponseWriter, r *http.Request) {
+	user := libraryUser(r)
+	var input bookCreationInput
+	var uploadPath string
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		jobUploadMutex.Lock()
+		defer jobUploadMutex.Unlock()
+		r.Body = http.MaxBytesReader(w, r.Body, 11<<20)
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			if r.MultipartForm != nil {
+				_ = r.MultipartForm.RemoveAll()
+			}
+			sendJobResponse(w, 400, nil, "Choose a JPEG or PNG image up to 10 MB")
+			return
+		}
+		defer r.MultipartForm.RemoveAll()
+		file, header, err := r.FormFile("file")
+		if err != nil {
+			sendJobResponse(w, 400, nil, "A cover photograph is required")
+			return
+		}
+		defer file.Close()
+		data, err := io.ReadAll(io.LimitReader(file, (10<<20)+1))
+		if err != nil {
+			sendJobResponse(w, 400, nil, "Could not read cover photograph")
+			return
+		}
+		if _, err = libraryPNG(data); err != nil {
+			sendJobResponse(w, 400, nil, err.Error())
+			return
+		}
+		input = bookCreationInput{RequestKey: r.FormValue("requestKey"), Filename: filepath.Base(header.Filename), AutoSubjects: r.FormValue("autoSubjects") == "true", AutoChapters: r.FormValue("autoChapters") == "true", Artistic: r.FormValue("artistic") == "true"}
+		if !bookRequestKey.MatchString(input.RequestKey) {
+			sendJobResponse(w, 400, nil, "Invalid request key")
+			return
+		}
+		var existingID int64
+		if RouterConfig.DB.Conn.QueryRow(`SELECT id FROM course_jobs WHERE user_id=? AND request_key=? AND source='book'`, user, input.RequestKey).Scan(&existingID) == nil {
+			sendJobResponse(w, 202, map[string]int64{"id": existingID}, "")
+			return
+		}
+		var uploadCount int
+		if err := RouterConfig.DB.Conn.QueryRow(`SELECT COUNT(*) FROM course_jobs WHERE user_id=? AND source='book' AND upload_path<>'' AND status IN ('queued','running','failed','interrupted') AND dismissed=0`, user).Scan(&uploadCount); err != nil || uploadCount >= 50 {
+			sendJobResponse(w, 429, nil, "The queue already has 50 retained cover uploads; finish or dismiss jobs first")
+			return
+		}
+		dir, err := jobUploadDir()
+		if err != nil {
+			sendJobResponse(w, 500, nil, "Upload storage is not configured safely")
+			return
+		}
+		if err = os.MkdirAll(dir, 0700); err != nil {
+			sendJobResponse(w, 500, nil, "Could not store upload")
+			return
+		}
+		// Resolve symlinks using the same private-directory policy as PDF jobs.
+		dir, err = filepath.EvalSymlinks(dir)
+		if err != nil {
+			sendJobResponse(w, 500, nil, "Could not resolve upload storage")
+			return
+		}
+		content, err := filepath.Abs(utils.ContentDir())
+		if err == nil {
+			if resolved, e := filepath.EvalSymlinks(content); e == nil {
+				content = resolved
+			}
+		}
+		rel, relErr := filepath.Rel(content, dir)
+		if err != nil || relErr != nil || rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))) {
+			sendJobResponse(w, 500, nil, "Upload storage is not configured safely")
+			return
+		}
+		tmp, err := os.CreateTemp(dir, "upload-book-*")
+		if err != nil {
+			sendJobResponse(w, 500, nil, "Could not store upload")
+			return
+		}
+		uploadPath = tmp.Name()
+		defer func() {
+			if uploadPath != "" {
+				_ = os.Remove(uploadPath)
+			}
+		}()
+		_, err = tmp.Write(data)
+		if closeErr := tmp.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			sendJobResponse(w, 500, nil, "Could not store upload")
+			return
+		}
+	} else {
+		if !libraryJSONLimit(w, r, &input, 16<<20) {
+			return
+		}
+		input.Reference = strings.TrimSpace(input.Reference)
+		if !bookRequestKey.MatchString(input.RequestKey) || (input.Reference == "") == (input.Book == nil) || utf8.RuneCountInString(input.Reference) > 10000 || input.Filename != "" {
+			sendJobResponse(w, 400, nil, "Enter a reference and valid request key")
+			return
+		}
+		if input.Book != nil {
+			b := input.Book
+			b.Title, b.Author = strings.TrimSpace(b.Title), strings.TrimSpace(b.Author)
+			b.ISBN = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(b.ISBN)))
+			b.PublicationDate = strings.TrimSpace(b.PublicationDate)
+			if b.Title == "" || b.Author == "" || utf8.RuneCountInString(b.Title) > 500 || utf8.RuneCountInString(b.Author) > 500 || len(b.Description) > 60000 || utf8.RuneCountInString(b.Location) > 500 || len(b.CategoryIDs) > 500 || len(b.ListIDs) > 500 || !validLibraryISBN(b.ISBN) || !validLibraryDate(b.PublicationDate) || (b.Chapters != nil && validateBookChapters(*b.Chapters) != nil) {
+				sendJobResponse(w, 400, nil, "Invalid book details")
+				return
+			}
+			for _, imageID := range []string{b.CoverImageID, b.OriginalImageID} {
+				if imageID == "" {
+					continue
+				}
+				var found string
+				if !lessonFileID.MatchString(imageID) || RouterConfig.DB.Conn.QueryRow(`SELECT id FROM library_images WHERE id=? AND user_id=?`, imageID, user).Scan(&found) != nil {
+					sendJobResponse(w, 400, nil, "Selected image is unavailable")
+					return
+				}
+			}
+		}
+	}
+	data, err := json.Marshal(input)
+	if err != nil {
+		sendJobResponse(w, 400, nil, "Invalid job request")
+		return
+	}
+	title := input.Reference
+	if input.Book != nil {
+		title = input.Book.Title
+	}
+	if title == "" {
+		title = input.Filename
+	}
+	if runes := []rune(title); len(runes) > 255 {
+		title = string(runes[:255])
+	}
+	result, err := RouterConfig.DB.Conn.Exec(`INSERT INTO course_jobs(user_id,request_key,source,title,input_json,upload_path) VALUES (?,?,'book',?,?,?)`, user, input.RequestKey, title, string(data), uploadPath)
+	if err != nil {
+		var id int64
+		if RouterConfig.DB.Conn.QueryRow(`SELECT id FROM course_jobs WHERE user_id=? AND request_key=? AND source='book'`, user, input.RequestKey).Scan(&id) == nil {
+			sendJobResponse(w, 202, map[string]int64{"id": id}, "")
+			return
+		}
+		sendJobResponse(w, 500, nil, "Could not queue book")
+		return
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not confirm job")
+		return
+	}
+	uploadPath = ""
+	sendJobResponse(w, 202, map[string]int64{"id": id}, "")
+}
+
+func CreationJobActionHandler(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		sendJobResponse(w, 404, nil, "Job not found")
+		return
+	}
+	user := libraryUser(r)
+	var result sql.Result
+	switch r.PathValue("action") {
+	case "retry":
+		result, err = RouterConfig.DB.Conn.Exec(`UPDATE course_jobs SET status='queued',phase='queued',detail='',error='',updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND source='book' AND dismissed=0 AND status IN ('failed','interrupted')`, id, user)
+	case "cancel":
+		result, err = RouterConfig.DB.Conn.Exec(`UPDATE course_jobs SET status='canceled',phase='canceled',detail='',updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='queued'`, id, user)
+	case "dismiss":
+		result, err = RouterConfig.DB.Conn.Exec(`UPDATE course_jobs SET dismissed=1 WHERE id=? AND user_id=? AND status IN ('succeeded','failed','interrupted','canceled')`, id, user)
+	default:
+		sendJobResponse(w, 404, nil, "Action not found")
+		return
+	}
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not update job")
+		return
+	}
+	if count, _ := result.RowsAffected(); count != 1 {
+		sendJobResponse(w, 409, nil, "Job not found or action unavailable")
+		return
+	}
+	sendJobResponse(w, 200, nil, "")
+}
+
+func runBookCreationJob(id int64, user uint, payload, uploadPath string) error {
+	var input bookCreationInput
+	if err := json.Unmarshal([]byte(payload), &input); err != nil {
+		return err
+	}
+	var checkpointJSON string
+	var resultBookID sql.NullInt64
+	if err := RouterConfig.DB.Conn.QueryRow(`SELECT checkpoint_json,result_book_id FROM course_jobs WHERE id=? AND user_id=?`, id, user).Scan(&checkpointJSON, &resultBookID); err != nil {
+		return err
+	}
+	var cp bookCreationCheckpoint
+	if err := json.Unmarshal([]byte(checkpointJSON), &cp); err != nil {
+		return err
+	}
+	if cp.BookID == 0 && resultBookID.Valid {
+		cp.BookID = resultBookID.Int64
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(context.WithValue(ctx, constants.USER_CONTEXT_AUTH_KEY, &models.AuthUser{Id: user}), http.MethodGet, "/", nil)
+	progress := func(phase, detail string) error {
+		_, err := RouterConfig.DB.Conn.ExecContext(ctx, `UPDATE course_jobs SET phase=?,detail=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='running'`, phase, detail, id, user)
+		return err
+	}
+	checkpoint := func() error {
+		data, err := json.Marshal(cp)
+		if err != nil {
+			return err
+		}
+		_, err = RouterConfig.DB.Conn.ExecContext(ctx, `UPDATE course_jobs SET checkpoint_json=?,result_book_id=NULLIF(?,0),warning=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='running'`, string(data), cp.BookID, cp.Warning, id, user)
+		return err
+	}
+	service := lib.NewOpenAIService()
+	if input.Book != nil && cp.Metadata == nil {
+		b := input.Book
+		cp.Metadata = &lib.BookIdentification{Title: b.Title, Author: b.Author, Description: b.Description, ISBN: b.ISBN, PublicationDate: b.PublicationDate}
+		cp.OriginalID, cp.CoverID = b.OriginalImageID, b.CoverImageID
+		if b.Chapters != nil && len(*b.Chapters) > 0 {
+			cp.Chapters, cp.ChaptersDone = *b.Chapters, true
+		}
+		if err := checkpoint(); err != nil {
+			return err
+		}
+	}
+	if cp.OriginalID == "" && uploadPath != "" {
+		if err := progress("upload", "Preparing cover photograph"); err != nil {
+			return err
+		}
+		data, err := os.ReadFile(uploadPath)
+		if err != nil {
+			return fmt.Errorf("cover upload unavailable: %w", err)
+		}
+		data, err = libraryPNG(data)
+		if err != nil {
+			return err
+		}
+		data, _, _, err = imagecompression.Process(ctx, data, ".png", "attachment")
+		if err != nil {
+			return err
+		}
+		cp.OriginalID, err = storeLibraryImage(req, data, "photo")
+		if err != nil {
+			return err
+		}
+		if err = checkpoint(); err != nil {
+			return err
+		}
+	}
+	if cp.Metadata == nil {
+		if err := progress("identify", "Identifying book and edition"); err != nil {
+			return err
+		}
+		var m lib.BookIdentification
+		var err error
+		if uploadPath != "" {
+			var image []byte
+			image, err = loadLibraryImage(req, cp.OriginalID)
+			if err == nil {
+				m, err = service.IdentifyBook(ctx, image)
+			}
+		} else {
+			m, err = service.IdentifyBookReference(ctx, input.Reference)
+		}
+		if err != nil {
+			return err
+		}
+		m.Title, m.Author = strings.TrimSpace(m.Title), strings.TrimSpace(m.Author)
+		if m.Title == "" || m.Author == "" || utf8.RuneCountInString(m.Title) > 500 || utf8.RuneCountInString(m.Author) > 500 {
+			return fmt.Errorf("Could not identify a valid title and author")
+		}
+		m.ISBN = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(m.ISBN)))
+		if !validLibraryISBN(m.ISBN) {
+			m.ISBN = ""
+			m.Warning += " ISBN could not be verified."
+		}
+		m.PublicationDate = strings.TrimSpace(m.PublicationDate)
+		if !validLibraryDate(m.PublicationDate) {
+			m.PublicationDate = ""
+			m.Warning += " Publication date could not be verified."
+		}
+		cp.Metadata, cp.Warning = &m, strings.TrimSpace(m.Warning)
+		if err = checkpoint(); err != nil {
+			return err
+		}
+	}
+	m := cp.Metadata
+	if input.AutoChapters && !cp.ChaptersDone {
+		if err := progress("chapters", "Researching chapter summaries"); err != nil {
+			return err
+		}
+		result, err := service.SuggestBookChapters(ctx, m.Title, m.Author, m.ISBN, m.PublicationDate)
+		if err != nil {
+			return err
+		}
+		cp.Chapters, cp.ChaptersDone = result.Chapters, true
+		if result.Warning != "" {
+			cp.Warning = strings.TrimSpace(cp.Warning + " " + result.Warning)
+		}
+		if err = checkpoint(); err != nil {
+			return err
+		}
+	}
+	if cp.BookID == 0 {
+		if err := progress("save", "Saving book for review"); err != nil {
+			return err
+		}
+		chapters, err := json.Marshal(cp.Chapters)
+		if err != nil {
+			return err
+		}
+		if cp.Chapters == nil {
+			chapters = []byte("[]")
+		}
+		tx, err := libraryTransaction(req)
+		if err != nil {
+			return err
+		}
+		var existing int64
+		err = tx.QueryRowContext(ctx, `SELECT id FROM books WHERE user_id=? AND batch_key=?`, user, input.RequestKey).Scan(&existing)
+		if err == sql.ErrNoRows {
+			var result sql.Result
+			location, coverID, review := "", cp.OriginalID, true
+			if input.Book != nil {
+				location, coverID, review = input.Book.Location, cp.CoverID, false
+			}
+			result, err = tx.ExecContext(ctx, `INSERT INTO books(user_id,title,author,description,isbn,publication_date,location,cover_image_id,original_image_id,review_required,batch_key,review_warning,chapter_summaries) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, user, m.Title, m.Author, m.Description, m.ISBN, m.PublicationDate, location, nullableLibraryImage(coverID), nullableLibraryImage(cp.OriginalID), review, input.RequestKey, cp.Warning, string(chapters))
+			if err == nil {
+				existing, err = result.LastInsertId()
+			}
+			if err == nil && input.Book != nil {
+				for _, group := range []struct {
+					table, membership, column string
+					ids                       []int64
+				}{{"subjects", "book_subject_memberships", "subject_id", input.Book.CategoryIDs}, {"book_lists", "book_list_memberships", "list_id", input.Book.ListIDs}} {
+					for _, groupID := range group.ids {
+						var found int64
+						if err = tx.QueryRowContext(ctx, `SELECT id FROM `+group.table+` WHERE id=? AND user_id=?`, groupID, user).Scan(&found); err != nil {
+							break
+						}
+						_, err = tx.ExecContext(ctx, `INSERT IGNORE INTO `+group.membership+` (user_id,book_id,`+group.column+`) VALUES(?,?,?)`, user, existing, groupID)
+						if err != nil {
+							break
+						}
+					}
+					if err != nil {
+						break
+					}
+				}
+			}
+		}
+		if err == nil {
+			_, err = tx.ExecContext(ctx, `UPDATE course_jobs SET result_book_id=? WHERE id=? AND user_id=?`, existing, id, user)
+		}
+		if err == nil {
+			err = tx.Commit()
+		} else {
+			_ = tx.Rollback()
+		}
+		if err != nil {
+			return err
+		}
+		cp.BookID = existing
+		if err = checkpoint(); err != nil {
+			return err
+		}
+	}
+	if input.AutoSubjects && !cp.SubjectsDone {
+		if err := progress("subjects", "Selecting subjects"); err != nil {
+			return err
+		}
+		if err := classifyQueuedBook(ctx, req, user, cp.BookID, *m); err != nil {
+			return fmt.Errorf("book saved for review; subject selection failed: %w", err)
+		}
+		cp.SubjectsDone = true
+		if err := checkpoint(); err != nil {
+			return err
+		}
+	}
+	if input.Book != nil {
+		_, err := RouterConfig.DB.Conn.ExecContext(ctx, `UPDATE course_jobs SET status='succeeded',phase='done',detail='Book saved',result_book_id=?,warning=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='running'`, cp.BookID, cp.Warning, id, user)
+		return err
+	}
+	if cp.OriginalID == "" {
+		if err := progress("cover", "Finding a likely web cover"); err != nil {
+			return err
+		}
+		data, err := findBookCover(ctx, m.Title, m.Author, m.ISBN)
+		if err != nil {
+			return fmt.Errorf("book saved for review; no matching web cover found")
+		}
+		data, _, _, err = imagecompression.Process(ctx, data, ".png", "attachment")
+		if err != nil {
+			return err
+		}
+		cp.OriginalID, err = storeLibraryImage(req, data, "photo")
+		if err != nil {
+			return err
+		}
+		if err = checkpoint(); err != nil {
+			return err
+		}
+	}
+	if cp.CoverID == "" {
+		if err := progress("cover", "Reconstructing cover"); err != nil {
+			return err
+		}
+		data, err := loadLibraryImage(req, cp.OriginalID)
+		if err != nil {
+			return err
+		}
+		data, err = service.ReconstructBookCover(ctx, data, m.Title, m.Author, input.Artistic)
+		if err != nil {
+			return err
+		}
+		data, err = libraryPNG(data)
+		if err != nil {
+			return err
+		}
+		data, _, _, err = imagecompression.Process(ctx, data, ".png", "cover")
+		if err != nil {
+			return err
+		}
+		kind := "reconstructed"
+		if input.Artistic {
+			kind = "artistic"
+		}
+		cp.CoverID, err = storeLibraryImage(req, data, kind)
+		if err != nil {
+			return err
+		}
+		if err = checkpoint(); err != nil {
+			return err
+		}
+	}
+	result, err := RouterConfig.DB.Conn.ExecContext(ctx, `UPDATE books SET original_image_id=?,cover_image_id=?,review_warning=? WHERE id=? AND user_id=? AND review_required=1 AND (original_image_id IS NULL OR original_image_id=?)`, cp.OriginalID, cp.CoverID, cp.Warning, cp.BookID, user, cp.OriginalID)
+	if err != nil {
+		return err
+	}
+	if count, _ := result.RowsAffected(); count != 1 {
+		return fmt.Errorf("book was changed or reviewed before cover was saved")
+	}
+	title := m.Title
+	if runes := []rune(title); len(runes) > 255 {
+		title = string(runes[:255])
+	}
+	_, err = RouterConfig.DB.Conn.ExecContext(ctx, `UPDATE course_jobs SET status='succeeded',phase='done',detail='Saved for review',title=?,result_book_id=?,warning=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='running'`, title, cp.BookID, cp.Warning, id, user)
+	return err
+}
+
+func classifyQueuedBook(ctx context.Context, req *http.Request, user uint, id int64, m lib.BookIdentification) error {
+	branches, err := bookSubjectBranches(ctx, RouterConfig.DB.Conn, user)
+	if err != nil {
+		return err
+	}
+	existing, err := bookSubjectIDs(ctx, RouterConfig.DB.Conn, user, id)
+	if err != nil {
+		return err
+	}
+	ids, err := lib.NewOpenAIService().SelectBookSubjects(ctx, fmt.Sprintf("Book title: %s\nAuthor: %s\nDescription: %s\nISBN: %s\nPublication date: %s", m.Title, m.Author, m.Description, m.ISBN, m.PublicationDate), branches, existing, maxAutoBookSubjects)
+	if err != nil {
+		return err
+	}
+	tx, err := libraryTransaction(req)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	branches, err = bookSubjectBranches(ctx, tx, user)
+	if err != nil {
+		return err
+	}
+	existing, err = bookSubjectIDs(ctx, tx, user, id)
+	if err != nil {
+		return err
+	}
+	for _, subjectID := range lib.ValidBookSubjectLeaves(branches, existing, ids, maxAutoBookSubjects) {
+		if _, err = tx.ExecContext(ctx, `INSERT IGNORE INTO book_subject_memberships(user_id,book_id,subject_id) SELECT b.user_id,b.id,s.id FROM books b JOIN subjects s ON s.user_id=b.user_id WHERE b.id=? AND b.user_id=? AND s.id=?`, id, user, subjectID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

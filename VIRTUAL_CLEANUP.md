@@ -5,6 +5,22 @@ AI courses, collaborators, and public share views do not expose this destructive
 The entire saved Markdown document is sent as one `content` string to Tangereen;
 the browser never receives its API key. Cleanup does not preserve chapter boundaries.
 
+PDF Virtual imports also offer a default-on **Clean extracted text with Tanjreen**
+switch. Cleanup runs after extraction and before optional translation; the creation
+job displays its own cleanup step and chunk progress. Turning the switch off skips
+the service. Cleanup sends extracted text to Tanjreen, can change wording or formatting,
+and fails the creation job if it fails or returns empty output. The original PDF is
+still saved as an asset on successful imports. Extracted cleanup requests are limited
+to 8 MiB including JSON overhead. Like other running creation jobs, an import is
+interrupted if Zapohteh restarts. Cleanup times out after two hours.
+
+The `courses.text_cleaned` flag records successful cleanup during import or in
+Actions. The cleanup action then reads **Clean again**, and cleanup and narration
+show green checkmarks when previously completed. Narration uses the existing saved
+audio status; a failed repeat does not erase an earlier successful result. Migration
+0025 backfills known cleanup history. Back up the database and run `go run ./cmd/migrate`
+before restarting the backend and rebuilding the web app.
+
 ## Configuration
 
 Zapohteh environment:
