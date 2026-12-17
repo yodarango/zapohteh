@@ -1,6 +1,6 @@
 /* eslint-disable react/prop-types */
 import { useImperativeHandle, useRef, useState } from "react";
-import { CategoryTree, CompletionButton, ContentLinks, ContentRating } from "@components/shared";
+import { CategoryTree, CompletionButton, ContentLinks } from "@components/shared";
 import { Input, TextArea } from "@ds";
 import { LibraryField } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
@@ -52,9 +52,8 @@ export function BookPageDetails({ book, editor, categories, lists, onDelete, onR
         {!book.reviewRequired && <label className='flex items-center justify-center gap-2 text-xs text-dr-text-muted'><input type='checkbox' checked={artistic} onChange={(event) => setArtistic(event.target.checked)} /> Allow artistic AI cover</label>}
         <InlineBookField label='title' value={draft.title} onSave={(title) => change({ title }, true)} disabled={book.reviewRequired} className='text-xl font-bold' />
         <InlineBookField label='author' value={draft.author} onSave={(author) => change({ author }, true)} disabled={book.reviewRequired} className='text-dr-text-muted' />
-        <div className='flex flex-wrap gap-2'>{subjects.map((subject) => <span key={subject.id} title={categoryPath(subject, categories)} className='rounded-full border px-2 py-1 text-xs' style={{ borderColor: subject.color }}>{subject.name}</span>)}</div>
+        <div className='flex flex-wrap gap-2'>{subjects.map((subject) => <span key={subject.id} title={categoryPath(subject, categories)} className='inline-flex items-center gap-1.5 text-xs'><span aria-hidden='true' className='h-2.5 w-2.5 shrink-0 rounded-full' style={{ backgroundColor: subject.color }} /><span>{subject.name}</span></span>)}</div>
         {[["details", "Other details"], ["subjects", "Subjects"], ["links", "Linked content"], ["chapters", "Chapters"]].map(([id, label]) => <button key={id} type='button' disabled={book.reviewRequired && id === "links"} onClick={() => setSection(id)} className='flex w-full items-center justify-between rounded-xl border border-dr-border p-4 text-left font-semibold hover:bg-dr-surface-light disabled:opacity-50'><span>{label}</span><ion-icon name={book.reviewRequired ? "chevron-forward-outline" : "pencil-outline"} aria-hidden='true' /></button>)}
-        {!book.reviewRequired && <ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} />}
       </div>}
       {section === "details" && <fieldset disabled={book.reviewRequired} className='space-y-4'><LibraryField label='Description'><TextArea minRows={4} maxCharacters={15000} value={draft.description || ""} onChange={(event) => change({ description: event.target.value })} /></LibraryField><LibraryField label='ISBN'><Input maxLength={20} value={draft.isbn || ""} onChange={(event) => change({ isbn: event.target.value })} /></LibraryField><LibraryField label='Publication date' hint='YYYY, YYYY-MM, or YYYY-MM-DD'><Input maxLength={10} value={draft.publicationDate || ""} onChange={(event) => change({ publicationDate: event.target.value })} /></LibraryField><LibraryField label='Location'><Input maxLength={500} value={draft.location || ""} onChange={(event) => change({ location: event.target.value })} /></LibraryField><LibraryField label='Total pages'><Input type='number' min='1' max='1000000' value={draft.totalPages ?? ""} onChange={(event) => change({ totalPages: event.target.value })} /></LibraryField></fieldset>}
       {section === "subjects" && <CategoryTree categories={categories} disabled={book.reviewRequired} selectedIds={draft.categoryIds} onToggle={(id) => change({ categoryIds: draft.categoryIds.includes(id) ? draft.categoryIds.filter((value) => value !== id) : [...draft.categoryIds, id] })} />}

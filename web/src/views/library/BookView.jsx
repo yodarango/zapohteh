@@ -8,8 +8,9 @@ import {
 } from "react-router-dom";
 import { ROUTE_LIBRARY_BOOKS } from "@constants";
 import { Button } from "@ds";
-import { CompletionButton } from "@components/shared";
+import { CompletionButton, ContentRating } from "@components/shared";
 import { BookPageDetails } from "./BookPageDetails";
+import { BookProgressEditor } from "./BookProgressEditor";
 import { BookListPicker, InlineBookField, iconButton, useBookPageEditor } from "./BookPageEditor";
 import { BookExcerpts } from "./BookExcerpts";
 import { LibraryDialog } from "./LibraryDialog";
@@ -215,10 +216,11 @@ export function LibraryBookView() {
               <InlineBookField label='author' value={editor.draft?.author ?? book.author} onSave={(author) => editor.change({ author }, true)} disabled={book.reviewRequired} className='mt-2 text-dr-text-muted' />
               <div className='mt-2 flex flex-wrap items-center gap-2'>
                 <BookListPicker lists={data.lists} selectedIds={editor.draft?.listIds || book.listIds} disabled={book.reviewRequired} onChange={(listIds) => editor.change({ listIds }, true)} />
-                {(editor.draft?.categoryIds || book.categoryIds).map((id) => data.categories.find((category) => category.id === id)).filter(Boolean).map((category) => <span key={category.id} title={categoryPath(category, data.categories)} className='rounded-full border px-2 py-1 text-xs' style={{ borderColor: category.color }}>{category.name}</span>)}
+                {(editor.draft?.categoryIds || book.categoryIds).map((id) => data.categories.find((category) => category.id === id)).filter(Boolean).map((category) => <span key={category.id} title={categoryPath(category, data.categories)} className='inline-flex items-center gap-1.5 text-xs'><span aria-hidden='true' className='h-2.5 w-2.5 shrink-0 rounded-full' style={{ backgroundColor: category.color }} /><span>{category.name}</span></span>)}
                 {!book.reviewRequired && <button type='button' onClick={() => detailsRef.current?.openSubjects()} aria-label='Edit subjects' title='Edit subjects' className={iconButton}><ion-icon name='pencil-outline' aria-hidden='true' /></button>}
               </div>
-              {!book.reviewRequired && <label className='mt-2 flex items-center gap-2 text-sm text-dr-text-muted'>Current page <input type='number' min='0' max={editor.draft?.totalPages || 1000000} value={editor.draft?.currentPage ?? 0} onChange={(event) => editor.change({ currentPage: event.target.value })} className='w-24 rounded-lg border border-dr-border bg-dr-surface px-2 py-1 text-dr-text' /> <span>of {editor.draft?.totalPages || "unknown"}</span></label>}
+              {!book.reviewRequired && <BookProgressEditor key={book.id} currentPage={editor.draft?.currentPage ?? book.currentPage} totalPages={editor.draft ? editor.draft.totalPages : book.totalPages} onChange={(progress) => editor.change(progress)} />}
+              {!book.reviewRequired && <div className='mt-2'><ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} /></div>}
               {editor.error && <p role='alert' className='mt-2 text-sm text-dr-danger'>{editor.error} <button type='button' onClick={editor.save} className='underline'>Retry</button></p>}
             </div>
             {!book.reviewRequired && (
