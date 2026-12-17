@@ -393,6 +393,7 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 	var oldCover, oldOriginal string
 	var needsReview bool
 	var removedImages []string
+	var progressResult bookProgressResult
 	if id > 0 {
 		if tx.QueryRowContext(r.Context(), "SELECT COALESCE(cover_image_id,''), COALESCE(original_image_id,''), review_required FROM books WHERE id=? AND user_id=? FOR UPDATE", id, user).Scan(&oldCover, &oldOriginal, &needsReview) != nil {
 			sendJobResponse(w, 404, nil, "Book not found")
@@ -456,10 +457,7 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 			_, err = tx.ExecContext(r.Context(), `UPDATE books SET title=?,author=?,description=?,isbn=?,publication_date=?,location=?,cover_image_id=?,original_image_id=? WHERE id=? AND user_id=?`, append(args, id, user)...)
 		}
 		if err == nil && book.Progress != nil {
-			_, err = tx.ExecContext(r.Context(), `UPDATE books SET current_page=?,total_pages=?,reading_started=(reading_started OR ? > 0) WHERE id=? AND user_id=?`, *book.Progress.CurrentPage, book.Progress.TotalPages, *book.Progress.CurrentPage, id, user)
-			if err == nil {
-				err = tx.QueryRowContext(r.Context(), `SELECT reading_started, EXISTS(SELECT 1 FROM asset_read_status WHERE user_id=? AND book_id=?) FROM books WHERE id=? AND user_id=?`, user, id, id, user).Scan(&book.ReadingStarted, &book.IsRead)
-			}
+			progressResult, err = saveBookProgress(r.Context(), tx, user, id, *book.Progress.CurrentPage, book.Progress.TotalPages)
 		}
 		if err == nil && book.Chapters != nil {
 			var chapters []byte
@@ -531,7 +529,7 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	result := map[string]any{"id": id}
 	if book.Progress != nil {
-		result["progress"] = map[string]any{"id": id, "currentPage": *book.Progress.CurrentPage, "totalPages": book.Progress.TotalPages, "started": book.ReadingStarted, "completed": book.IsRead}
+		result["progress"] = map[string]any{"id": id, "currentPage": *book.Progress.CurrentPage, "totalPages": book.Progress.TotalPages, "started": progressResult.Started, "completed": progressResult.Completed, "firstCompletion": progressResult.FirstCompletion, "targets": progressResult.Targets}
 	}
 	sendJobResponse(w, 200, result, "")
 }

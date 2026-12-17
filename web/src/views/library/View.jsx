@@ -5,7 +5,7 @@ import { Button, Select } from "@ds";
 import { CompletionButton, ContentRating, ContentCardBadge, ContentCardLinks, useContentCardLinks } from "@components/shared";
 import { SubjectFilter } from "@components/shared/SubjectFilter";
 import { GroupForm } from "./GroupForm";
-import { BookDetailsPanel } from "./BookDetailsPanel";
+import { BookEditDialog } from "./BookEditDialog";
 import { LibraryDialog, libraryControl } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
 import { descendantIds, libraryRequest } from "./libraryApi";
@@ -33,12 +33,11 @@ export function LibraryView() {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [location, setLocation] = useState("");
-  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [readingState, setReadingState] = useState("all");
   const [sort, setSort] = useState("recent");
   const [editor, setEditor] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [editBusy, setEditBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [reviewing, setReviewing] = useState(null);
   const [reviewBusy, setReviewBusy] = useState(false);
@@ -66,30 +65,29 @@ export function LibraryView() {
     const timers = completionTimers.current;
     const sync = (event) => {
       if (event.detail.kind !== "book") return;
-      const { id, completed } = event.detail;
+      const { id, completed, started, currentPage, totalPages } = event.detail;
       clearTimeout(timers.get(id));
       const apply = () => {
         timers.delete(id);
-        setData((current) => ({ ...current, books: current.books.map((book) => String(book.id) === String(id) ? { ...book, isRead: completed } : book) }));
+        setData((current) => ({ ...current, books: current.books.map((book) => String(book.id) === String(id) ? { ...book, isRead: completed, readingStarted: started ?? book.readingStarted, currentPage: currentPage ?? book.currentPage, totalPages: totalPages === undefined ? book.totalPages : totalPages } : book) }));
       };
-      if (completed && unreadOnly) timers.set(id, setTimeout(apply, 3500));
+      if (completed && readingState === "in-progress" && event.detail.firstCompletion) timers.set(id, setTimeout(apply, 3500));
       else apply();
     };
     window.addEventListener("asset-completion-saved", sync);
     return () => window.removeEventListener("asset-completion-saved", sync);
-  }, [unreadOnly]);
+  }, [readingState]);
   useEffect(() => {
     const timers = completionTimers.current;
     return () => timers.forEach(clearTimeout);
   }, []);
 
   const saved = () => {
-    setEditBusy(false);
     setEditor(null);
     setNotice("Saved to My Library.");
     load();
   };
-  const hasFilters = Boolean(query || category || list || location || unreadOnly);
+  const hasFilters = Boolean(query || category || list || location || readingState !== "all");
   const locations = [
     ...new Set(data.books.map((book) => book.location).filter(Boolean)),
   ].sort((a, b) => a.localeCompare(b));
@@ -112,7 +110,7 @@ export function LibraryView() {
           (!descendants ||
             book.categoryIds.some((id) => descendants.has(id))) &&
           (!list || book.listIds.includes(Number(list))) &&
-          (!unreadOnly || !book.isRead) &&
+          (readingState === "all" || (book.isRead ? "finished" : book.readingStarted ? "in-progress" : "not-started") === readingState) &&
           (!location ||
             (location === "__none__"
               ? !book.location
@@ -125,7 +123,7 @@ export function LibraryView() {
             ? a.author.localeCompare(b.author)
             : b.id - a.id,
       );
-  }, [data, query, category, list, location, sort, unreadOnly]);
+  }, [data, query, category, list, location, sort, readingState]);
 
   const remove = async () => {
     if (busy || !deleting) return;
@@ -277,11 +275,13 @@ export function LibraryView() {
               />
               <Select
                 aria-label='Filter by read status'
-                value={unreadOnly ? "unread" : "all"}
-                onChange={(value) => setUnreadOnly(value === "unread")}
+                value={readingState}
+                onChange={setReadingState}
                 options={[
                   { value: "all", label: "All reading states" },
-                  { value: "unread", label: "Unread / unfinished" },
+                  { value: "not-started", label: "Not started" },
+                  { value: "in-progress", label: "In progress" },
+                  { value: "finished", label: "Finished" },
                 ]}
                 className='sm:w-48'
               />
@@ -296,7 +296,7 @@ export function LibraryView() {
                 ]}
                 className='sm:w-40'
               />
-              {hasFilters && <button type='button' onClick={() => { setQuery(""); setCategory(""); setList(""); setLocation(""); setUnreadOnly(false); }} className='inline-flex cursor-pointer items-center gap-1 self-center border-0 bg-transparent p-0 text-sm font-medium text-dr-accent shadow-none hover:border-0 hover:bg-transparent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent'><ion-icon name='close-outline' aria-hidden='true' className='text-lg' />Clear</button>}
+              {hasFilters && <button type='button' onClick={() => { setQuery(""); setCategory(""); setList(""); setLocation(""); setReadingState("all"); }} className='inline-flex cursor-pointer items-center gap-1 self-center border-0 bg-transparent p-0 text-sm font-medium text-dr-accent shadow-none hover:border-0 hover:bg-transparent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent'><ion-icon name='close-outline' aria-hidden='true' className='text-lg' />Clear</button>}
             </div>
             <p className='text-xs text-dr-text-muted'>
               {filtered.length} {filtered.length === 1 ? "book" : "books"} shown
@@ -453,22 +453,15 @@ export function LibraryView() {
         </LibraryDialog>
       )}
       {editor?.kind === "books" && (
-        <LibraryDialog title='Edit book' busy={editBusy} onClose={() => setEditor(null)}>
-          <BookDetailsPanel
-            book={editor.item}
-            categories={data.categories}
-            lists={data.lists}
-            modal
-            onClose={() => setEditor(null)}
-            onBusyChange={setEditBusy}
-            onSaved={saved}
-            onChapterStatus={() => {}}
-            onChaptersGenerated={async (chapters) => {
-              await libraryRequest(`/books/${editor.item.id}/chapters`, { method: "PUT", body: JSON.stringify({ chapters }) });
-              setData((current) => ({ ...current, books: current.books.map((item) => item.id === editor.item.id ? { ...item, chapters } : item) }));
-            }}
-          />
-        </LibraryDialog>
+        <BookEditDialog
+          key={editor.item.id}
+          book={data.books.find((item) => item.id === editor.item.id) || editor.item}
+          categories={data.categories}
+          lists={data.lists}
+          onClose={() => setEditor(null)}
+          onSaved={(updated) => setData((current) => ({ ...current, books: current.books.map((item) => item.id === updated.id ? updated : item) }))}
+          onDelete={() => { setEditor(null); askDelete("books", editor.item); }}
+        />
       )}
       {editor && editor.kind !== "books" && (
         <GroupForm

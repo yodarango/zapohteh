@@ -5,6 +5,7 @@ import { Button, Checkbox, Input, Switch, TextArea } from "@ds";
 import { LibraryField } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
 import { categoryPath, libraryRequest } from "./libraryApi";
+import { notifyLinkedCompletion } from "@components/shared/linkedStatus";
 
 const fields = ["title", "author", "description", "isbn", "publicationDate", "location", "coverImageId", "originalImageId", "categoryIds", "listIds", "chapters"];
 const copyBook = (book) => ({ ...Object.fromEntries(fields.map((field) => [field, book[field]])), chapters: (book.chapters || []).map((chapter) => ({ ...chapter })), categoryIds: [...book.categoryIds], listIds: [...book.listIds], coverKind: book.coverKind, currentPage: String(book.currentPage ?? 0), totalPages: book.totalPages == null ? "" : String(book.totalPages) });
@@ -48,7 +49,11 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersG
       const progressChanged = currentPage !== initialProgress.current.currentPage || totalPages !== initialProgress.current.totalPages;
       const result = await libraryRequest(`/books/${book.id}`, { method: "PUT", body: JSON.stringify({ ...payload, ...(progressChanged ? { progress: { currentPage, totalPages } } : {}) }) });
       const progress = result.progress;
-      if (progress) window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { ...progress, kind: "book" } }));
+      if (progress) {
+        const detail = { ...progress, kind: "book" };
+        if (progress.targets?.length) notifyLinkedCompletion(progress.targets, progress.completed, detail);
+        else window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail }));
+      }
       onSaved({ ...book, ...payload, coverKind: draft.coverKind, ...(progress ? { currentPage: progress.currentPage, totalPages: progress.totalPages, readingStarted: progress.started, isRead: progress.completed } : {}) });
       setEditing(false);
     } catch (err) { setError(err.message); } finally { setBusy(""); }

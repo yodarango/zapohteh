@@ -9,8 +9,10 @@ progress bar in the main content to set the current page. Progress saves after
 two seconds; other details save after three seconds. If the total is unknown,
 the bar uses 800 pages and saves that total when progress is changed.
 The library's edit dialog still uses its Save changes button.
-Saving a nonzero page starts the book; reaching the last page
-does not automatically finish it. Use the status button to finish it.
+Changing the current page starts the book. Reaching the last page marks it
+finished, including linked content. Moving progress back before the last page
+returns it to in progress and clears linked finished status. The library filter
+can show not-started, in-progress, or finished books separately.
 
 # My Library
 

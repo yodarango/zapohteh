@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Checkbox } from "@ds";
 import { libraryRequest } from "./libraryApi";
+import { notifyLinkedCompletion } from "@components/shared/linkedStatus";
 
 const fields = ["title", "author", "description", "isbn", "publicationDate", "location", "coverImageId", "originalImageId", "categoryIds", "listIds"];
 export const iconButton = "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-dr-text-muted hover:bg-dr-surface-light hover:text-dr-text disabled:opacity-40";
@@ -41,7 +42,11 @@ export function useBookPageEditor(book, onSaved) {
       const updated = { ...savedRef.current, ...payload, coverKind: snapshot.coverKind, ...(result.progress ? { currentPage: result.progress.currentPage, totalPages: result.progress.totalPages, readingStarted: result.progress.started, isRead: result.progress.completed } : {}) };
       delete updated.progress;
       savedRef.current = updated; callback.current(updated);
-      if (result.progress) window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: { ...result.progress, kind: "book" } }));
+      if (result.progress) {
+        const detail = { ...result.progress, kind: "book" };
+        if (result.progress.targets?.length) notifyLinkedCompletion(result.progress.targets, result.progress.completed, detail);
+        else window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail }));
+      }
       setStatus(dirty.current.size ? "Unsaved changes" : "Saved");
     } catch (err) { failed = true; setError(`${err.message} Changes have not been saved.`); setStatus("Unsaved changes"); }
     finally {

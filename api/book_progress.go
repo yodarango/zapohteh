@@ -1,14 +1,59 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
 	"strconv"
+
+	"zapohteh/internal/models"
 )
 
-// BookProgressHandler stores the page numbers for the owner's physical edition.
-// Reaching the final page does not complete the book: the status button does that.
+type bookProgressResult struct {
+	Started         bool                        `json:"started"`
+	Completed       bool                        `json:"completed"`
+	FirstCompletion bool                        `json:"firstCompletion"`
+	Targets         []models.LinkedStatusTarget `json:"targets,omitempty"`
+}
+
+// saveBookProgress keeps page numbers and linked completion changes in one transaction.
+func saveBookProgress(ctx context.Context, tx *sql.Tx, user uint, id int64, currentPage int, totalPages *int) (bookProgressResult, error) {
+	var result bookProgressResult
+	var previousPage int
+	var previousTotal sql.NullInt64
+	err := tx.QueryRowContext(ctx, `SELECT current_page, total_pages, reading_started,
+		EXISTS(SELECT 1 FROM asset_read_status WHERE user_id=? AND book_id=?)
+		FROM books WHERE id=? AND user_id=? AND review_required=0 FOR UPDATE`, user, id, id, user).
+		Scan(&previousPage, &previousTotal, &result.Started, &result.Completed)
+	if err != nil {
+		return result, err
+	}
+	totalChanged := previousTotal.Valid != (totalPages != nil) || (previousTotal.Valid && totalPages != nil && previousTotal.Int64 != int64(*totalPages))
+	pageChanged := previousPage != currentPage
+	changed := pageChanged || totalChanged
+	finished := totalPages != nil && currentPage == *totalPages
+	if changed && (pageChanged || currentPage > 0) {
+		result.Started = true
+	}
+	if changed && finished != result.Completed {
+		result.Targets, err = models.LinkedStatusTargets(ctx, tx, user, "book", id)
+		if err != nil {
+			return result, err
+		}
+		result.FirstCompletion, err = models.SetLinkedCompletion(ctx, tx, user, result.Targets, finished, models.LinkedStatusTarget{Kind: "book", ID: id})
+		if err != nil {
+			return result, err
+		}
+		result.Completed = finished
+		result.Started = true
+	}
+	// SetLinkedCompletion resets pages when clearing status, so restore the user's selection.
+	_, err = tx.ExecContext(ctx, "UPDATE books SET current_page=?, total_pages=?, reading_started=? WHERE id=? AND user_id=?", currentPage, totalPages, result.Started, id, user)
+	return result, err
+}
+
+// BookProgressHandler stores page numbers and synchronizes reading status.
 func BookProgressHandler(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		CurrentPage *int `json:"currentPage"`
@@ -23,29 +68,20 @@ func BookProgressHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	user := libraryUser(r)
-	tx, err := RouterConfig.DB.Conn.BeginTx(r.Context(), nil)
+	tx, err := libraryTransaction(r)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not save reading progress")
 		return
 	}
 	defer tx.Rollback()
-	var started bool
-	err = tx.QueryRowContext(r.Context(), "SELECT reading_started FROM books WHERE id=? AND user_id=? AND review_required=0 FOR UPDATE", id, user).Scan(&started)
+	progress, err := saveBookProgress(r.Context(), tx, user, id, *input.CurrentPage, input.TotalPages)
 	if errors.Is(err, sql.ErrNoRows) {
 		sendJobResponse(w, 404, nil, "Book not found")
 		return
-	}
-	if err == nil {
-		started = started || *input.CurrentPage > 0
-		_, err = tx.ExecContext(r.Context(), "UPDATE books SET current_page=?, total_pages=?, reading_started=? WHERE id=? AND user_id=?", *input.CurrentPage, *input.TotalPages, started, id, user)
-	}
-	var completed bool
-	if err == nil {
-		err = tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM asset_read_status WHERE user_id=? AND book_id=?)", user, id).Scan(&completed)
 	}
 	if err != nil || tx.Commit() != nil {
 		sendJobResponse(w, 500, nil, "Could not save reading progress")
 		return
 	}
-	sendJobResponse(w, 200, map[string]any{"id": id, "started": started, "completed": completed, "currentPage": *input.CurrentPage, "totalPages": *input.TotalPages}, "")
+	sendJobResponse(w, 200, map[string]any{"id": id, "started": progress.Started, "completed": progress.Completed, "firstCompletion": progress.FirstCompletion, "targets": progress.Targets, "currentPage": *input.CurrentPage, "totalPages": *input.TotalPages}, "")
 }
