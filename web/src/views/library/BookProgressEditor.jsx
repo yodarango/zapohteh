@@ -1,47 +1,50 @@
 /* eslint-disable react/prop-types */
-import { useState } from "react";
-import { iconButton } from "./BookPageEditor";
-
-function PageInput({ label, value, onChange, autoFocus }) {
-  return <span className='inline-grid items-center'>
-    <span aria-hidden='true' className='invisible col-start-1 row-start-1 whitespace-pre px-2'>{value || "0"}</span>
-    <input
-      type='text'
-      inputMode='numeric'
-      pattern='[0-9]*'
-      aria-label={label}
-      autoFocus={autoFocus}
-      value={value}
-      onChange={(event) => { if (/^\d*$/.test(event.target.value)) onChange(event.target.value); }}
-      className='col-start-1 row-start-1 w-full min-w-0 border-0 border-b border-blue-500 bg-transparent px-2 py-0 text-dr-text outline-none'
-    />
-  </span>;
-}
+import { useRef } from "react";
 
 export function BookProgressEditor({ currentPage, totalPages, onChange }) {
-  const [editing, setEditing] = useState(false);
-  const [current, setCurrent] = useState("");
-  const [total, setTotal] = useState("");
-  const [error, setError] = useState("");
-  const start = () => { setCurrent(String(currentPage ?? 0)); setTotal(totalPages == null ? "" : String(totalPages)); setError(""); setEditing(true); };
-  const cancel = () => { setEditing(false); setError(""); };
-  const commit = () => {
-    const currentNumber = Number(current), totalNumber = total === "" ? null : Number(total);
-    if (!current || !Number.isSafeInteger(currentNumber) || currentNumber > 1000000 || (totalNumber === null && currentNumber !== 0) || (totalNumber !== null && (!Number.isSafeInteger(totalNumber) || totalNumber < 1 || totalNumber > 1000000 || currentNumber > totalNumber))) {
-      setError("Enter a current page between 0 and the total, and a total between 1 and 1,000,000. The total can be blank when the current page is 0.");
-      return;
-    }
-    onChange({ currentPage: currentNumber, totalPages: totalNumber });
-    setEditing(false); setError("");
+  const track = useRef(null);
+  const total = Number(totalPages) > 0 ? Number(totalPages) : 800;
+  const current = Math.max(0, Math.min(total, Number(currentPage) || 0));
+  const percent = (current / total) * 100;
+
+  const update = (page) => {
+    const next = Math.max(0, Math.min(total, Math.round(page)));
+    if (next === current && Number(totalPages) > 0) return;
+    onChange({ currentPage: next, ...(Number(totalPages) > 0 ? {} : { totalPages: total }) });
   };
-  return <div className='mt-2 text-sm text-dr-text-muted'>
-    <div className='flex flex-wrap items-center gap-1' onKeyDown={(event) => { if (editing && event.key === "Enter") { event.preventDefault(); commit(); } else if (editing && event.key === "Escape") cancel(); }}>
-      <span>Current page</span>
-      {editing ? <PageInput label='Current page' value={current} onChange={setCurrent} autoFocus /> : <span className='text-dr-text'>{currentPage ?? 0}</span>}
-      <span>of</span>
-      {editing ? <PageInput label='Total pages' value={total} onChange={setTotal} /> : <span className='text-dr-text'>{totalPages ?? "unknown"}</span>}
-      {editing ? <><button type='button' onClick={commit} aria-label='Save reading progress' title='Save reading progress' className={`${iconButton} text-green-600`}><ion-icon name='checkmark-outline' className='text-xl' aria-hidden='true' /></button><button type='button' onClick={cancel} aria-label='Cancel editing reading progress' title='Cancel' className={iconButton}><ion-icon name='close-outline' className='text-xl' aria-hidden='true' /></button></> : <button type='button' onClick={start} aria-label='Edit reading progress' title='Edit reading progress' className={iconButton}><ion-icon name='pencil-outline' aria-hidden='true' /></button>}
+  const updateFromPointer = (event) => {
+    const bounds = track.current.getBoundingClientRect();
+    if (bounds.width) update(((event.clientX - bounds.left) / bounds.width) * total);
+  };
+
+  return <div className='mt-2 flex w-full max-w-md items-center gap-4'>
+    <div
+      ref={track}
+      role='slider'
+      tabIndex={0}
+      aria-label='Reading progress'
+      aria-valuemin={0}
+      aria-valuemax={total}
+      aria-valuenow={current}
+      aria-valuetext={`${current} of ${total} pages read`}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.currentTarget.focus();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        updateFromPointer(event);
+      }}
+      onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) updateFromPointer(event); }}
+      onKeyDown={(event) => {
+        const next = { ArrowRight: current + 1, ArrowUp: current + 1, ArrowLeft: current - 1, ArrowDown: current - 1, PageUp: current + 10, PageDown: current - 10, Home: 0, End: total }[event.key];
+        if (next !== undefined) { event.preventDefault(); update(next); }
+      }}
+      className='relative flex h-8 min-w-0 flex-1 touch-none cursor-pointer items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-dr-accent focus-visible:ring-offset-2'
+    >
+      <span aria-hidden='true' className='absolute inset-x-0 h-2 rounded-full bg-dr-border' />
+      <span aria-hidden='true' className='absolute left-0 h-2 rounded-full bg-dr-accent' style={{ width: `${percent}%` }} />
+      <span aria-hidden='true' className='absolute h-4 w-4 -translate-x-1/2 rounded-full border-2 border-dr-accent bg-dr-surface shadow-sm' style={{ left: `${percent}%` }} />
     </div>
-    {error && <p role='alert' className='text-dr-danger'>{error}</p>}
+    <span className='shrink-0 text-sm tabular-nums text-dr-text-muted'>{current}/{total}</span>
   </div>;
 }

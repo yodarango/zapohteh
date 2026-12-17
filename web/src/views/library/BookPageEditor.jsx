@@ -12,7 +12,7 @@ export function useBookPageEditor(book, onSaved) {
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const draftRef = useRef(book), savedRef = useRef(book), dirty = useRef(new Set());
-  const timer = useRef(null), inFlight = useRef(false), saveRef = useRef(null), callback = useRef(onSaved), unmounted = useRef(false);
+  const timer = useRef(null), saveAt = useRef(0), inFlight = useRef(false), saveRef = useRef(null), callback = useRef(onSaved), unmounted = useRef(false);
   callback.current = onSaved;
   useEffect(() => {
     if (!book) return;
@@ -46,15 +46,20 @@ export function useBookPageEditor(book, onSaved) {
     } catch (err) { failed = true; setError(`${err.message} Changes have not been saved.`); setStatus("Unsaved changes"); }
     finally {
       inFlight.current = false;
-      if (dirty.current.size && (!failed || [...dirty.current].some((key) => draftRef.current[key] !== snapshot[key]))) timer.current = setTimeout(() => saveRef.current(), unmounted.current ? 0 : 3000);
+      if (dirty.current.size && (!failed || [...dirty.current].some((key) => draftRef.current[key] !== snapshot[key]))) {
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => saveRef.current(), unmounted.current ? 0 : Math.max(0, saveAt.current - Date.now()));
+      }
     }
   }, [book?.id]);
   saveRef.current = save;
-  const change = useCallback((changes, immediate = false) => {
+  const change = useCallback((changes, immediate = false, delay = 3000) => {
     draftRef.current = { ...draftRef.current, ...changes }; setDraft(draftRef.current);
     Object.keys(changes).forEach((key) => dirty.current.add(key));
     setError(""); setStatus("Unsaved changes"); clearTimeout(timer.current);
-    timer.current = setTimeout(() => saveRef.current(), immediate ? 0 : 3000);
+    const wait = immediate ? 0 : delay;
+    saveAt.current = Date.now() + wait;
+    timer.current = setTimeout(() => saveRef.current(), wait);
   }, []);
   useEffect(() => {
     unmounted.current = false;

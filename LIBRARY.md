@@ -4,8 +4,10 @@ Run `go run ./cmd/migrate` before restarting the backend after upgrading. Migrat
 0021 adds per-book reading progress; existing read statuses are preserved.
 The book status button cycles from not started to in progress to finished and
 back to not started. Resetting clears the current page but keeps the total.
-On the book page, enter the total number of pages in Other details and the
-current page in the main content. Changes save automatically after three seconds.
+On the book page, set the total number of pages in Other details and drag the
+progress bar in the main content to set the current page. Progress saves after
+two seconds; other details save after three seconds. If the total is unknown,
+the bar uses 800 pages and saves that total when progress is changed.
 The library's edit dialog still uses its Save changes button.
 Saving a nonzero page starts the book; reaching the last page
 does not automatically finish it. Use the status button to finish it.
