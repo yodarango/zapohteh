@@ -252,7 +252,7 @@ export function LibraryView() {
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder='Search title, author, ISBN, description…'
-                className={`${libraryControl} min-w-48 flex-1`}
+                className={`${libraryControl} min-w-0`}
               />
               <SubjectFilter
                 subjects={data.categories}

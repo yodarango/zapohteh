@@ -23,6 +23,7 @@ const maxAudibleBytes = 100 << 20
 type audible struct {
 	ID             int64   `json:"id"`
 	Title          string  `json:"title"`
+	Author         string  `json:"author"`
 	MaterialType   string  `json:"materialType"`
 	SubjectID      int64   `json:"subjectId"`
 	SubjectIDs     []int64 `json:"subjectIds"`
@@ -97,7 +98,7 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 	user := libraryUser(r)
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodGet {
-		rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT a.id,a.title,COALESCE(a.material_type,''),COALESCE(a.subject_id,0),COALESCE(a.cover_image_path,c.cover_image_path,'') FROM audibles a LEFT JOIN courses c ON c.id=a.source_virtual_id WHERE a.user_id=? ORDER BY a.created_at DESC,a.id DESC`, user)
+		rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT a.id,a.title,COALESCE(b.author,''),COALESCE(a.material_type,''),COALESCE(a.subject_id,0),COALESCE(a.cover_image_path,c.cover_image_path,'') FROM audibles a LEFT JOIN courses c ON c.id=a.source_virtual_id LEFT JOIN content_links l ON l.audible_id=a.id AND l.user_id=a.user_id LEFT JOIN books b ON b.id=l.book_id AND b.user_id=a.user_id AND b.review_required=0 WHERE a.user_id=? ORDER BY a.created_at DESC,a.id DESC`, user)
 		if err != nil {
 			sendJobResponse(w, 500, nil, "Could not load audibles")
 			return
@@ -105,7 +106,7 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 		items := []audible{}
 		for rows.Next() {
 			var a audible
-			if err = rows.Scan(&a.ID, &a.Title, &a.MaterialType, &a.SubjectID, &a.CoverImagePath); err != nil {
+			if err = rows.Scan(&a.ID, &a.Title, &a.Author, &a.MaterialType, &a.SubjectID, &a.CoverImagePath); err != nil {
 				break
 			}
 			items = append(items, a)

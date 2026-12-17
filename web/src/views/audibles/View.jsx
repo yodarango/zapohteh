@@ -25,11 +25,15 @@ export function AudiblesView() {
   const [error, setError] = useState("");
   const [deleting, setDeleting] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
-  const { selectedSubjects, setSelectedSubjects, ready: filtersReady, error: filterError, retry: retryFilters } = useSyncedFilters("audibles");
+  const { query, setQuery, selectedSubjects, setSelectedSubjects, ready: filtersReady, error: filterError, retry: retryFilters } = useSyncedFilters("audibles");
   const { data: subjectsData, error: subjectsError } = useGet({ url: API_GET_SUBJECTS });
   const subjects = Array.isArray(subjectsData) ? subjectsData : [];
   const matchingSubjects = selectedSubjects.size ? new Set([...selectedSubjects].flatMap((id) => [...descendantIds(id, subjects)])) : null;
-  const filteredItems = matchingSubjects ? items.filter((item) => (item.subjectIds || []).some((id) => matchingSubjects.has(id))) : items;
+  const search = query.trim().toLocaleLowerCase();
+  const filteredItems = items.filter((item) =>
+    (!search || [item.title, item.author].some((value) => (value || "").toLocaleLowerCase().includes(search))) &&
+    (!matchingSubjects || (item.subjectIds || []).some((id) => matchingSubjects.has(id)))
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -50,11 +54,12 @@ export function AudiblesView() {
   if (!filtersReady) return filterError ? <FilterSyncStatus error={filterError} retry={retryFilters} /> : <p role='status' className='py-12 text-center text-dr-text-muted'>Loading saved filters…</p>;
   return <main className='mx-auto max-w-7xl p-5 sm:p-8'>
     <header className='mb-6 flex items-center gap-2'><h1 className='text-2xl font-bold text-dr-text'>Audibles</h1><Link to={`${ROUTE_AUDIBLES}/new`} aria-label='Add audible' title='Add audible' className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light'><ion-icon name='add-outline' className='text-2xl' aria-hidden='true' /></Link></header>
+    <div className='mb-4'><Input type='search' aria-label='Search audibles' placeholder='Search title or linked book author…' value={query} onChange={(event) => setQuery(event.target.value)} /></div>
     <FilterSyncStatus error={filterError} retry={retryFilters} />
-    <div className='mb-4 flex flex-wrap items-center gap-3'><SubjectFilter subjects={subjects} selectedIds={selectedSubjects} onChange={setSelectedSubjects} className='w-48' />{selectedSubjects.size > 0 && <button type='button' onClick={() => setSelectedSubjects(new Set())} className='inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-sm font-medium text-dr-accent shadow-none hover:border-0 hover:bg-transparent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent'><ion-icon name='close-outline' aria-hidden='true' className='text-lg' />Clear</button>}</div>
+    <div className='mb-4 flex flex-wrap items-center gap-3'><SubjectFilter subjects={subjects} selectedIds={selectedSubjects} onChange={setSelectedSubjects} className='w-48' />{(query || selectedSubjects.size > 0) && <button type='button' onClick={() => { setQuery(""); setSelectedSubjects(new Set()); }} className='inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-sm font-medium text-dr-accent shadow-none hover:border-0 hover:bg-transparent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent'><ion-icon name='close-outline' aria-hidden='true' className='text-lg' />Clear</button>}</div>
     {subjectsError && <p role='alert' className='mb-4 text-dr-danger'>Could not load subjects: {String(subjectsError)}</p>}
     {error && <p role='alert' className='mb-4 text-dr-danger'>{error}</p>}
-    {loading ? <p role='status'>Loading audibles…</p> : !filteredItems.length ? <p className='text-dr-text-muted'>{items.length ? "No audibles match the selected subjects." : "No audibles yet. Upload an audio file to get started."}</p> : <div className='grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'>
+    {loading ? <p role='status'>Loading audibles…</p> : !filteredItems.length ? <p className='text-dr-text-muted'>{items.length ? "No audibles match your search or filters." : "No audibles yet. Upload an audio file to get started."}</p> : <div className='grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'>
       {filteredItems.map((item) => <article key={item.id} className='flex min-w-0 flex-col'>
         <div className='relative aspect-square overflow-hidden rounded-xl bg-dr-accent-light'>
           <Link to={`${ROUTE_AUDIBLES}/${item.id}/audioplayer`} aria-label={`Play ${item.title}`} className='flex h-full w-full items-center justify-center text-dr-accent hover:bg-dr-accent/10'>{item.coverImagePath ? <img src={assetUrl(item.coverImagePath)} alt='' className='h-full w-full object-cover' /> : <ion-icon name='headset-outline' className='text-6xl' aria-hidden='true' />}</Link>
