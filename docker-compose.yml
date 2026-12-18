@@ -39,7 +39,7 @@ services:
   zapohteh_mysql:
     image: mysql:8.0
     # Allow the database-scoped migration user to create notification triggers.
-    command: ["--log-bin-trust-function-creators=1"]
+    command: ["--log-bin-trust-function-creators=1", "--max-allowed-packet=64M"]
     container_name: zapohteh_mysql
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}

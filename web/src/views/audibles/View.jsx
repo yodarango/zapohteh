@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { API_BASE, API_GET_SUBJECTS, ROUTE_AUDIBLES, ROUTE_CREATE } from "@constants";
-import { CategoryTree, CompletionButton, ContentRating, ContentLinks, ContentCardBadge, ContentCardLinks, AudibleDuration, useContentCardLinks, SubjectTagMarquee } from "@components/shared";
+import { AuthorInput, CategoryTree, CompletionButton, ContentRating, ContentLinks, ContentCardBadge, ContentCardLinks, AudibleDuration, useContentCardLinks, SubjectTagMarquee } from "@components/shared";
 import { Button, ConfirmationModal, Input, Select, Switch, Tabs, TabItem, Tooltip } from "@ds";
 import { authHeaders, useGet } from "@utils";
 import { SubjectFilter } from "@components/shared/SubjectFilter";
@@ -87,7 +87,7 @@ export function AudibleFormView() {
   const [categories, setCategories] = useState([]); const [title, setTitle] = useState(""); const [author, setAuthor] = useState(""); const [materialType, setMaterialType] = useState(""); const [subjectIds, setSubjectIds] = useState([]); const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
   const [tab, setTab] = useState(0); const [zip, setZip] = useState(null); const [createVirtual, setCreateVirtual] = useState(false); const [importMessage, setImportMessage] = useState("");
-  const [link, setLink] = useState("");
+  const [link, setLink] = useState(""); const [textFile, setTextFile] = useState(null);
   const zipInput = useRef(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -121,10 +121,11 @@ export function AudibleFormView() {
     }
     if (!materialType) { setError("Choose a type."); return; }
     if (!id && (!file || file.size === 0 || file.size > 100 * 1024 * 1024)) { setError("Choose an audio file up to 100 MB."); return; }
+    if (!id && (!textFile || textFile.size === 0 || textFile.size > 25 * 1024 * 1024)) { setError("Choose a narration text file up to 25 MB."); return; }
     setBusy(true);
     try {
       if (id) await audibleRequest(`/${id}`, { method: "PUT", body: JSON.stringify({ title: title.trim(), author: author.trim(), materialType, subjectIds }) });
-      else { const body = new FormData(); body.append("title", title.trim()); body.append("author", author.trim()); body.append("materialType", materialType); subjectIds.forEach((subjectId) => body.append("subjectIds", String(subjectId))); body.append("file", file); await audibleRequest("", { method: "POST", body }); }
+      else { const body = new FormData(); body.append("title", title.trim()); body.append("author", author.trim()); body.append("materialType", materialType); subjectIds.forEach((subjectId) => body.append("subjectIds", String(subjectId))); body.append("file", file); body.append("text", textFile); await audibleRequest("", { method: "POST", body }); }
       navigate(ROUTE_AUDIBLES);
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
@@ -133,21 +134,22 @@ export function AudibleFormView() {
     {!id && tab === 1 ? <form onSubmit={submit} className='space-y-5'>
       <p className='text-sm text-dr-text-muted'>Upload a finished Tanjreen ZIP with its audio, text, cover and description. The description and your subjects are sent to the AI provider to select one subject. The audible type will be Book.</p>
       <label className='block space-y-1'><span className='font-semibold'>Tanjreen ZIP * (150 MB maximum)</span><Input ref={zipInput} required type='file' accept='.zip,application/zip' onChange={(event) => { setZip(event.target.files?.[0] || null); setImportMessage(""); }} disabled={busy} /></label>
-      <label className='block space-y-1'><span className='font-semibold'>Author</span><Input maxLength={500} value={author} onChange={(event) => setAuthor(event.target.value)} placeholder='Required to complete review' disabled={busy} /><span className='text-sm text-dr-text-muted'>Without an author, this audible remains marked to review.</span></label>
+      <label className='block space-y-1'><span className='font-semibold'>Author</span><AuthorInput maxLength={500} value={author} onChange={(event) => setAuthor(event.target.value)} placeholder='Required to complete review' disabled={busy} /><span className='text-sm text-dr-text-muted'>Without an author, this audible remains marked to review.</span></label>
       <div className='flex items-center gap-3 text-sm'><Switch id='tanjreen-create-virtual' size='small' checked={createVirtual} onChange={setCreateVirtual} disabled={busy} /><label htmlFor='tanjreen-create-virtual'>Create virtual from original</label></div>
       <Button primary type='submit' disabled={busy || !zip}>{busy ? "Importing…" : "Import audible"}</Button>
     </form> : !id && tab === 2 ? <form onSubmit={submit} className='space-y-5'>
       <p className='text-sm text-dr-text-muted'>Send a public web page to Tanjreen for narration. The finished audio is saved as an Article; you can edit its details later.</p>
       <label className='block space-y-1'><span className='font-semibold'>Web page link *</span><Input required type='url' maxLength={4096} value={link} onChange={(event) => setLink(event.target.value)} placeholder='https://example.com/article' disabled={busy} /></label>
       <label className='block space-y-1'><span className='font-semibold'>Name (optional)</span><Input maxLength={500} value={title} onChange={(event) => setTitle(event.target.value)} placeholder='Defaults to the page title' disabled={busy} /></label>
-      <label className='block space-y-1'><span className='font-semibold'>Author (optional)</span><Input maxLength={500} value={author} onChange={(event) => setAuthor(event.target.value)} placeholder='Required to complete review' disabled={busy} /></label>
+      <label className='block space-y-1'><span className='font-semibold'>Author (optional)</span><AuthorInput maxLength={500} value={author} onChange={(event) => setAuthor(event.target.value)} placeholder='Required to complete review' disabled={busy} /></label>
       <Button primary type='submit' disabled={busy}>{busy ? "Starting…" : "Create audible"}</Button>
     </form> : <form onSubmit={submit} className='space-y-5'>
     <Select label='Type *' placeholder='Choose a type' value={materialType} onChange={setMaterialType} disabled={busy} options={[{ value: "book", label: "Book" }, { value: "article", label: "Article" }, { value: "blog", label: "Blog" }]} />
     <label className='block space-y-1'><span className='font-semibold'>Name {id ? "*" : "(optional)"}</span><Input required={!!id} maxLength={500} value={title} onChange={(event) => setTitle(event.target.value)} placeholder='Defaults to the filename' disabled={busy} /></label>
-    <label className='block space-y-1'><span className='font-semibold'>Author</span><Input maxLength={500} value={author} onChange={(event) => setAuthor(event.target.value)} placeholder='Required to complete review' disabled={busy} /><span className='text-sm text-dr-text-muted'>Without an author, this audible remains marked to review.</span></label>
+    <label className='block space-y-1'><span className='font-semibold'>Author</span><AuthorInput maxLength={500} value={author} onChange={(event) => setAuthor(event.target.value)} placeholder='Required to complete review' disabled={busy} /><span className='text-sm text-dr-text-muted'>Without an author, this audible remains marked to review.</span></label>
     <fieldset disabled={busy} className='space-y-2'><legend className='font-semibold'>Subjects</legend>{categories.length ? <CategoryTree categories={categories} selectedIds={subjectIds} onToggle={(value) => setSubjectIds((current) => current.includes(value) ? current.filter((id) => id !== value) : [...current, value])} disabled={busy} /> : <p className='text-sm text-dr-text-muted'>Create subjects in Organization to organize audibles.</p>}</fieldset>
     {!id && <label className='block space-y-1'><span className='font-semibold'>Audio file * (100 MB maximum)</span><Input required type='file' accept='audio/*,.mp3,.m4a,.wav,.ogg,.flac' onChange={(event) => setFile(event.target.files?.[0] || null)} disabled={busy} /></label>}
+    {!id && <label className='block space-y-1'><span className='font-semibold'>Narration text * (UTF-8, 25 MB maximum)</span><Input required type='file' accept='.txt,.md,text/plain,text/markdown' onChange={(event) => setTextFile(event.target.files?.[0] || null)} disabled={busy} /><span className='text-sm text-dr-text-muted'>Upload the text corresponding to this recording.</span></label>}
     {id && <ContentLinks kind='audible' id={id} />}
     <Button primary type='submit' disabled={busy}>{busy ? "Saving…" : "Save audible"}</Button>
   </form>}</>}</main>;

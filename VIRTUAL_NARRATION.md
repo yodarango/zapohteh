@@ -23,7 +23,7 @@ production library transfer remain separate and unchanged. Optional sanitization
 and translation reuse Tangereen's existing functions, in that order, before TTS.
 These settings affect only audio generation, never the Virtual's saved Markdown.
 
-The Go backend downloads the full final file, verifies its size and MP3 header,
+The Go backend downloads the final speech text and the full audio file, verifies its size and MP3 header,
 checks the Virtual's source revision, and atomically installs it at:
 
 ```text
@@ -33,7 +33,8 @@ checks the Virtual's source revision, and atomically installs it at:
 `sounds` is a sibling of the existing `images` folder. Existing audio is preserved
 if generation/download fails or content changes during narration. A successful
 **Narrate again** replaces the previous MP3; old audio is not versioned. The source
-Markdown is never modified. Narrations are copied to linked Audibles for playback;
+Markdown-formatted source is never modified. Narrations and their exact speech text
+are copied to linked Audibles for playback and kept independently in the Audible;
 see `AUDIBLES.md` for synchronization and ownership details. Only the owner can
 start/restart narration. Public share pages do not expose this feature. The original
 Virtual audio uses the same `/data/` serving and access model as existing lesson assets;
@@ -66,6 +67,7 @@ as it already must be for normal audiobook concatenation. Both backends need the
   `{jobId, content, voice, language, sanitize}`. Job ID is 32 lowercase hexadecimal characters.
 - Tangereen `GET /api/narrations/:id`: API-key-authenticated progress/status.
 - Tangereen `GET /api/narrations/:id/audio`: API-key-authenticated, completed MP3 only.
+- Tangereen `GET /api/narrations/:id/text`: API-key-authenticated, completed speech text.
 
 Jobs persist in SQLite and Tangereen's separate `API_REQUESTS_DIR/narrations` directory.
 Go resumes polling persisted running jobs on restart without generating a duplicate job.

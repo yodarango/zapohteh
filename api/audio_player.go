@@ -22,6 +22,7 @@ type audioContext struct {
 	research  models.Research
 	key       string
 	cover     string
+	hasText   bool
 }
 
 func (ctx *audioContext) target() (string, string, string, any) {
@@ -44,7 +45,7 @@ func resolveAudio(w http.ResponseWriter, r *http.Request) *audioContext {
 			return nil
 		}
 		ctx := &audioContext{userID: user.Id, audibleID: id}
-		err = models.ModelsRepo.DB.Conn.QueryRowContext(r.Context(), `SELECT a.title,a.storage_key,COALESCE(a.cover_image_path,c.cover_image_path,'') FROM audibles a LEFT JOIN courses c ON c.id=a.source_virtual_id WHERE a.id=? AND a.user_id=?`, id, user.Id).Scan(&ctx.topic, &ctx.key, &ctx.cover)
+		err = models.ModelsRepo.DB.Conn.QueryRowContext(r.Context(), `SELECT a.title,a.storage_key,COALESCE(a.cover_image_path,c.cover_image_path,''),a.narrated_text IS NOT NULL FROM audibles a LEFT JOIN courses c ON c.id=a.source_virtual_id WHERE a.id=? AND a.user_id=?`, id, user.Id).Scan(&ctx.topic, &ctx.key, &ctx.cover, &ctx.hasText)
 		if err != nil {
 			if err == sql.ErrNoRows {
 				sendJobResponse(w, http.StatusNotFound, nil, "Audible not found")
@@ -119,7 +120,7 @@ func AudioPlayerHandler(w http.ResponseWriter, r *http.Request) {
 	} else {
 		audioURL, cover = ctx.research.NarrationURL(), models.GetCoverImagePath(ctx.research.UserID, ctx.topic)
 	}
-	sendJobResponse(w, 200, map[string]interface{}{"title": ctx.topic, "audioUrl": audioURL, "audioKey": ctx.key, "coverImagePath": cover, "position": position, "bookmarks": bookmarks}, "")
+	sendJobResponse(w, 200, map[string]interface{}{"title": ctx.topic, "audioUrl": audioURL, "audioKey": ctx.key, "coverImagePath": cover, "position": position, "bookmarks": bookmarks, "hasText": ctx.hasText}, "")
 }
 
 type audioPositionInput struct {

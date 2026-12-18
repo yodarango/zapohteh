@@ -180,6 +180,17 @@ export const AudioPlayerView = () => {
     } catch (err) { setNotice(err.message); setDeletingAudible(false); }
   };
 
+  const downloadText = async () => {
+    try {
+      const response = await fetch(`${API_BASE}/audibles/${encodeURIComponent(id)}/text`, { headers: authHeaders(null) });
+      if (!response.ok) throw new Error("Could not download narration text.");
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url; link.download = "narration.txt"; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) { setNotice(err.message); }
+  };
+
   return (
     <main className='min-h-[100dvh] bg-dr-bg text-dr-text' style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}>
       <div className='mx-auto flex min-h-[100dvh] w-full max-w-2xl flex-col px-5 pb-8 sm:px-10'>
@@ -220,6 +231,7 @@ export const AudioPlayerView = () => {
                 {player.coverImagePath ? <img src={assetUrl(player.coverImagePath)} alt='' className='h-full w-full object-cover' /> : <div className='flex h-full items-center justify-center text-8xl text-dr-accent/60'><ion-icon name='headset-outline' /></div>}
               </div>
               <div className='mt-8 w-full text-center'><p className='text-xs font-bold uppercase tracking-[0.2em] text-dr-accent'>Full narration</p><h1 className='mt-2 break-words text-2xl font-bold leading-tight sm:text-3xl'>{player.title}</h1><p className='mt-2 text-sm text-dr-text-muted'>Your audible, ready to listen</p><button type='button' disabled={deletingAudible} onClick={deleteAudible} className='mt-3 text-sm text-dr-danger disabled:opacity-50'>Delete audible</button></div>
+              {player.hasText && <button type='button' onClick={downloadText} className='mt-3 text-sm font-semibold text-dr-accent underline'>Download narration text</button>}
               <div className='mt-8 w-full'>
                 <input type='range' min='0' max={duration || 0} step='0.1' value={Math.min(position, duration || 0)} disabled={!duration} onChange={(event) => seek(Number(event.target.value))} aria-label='Playback position' aria-valuetext={`${formatTime(position)} of ${formatTime(duration)}`} className='h-2 w-full cursor-pointer accent-dr-accent disabled:cursor-not-allowed' />
                 <div className='mt-2 flex justify-between text-xs font-medium tabular-nums text-dr-text-muted'><span>{formatTime(position)}</span><span>−{formatTime(Math.ceil(Math.max(0, duration - position)))}</span></div>

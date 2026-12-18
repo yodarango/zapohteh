@@ -1,5 +1,26 @@
 # Audibles and linked content
 
+Back up MySQL and the content directory, stop app instances and workers, and run
+`go run ./cmd/migrate` with the app's `CONTENT_DIR` before starting
+this version. Deploy the updated Tanjreen narration API first: new link and Virtual
+narrations require its authenticated finished-text endpoint. Each new Audible stores
+its own narration text in MySQL, independent of any linked Virtual. Download it from
+the player. For sanitized or translated narration, this is the TTS input. ZIP imports
+require the exported matching text; manual uploads require a UTF-8 text file (25 MiB
+maximum). Migration 0034 backfills missing Audible text from the current linked
+Virtual (including legacy file-backed Virtuals), without overwriting existing text.
+It prefers explicit links, then the narration source Virtual. This is a snapshot of
+the current Virtual, not necessarily the text used for the original recording; old
+audio cannot reliably reconstruct its original text. Missing or unreadable linked
+Virtual content causes migration to stop; restore the files or correct `CONTENT_DIR`
+and rerun it. Unlinked Audibles remain unchanged. The server refuses to start until
+the backfill succeeds. The migration is an explicit deployment command, not automatic
+on server startup.
+Virtual narrations predating this upgrade can still be copied as Audibles, but their
+text remains unavailable when it cannot be verified. Narrate again to create or update
+the Audible with matching text. Ensure MySQL `max_allowed_packet` is at least 32 MiB
+to support the maximum text size.
+
 Migration 0029 adds authors to Audibles and Virtuals. Back up MySQL and apply
 `go run ./cmd/migrate` before restarting the backend. Existing linked book authors
 are copied where available. Missing authors are marked **To review** until entered;

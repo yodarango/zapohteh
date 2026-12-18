@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"zapohteh/internal/models"
 	"zapohteh/internal/utils"
 )
 
@@ -151,7 +153,7 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 200, items, "")
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxAudibleBytes+(1<<20))
+	r.Body = http.MaxBytesReader(w, r.Body, maxAudibleBytes+maxNarratedTextBytes+(1<<20))
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
 		sendJobResponse(w, 400, nil, "Invalid upload or file exceeds 100 MB")
 		return
@@ -165,6 +167,17 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 	defer file.Close()
 	if info.Size <= 0 || info.Size > maxAudibleBytes {
 		sendJobResponse(w, 413, nil, "Audio must be no larger than 100 MB")
+		return
+	}
+	textFile, _, err := r.FormFile("text")
+	if err != nil {
+		sendJobResponse(w, 400, nil, "Choose a UTF-8 narration text file")
+		return
+	}
+	defer textFile.Close()
+	narratedText, err := readNarratedText(textFile)
+	if err != nil {
+		sendJobResponse(w, 400, nil, err.Error())
 		return
 	}
 	title := strings.TrimSpace(r.FormValue("title"))
@@ -245,7 +258,7 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	result, err := tx.ExecContext(r.Context(), `INSERT INTO audibles (user_id,title,author,material_type,storage_key,media_type) VALUES (?,?,?,?,?,?)`, user, a.Title, a.Author, a.MaterialType, key, media)
+	result, err := tx.ExecContext(r.Context(), `INSERT INTO audibles (user_id,title,author,material_type,storage_key,media_type,narrated_text) VALUES (?,?,?,?,?,?,?)`, user, a.Title, a.Author, a.MaterialType, key, media, narratedText)
 	if err != nil {
 		os.Remove(path)
 		sendJobResponse(w, 500, nil, "Could not create audible")
@@ -344,13 +357,27 @@ func AudibleHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	var found int64
-	if err = tx.QueryRowContext(r.Context(), `SELECT id FROM audibles WHERE id=? AND user_id=? FOR UPDATE`, id, user).Scan(&found); err != nil {
+	fileUndo := &models.FileUndo{}
+	committed := false
+	defer func() {
+		if !committed {
+			if err := fileUndo.Rollback(); err != nil {
+				log.Printf("could not restore linked lesson files: %v", err)
+			}
+		}
+	}()
+	var oldTitle, oldAuthor string
+	if err = tx.QueryRowContext(r.Context(), `SELECT title,author FROM audibles WHERE id=? AND user_id=? FOR UPDATE`, id, user).Scan(&oldTitle, &oldAuthor); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			sendJobResponse(w, 404, nil, "Audible not found")
 		} else {
 			sendJobResponse(w, 500, nil, "Could not update audible")
 		}
+		return
+	}
+	oldSubjects, err := models.MetadataSubjects(r.Context(), tx, user, "audible", id)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not load audible subjects")
 		return
 	}
 	if err = saveAudibleSubjects(r.Context(), tx, user, id, ids); err != nil {
@@ -372,10 +399,25 @@ func AudibleHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 500, nil, "Could not update audible")
 		return
 	}
+	changes := models.MetadataChanges{}
+	if oldTitle != a.Title {
+		changes.Title = &a.Title
+	}
+	if oldAuthor != a.Author {
+		changes.Author = &a.Author
+	}
+	if !models.SameMetadataSubjects(oldSubjects, ids) {
+		changes.Subjects = &ids
+	}
+	if err = models.SyncLinkedMetadata(r.Context(), tx, fileUndo, user, "audible", id, changes); err != nil {
+		sendJobResponse(w, 409, nil, "Could not synchronize linked content: "+err.Error())
+		return
+	}
 	if err = tx.Commit(); err != nil {
 		sendJobResponse(w, 500, nil, "Could not update audible")
 		return
 	}
+	committed = true
 	a.ID = id
 	a.AuthorReviewRequired = a.Author == ""
 	sendJobResponse(w, 200, a, "")

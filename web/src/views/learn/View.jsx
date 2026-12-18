@@ -12,6 +12,7 @@ import {
   CompletionButton,
   CategoryTree,
   ContentLinks,
+  AuthorInput,
 } from "@components/shared";
 import {
   Button,
@@ -2458,7 +2459,7 @@ export const LearnView = () => {
               />
             </div>
             {isVirtual && (
-              <label className='block space-y-1'><span className='text-sm font-medium text-dr-text'>Author</span><Input maxLength={500} value={editAuthor} onChange={(event) => setEditAuthor(event.target.value)} placeholder='Required to complete review' /><span className='text-xs text-dr-text-muted'>Without an author, this Virtual remains marked to review.</span></label>
+              <label className='block space-y-1'><span className='text-sm font-medium text-dr-text'>Author</span><AuthorInput maxLength={500} value={editAuthor} onChange={(event) => setEditAuthor(event.target.value)} placeholder='Required to complete review' /><span className='text-xs text-dr-text-muted'>Without an author, this Virtual remains marked to review.</span></label>
             )}
             {isVirtual && (
               <Select

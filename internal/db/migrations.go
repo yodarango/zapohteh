@@ -115,5 +115,12 @@ func CheckSchema(conn *sql.DB) error {
 			return fmt.Errorf("migration %s is dirty or changed", name)
 		}
 	}
+	var completed bool
+	if err := conn.QueryRow("SELECT completed FROM audible_virtual_text_backfill WHERE id=1").Scan(&completed); err != nil {
+		return fmt.Errorf("audible text backfill not ready; run cmd/migrate: %w", err)
+	}
+	if !completed {
+		return fmt.Errorf("audible text backfill not complete; run cmd/migrate")
+	}
 	return nil
 }

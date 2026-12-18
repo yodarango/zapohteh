@@ -387,12 +387,17 @@ func runVirtualNarration(id string) error {
 	if job.FileSize <= 0 || job.FileSize > 2<<30 {
 		return fmt.Errorf("Tangereen returned an invalid finished MP3 size")
 	}
+	narratedText, err := fetchNarratedText(request, id)
+	if err != nil {
+		return err
+	}
 	if _, err := conn.Exec(`UPDATE virtual_narrations SET phase = 'saving', progress = 98, remaining_seconds = NULL WHERE id = ?`, id); err != nil {
 		return err
 	}
 	var title, source string
 	var owner uint
-	if err := conn.QueryRow(`SELECT c.title, c.user_id, c.source FROM courses c JOIN virtual_narrations j ON j.course_id = c.id WHERE j.id = ?`, id).Scan(&title, &owner, &source); err != nil {
+	var courseID int64
+	if err := conn.QueryRow(`SELECT c.title, c.user_id, c.source, c.id FROM courses c JOIN virtual_narrations j ON j.course_id = c.id WHERE j.id = ?`, id).Scan(&title, &owner, &source, &courseID); err != nil {
 		return err
 	}
 	if !models.IsVirtualSource(source) {
@@ -408,6 +413,8 @@ func runVirtualNarration(id string) error {
 	if response.StatusCode != 200 || !strings.HasPrefix(response.Header.Get("Content-Type"), "audio/") {
 		return fmt.Errorf("Tangereen did not return the finished MP3")
 	}
+	unlock := lockAudibleSync(courseID)
+	defer unlock()
 	err = research.SaveVirtualNarration(response.Body, job.FileSize, func() error {
 		current, err := research.ReadContent()
 		if err != nil {
@@ -423,6 +430,22 @@ func runVirtualNarration(id string) error {
 		return nil
 	})
 	if err != nil {
+		return err
+	}
+	installedKey := research.NarrationIdentity()
+	if installedKey == "" {
+		return fmt.Errorf("could not identify the installed narration")
+	}
+	_, err = conn.Exec(`UPDATE virtual_narrations SET narrated_text = ?, installed_audio_key = ? WHERE id = ? AND status = 'running'`, narratedText, installedKey, id)
+	if err != nil {
+		return err
+	}
+	var material string
+	var subject sql.NullInt64
+	if err := conn.QueryRow(`SELECT COALESCE(material_type,''), (SELECT MIN(cs.subject_id) FROM course_subjects cs JOIN subjects s ON s.id=cs.subject_id AND s.user_id=c.user_id WHERE cs.course_id=c.id) FROM courses c WHERE c.id=? AND c.user_id=?`, courseID, owner).Scan(&material, &subject); err != nil {
+		return err
+	}
+	if err := syncNarratedAudibleLocked(courseID, owner, title, material, subject); err != nil {
 		return err
 	}
 	_, err = conn.Exec(`UPDATE virtual_narrations SET status = 'completed', phase = 'completed', progress = 100, content = '', error = '', remaining_seconds = NULL WHERE id = ?`, id)

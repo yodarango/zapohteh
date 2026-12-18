@@ -1,8 +1,10 @@
 package models
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -217,6 +219,23 @@ func SetCourseSubjects(userId uint, courseTitle string, subjectIDs []int) error 
 	if err != nil {
 		return err
 	}
+	defer tx.Rollback()
+	var locked uint
+	if err := tx.QueryRow("SELECT id FROM users WHERE id=? FOR UPDATE", userId).Scan(&locked); err != nil {
+		return err
+	}
+	var source string
+	if err := tx.QueryRow("SELECT source FROM courses WHERE id=? AND user_id=? FOR UPDATE", courseId, userId).Scan(&source); err != nil {
+		return err
+	}
+	kind := "course"
+	if IsVirtualSource(source) {
+		kind = "virtual"
+	}
+	oldSubjects, err := MetadataSubjects(context.Background(), tx, userId, kind, int64(courseId))
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec("DELETE FROM course_subjects WHERE course_id = ?", courseId); err != nil {
 		tx.Rollback()
 		return err
@@ -232,6 +251,15 @@ func SetCourseSubjects(userId uint, courseTitle string, subjectIDs []int) error 
 			courseId, id,
 		); err != nil {
 			tx.Rollback()
+			return err
+		}
+	}
+	newSubjects := make([]int64, len(subjectIDs))
+	for i, id := range subjectIDs {
+		newSubjects[i] = int64(id)
+	}
+	if !SameMetadataSubjects(oldSubjects, newSubjects) {
+		if err := SyncLinkedMetadata(context.Background(), tx, &FileUndo{}, userId, kind, int64(courseId), MetadataChanges{Subjects: &newSubjects}); err != nil {
 			return err
 		}
 	}
@@ -390,11 +418,11 @@ func UpdateCourse(userId uint, oldTitle, newTitle, language string, materialType
 		return "", fmt.Errorf("database is not available")
 	}
 
-	oldTitle = utils.SanitizeFilename(oldTitle)
-	newTitle = utils.SanitizeFilename(newTitle)
+	oldTitle = strings.TrimSpace(oldTitle)
+	newTitle = strings.TrimSpace(newTitle)
 
-	if oldTitle == "" || newTitle == "" || strings.EqualFold(oldTitle, imagesDirName) || strings.EqualFold(newTitle, imagesDirName) {
-		return "", fmt.Errorf("course title is required")
+	if oldTitle == "" || newTitle == "" || strings.EqualFold(oldTitle, imagesDirName) || strings.EqualFold(newTitle, imagesDirName) || utils.SanitizeFilename(newTitle) != newTitle {
+		return "", fmt.Errorf("course and Virtual titles must use letters, numbers, spaces, hyphens or underscores and fit within 100 bytes")
 	}
 
 	tx, err := ModelsRepo.DB.Conn.Begin()
@@ -402,16 +430,37 @@ func UpdateCourse(userId uint, oldTitle, newTitle, language string, materialType
 		return "", err
 	}
 	defer tx.Rollback()
+	fileUndo := &FileUndo{}
+	committed := false
+	defer func() {
+		if !committed {
+			if err := fileUndo.Rollback(); err != nil {
+				log.Printf("could not restore lesson files: %v", err)
+			}
+		}
+	}()
+	var locked uint
+	if err := tx.QueryRow("SELECT id FROM users WHERE id=? FOR UPDATE", userId).Scan(&locked); err != nil {
+		return "", err
+	}
 
 	var courseId int
-	var source string
+	var source, oldAuthor string
 	err = tx.QueryRow(
-		"SELECT id, source FROM courses WHERE user_id = ? AND title = ?",
+		"SELECT id, source, author FROM courses WHERE user_id = ? AND title = ? FOR UPDATE",
 		userId, oldTitle,
-	).Scan(&courseId, &source)
+	).Scan(&courseId, &source, &oldAuthor)
 	if err != nil {
 		tx.Rollback()
 		return "", fmt.Errorf("course not found: %w", err)
+	}
+	kind := "course"
+	if IsVirtualSource(source) {
+		kind = "virtual"
+	}
+	oldSubjects, err := MetadataSubjects(context.Background(), tx, userId, kind, int64(courseId))
+	if err != nil {
+		return "", err
 	}
 	if materialType != nil && (!IsVirtualSource(source) || !ValidVirtualMaterialType(*materialType)) {
 		return "", fmt.Errorf("choose a valid Virtual material type")
@@ -426,10 +475,10 @@ func UpdateCourse(userId uint, oldTitle, newTitle, language string, materialType
 		}
 	}
 
-	_, err = tx.Exec(
-		"UPDATE courses SET title = ?, language = ? WHERE id = ?",
-		newTitle, language, courseId,
-	)
+	if err = RenameLessonInTx(context.Background(), tx, fileUndo, userId, int64(courseId), oldTitle, newTitle); err != nil {
+		return "", err
+	}
+	_, err = tx.Exec("UPDATE courses SET language = ? WHERE id = ?", language, courseId)
 	if err != nil {
 		tx.Rollback()
 		return "", fmt.Errorf("failed to update course: %w", err)
@@ -439,27 +488,6 @@ func UpdateCourse(userId uint, oldTitle, newTitle, language string, materialType
 			return "", fmt.Errorf("failed to update Virtual material type: %w", err)
 		}
 	}
-	if oldTitle != newTitle {
-		oldEncoded, newEncoded := encodePathSegments(oldTitle), encodePathSegments(newTitle)
-		oldPath, newPath := "/"+oldEncoded+"/images/", "/"+newEncoded+"/images/"
-		if _, err := tx.Exec("UPDATE course_chapters SET content=REPLACE(content,?,?) WHERE course_id=?", oldPath, newPath, courseId); err != nil {
-			return "", err
-		}
-		if _, err := tx.Exec("UPDATE course_documents SET cleaned_content=REPLACE(cleaned_content,?,?), bibliography=REPLACE(bibliography,?,?) WHERE course_id=?", oldPath, newPath, oldPath, newPath, courseId); err != nil {
-			return "", err
-		}
-		oldPath, newPath = "/images/courses/"+oldEncoded+"/", "/images/courses/"+newEncoded+"/"
-		if _, err := tx.Exec("UPDATE course_chapters SET content=REPLACE(content,?,?) WHERE course_id=?", oldPath, newPath, courseId); err != nil {
-			return "", err
-		}
-		if _, err := tx.Exec("UPDATE course_documents SET cleaned_content=REPLACE(cleaned_content,?,?), bibliography=REPLACE(bibliography,?,?) WHERE course_id=?", oldPath, newPath, oldPath, newPath, courseId); err != nil {
-			return "", err
-		}
-		if _, err := tx.Exec("UPDATE courses SET cover_image_path=REPLACE(cover_image_path,?,?) WHERE id=?", oldPath, newPath, courseId); err != nil {
-			return "", err
-		}
-	}
-
 	_, err = tx.Exec("DELETE FROM course_subjects WHERE course_id = ?", courseId)
 	if err != nil {
 		tx.Rollback()
@@ -481,55 +509,32 @@ func UpdateCourse(userId uint, oldTitle, newTitle, language string, materialType
 		}
 	}
 
-	_, err = tx.Exec(
-		"UPDATE reading_progress SET course_title = ? WHERE user_id = ? AND course_title = ?",
-		newTitle, userId, oldTitle,
-	)
-	if err != nil {
-		tx.Rollback()
-		return "", fmt.Errorf("failed to update reading progress: %w", err)
+	changes := MetadataChanges{}
+	if oldTitle != newTitle {
+		changes.Title = &newTitle
+	}
+	if author != nil {
+		value := strings.TrimSpace(*author)
+		if oldAuthor != value {
+			changes.Author = &value
+		}
+	}
+	newSubjects := make([]int64, len(subjectIDs))
+	for i, id := range subjectIDs {
+		newSubjects[i] = int64(id)
+	}
+	if !SameMetadataSubjects(oldSubjects, newSubjects) {
+		changes.Subjects = &newSubjects
+	}
+	if err = SyncLinkedMetadata(context.Background(), tx, fileUndo, userId, kind, int64(courseId), changes); err != nil {
+		return "", fmt.Errorf("could not synchronize linked content: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {
 		return "", fmt.Errorf("failed to commit course update: %w", err)
 	}
 
-	if oldTitle != newTitle {
-		userDir := filepath.Join(utils.ContentDir(), fmt.Sprintf("user_%d", userId))
-		oldFolder := filepath.Join(userDir, oldTitle)
-		newFolder := filepath.Join(userDir, newTitle)
-
-		folderRenamed := false
-		if err := os.Rename(oldFolder, newFolder); err != nil {
-			if !os.IsNotExist(err) {
-				return "", fmt.Errorf("failed to rename course folder: %w", err)
-			}
-		} else {
-			folderRenamed = true
-		}
-		oldImages, newImages := utils.CourseImageDir(userId, oldTitle), utils.CourseImageDir(userId, newTitle)
-		if _, err := os.Stat(oldImages); err == nil {
-			if err := os.Rename(oldImages, newImages); err != nil {
-				return "", fmt.Errorf("failed to rename course images: %w", err)
-			}
-		} else if !os.IsNotExist(err) {
-			return "", err
-		}
-
-		oldEncoded := encodePathSegments(oldTitle)
-		newEncoded := encodePathSegments(newTitle)
-
-		_, _ = ModelsRepo.DB.Conn.Exec(
-			"UPDATE courses SET cover_image_path = REPLACE(cover_image_path, ?, ?) WHERE id = ?",
-			"/"+oldEncoded+"/images/", "/"+newEncoded+"/images/", courseId,
-		)
-
-		if folderRenamed {
-			if err := updateFolderReferences(newFolder, "/"+oldEncoded+"/images/", "/"+newEncoded+"/images/"); err != nil {
-				return "", fmt.Errorf("failed to update image references: %w", err)
-			}
-		}
-	}
+	committed = true
 
 	return newTitle, nil
 }

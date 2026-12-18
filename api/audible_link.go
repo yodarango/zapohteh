@@ -190,6 +190,10 @@ func runAudibleLink(id string) error {
 	if job.FileSize <= 0 || job.FileSize > 2<<30 {
 		return fmt.Errorf("Tanjreen returned an invalid MP3 size")
 	}
+	narratedText, err := fetchNarratedText(request, id)
+	if err != nil {
+		return err
+	}
 	if _, err := db.Exec(`UPDATE audible_link_jobs SET phase='saving',progress=98,remaining_seconds=NULL WHERE id=?`, id); err != nil {
 		return err
 	}
@@ -265,7 +269,7 @@ func runAudibleLink(id string) error {
 		return err
 	}
 	if !existing.Valid {
-		result, err := tx.Exec(`INSERT INTO audibles(user_id,title,author,material_type,storage_key,media_type) VALUES(?,?,?,'article',?,'audio/mpeg')`, user, title, author, id)
+		result, err := tx.Exec(`INSERT INTO audibles(user_id,title,author,material_type,storage_key,media_type,narrated_text) VALUES(?,?,?,'article',?,'audio/mpeg',?)`, user, title, author, id, narratedText)
 		if err != nil {
 			return err
 		}

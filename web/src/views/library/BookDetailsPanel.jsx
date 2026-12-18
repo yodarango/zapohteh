@@ -1,6 +1,6 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
-import { CategoryTree, CompletionButton, ContentRating, ContentLinks } from "@components/shared";
+import { AuthorInput, CategoryTree, CompletionButton, ContentRating, ContentLinks } from "@components/shared";
 import { Button, Checkbox, Input, Switch, TextArea } from "@ds";
 import { LibraryField } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
@@ -157,7 +157,7 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersG
           {generatedCover && draft.coverImageId !== generatedCover.id && <button type='button' onClick={() => setDraft((current) => ({ ...current, coverImageId: generatedCover.id, coverKind: generatedCover.kind }))} className='block text-sm text-dr-accent'>Use AI cover</button>}
           {draft.coverImageId && <button type='button' onClick={() => update("coverImageId", "")} className='block text-sm text-dr-text-muted'>Remove thumbnail</button>}
           <LibraryField label='Title *'><Input required maxLength={500} value={draft.title} onChange={(event) => update("title", event.target.value)} /></LibraryField>
-          <LibraryField label='Author *'><Input required maxLength={500} value={draft.author} onChange={(event) => update("author", event.target.value)} /></LibraryField>
+          <LibraryField label='Author *'><AuthorInput required maxLength={500} value={draft.author} onChange={(event) => update("author", event.target.value)} /></LibraryField>
           <LibraryField label='Description'><TextArea minRows={4} maxCharacters={15000} value={draft.description} onChange={(event) => update("description", event.target.value)} /></LibraryField>
           <LibraryField label='ISBN'><Input maxLength={20} value={draft.isbn} onChange={(event) => update("isbn", event.target.value)} /></LibraryField>
           <LibraryField label='Publication date' hint='YYYY, YYYY-MM, or YYYY-MM-DD'><Input maxLength={10} value={draft.publicationDate} onChange={(event) => update("publicationDate", event.target.value)} /></LibraryField>

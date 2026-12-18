@@ -391,18 +391,36 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	fileUndo := &models.FileUndo{}
+	committed := false
+	defer func() {
+		if !committed {
+			if err := fileUndo.Rollback(); err != nil {
+				log.Printf("could not restore linked lesson files: %v", err)
+			}
+		}
+	}()
 	var oldCover, oldOriginal string
+	var oldTitle, oldAuthor string
+	var oldSubjects []int64
 	var needsReview bool
 	var removedImages []string
 	var progressResult bookProgressResult
 	if id > 0 {
-		if tx.QueryRowContext(r.Context(), "SELECT COALESCE(cover_image_id,''), COALESCE(original_image_id,''), review_required FROM books WHERE id=? AND user_id=? FOR UPDATE", id, user).Scan(&oldCover, &oldOriginal, &needsReview) != nil {
+		if tx.QueryRowContext(r.Context(), "SELECT COALESCE(cover_image_id,''), COALESCE(original_image_id,''), review_required,title,author FROM books WHERE id=? AND user_id=? FOR UPDATE", id, user).Scan(&oldCover, &oldOriginal, &needsReview, &oldTitle, &oldAuthor) != nil {
 			sendJobResponse(w, 404, nil, "Book not found")
 			return
 		}
 		if needsReview {
 			sendJobResponse(w, 409, nil, "Review this book before changing it")
 			return
+		}
+		if r.Method == http.MethodPut {
+			oldSubjects, err = models.MetadataSubjects(r.Context(), tx, user, "book", id)
+			if err != nil {
+				sendJobResponse(w, 500, nil, "Could not load book subjects")
+				return
+			}
 		}
 	}
 	if id == 0 && book.BatchKey != "" {
@@ -501,6 +519,23 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if err == nil && r.Method == http.MethodPut {
+		changes := models.MetadataChanges{}
+		if oldTitle != book.Title {
+			changes.Title = &book.Title
+		}
+		if oldAuthor != book.Author {
+			changes.Author = &book.Author
+		}
+		if !models.SameMetadataSubjects(oldSubjects, book.CategoryIDs) {
+			changes.Subjects = &book.CategoryIDs
+		}
+		err = models.SyncLinkedMetadata(r.Context(), tx, fileUndo, user, "book", id, changes)
+		if err != nil {
+			sendJobResponse(w, 409, nil, "Could not synchronize linked content: "+err.Error())
+			return
+		}
+	}
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not save book")
 		return
@@ -509,6 +544,7 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 500, nil, "Could not save book")
 		return
 	}
+	committed = true
 	if r.Method == http.MethodDelete {
 		for _, imageID := range removedImages {
 			removeLibraryImageFiles(user, imageID)

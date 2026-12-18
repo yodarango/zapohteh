@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button, Input, Loading, Switch, TextArea } from "@ds";
-import { CategoryTree } from "@components/shared";
+import { AuthorInput, CategoryTree } from "@components/shared";
 import {
   API_COURSE_JOBS,
   API_GET_SUBJECTS,
@@ -324,7 +324,7 @@ export const IntroSection = () => {
               }
             />
 
-            {mode !== "ai" && <label className='block space-y-1'><span className='text-sm font-medium text-dr-text'>Author</span><Input maxLength={500} value={author} onChange={(event) => setAuthor(event.target.value)} placeholder='Author, if known' /><span className='text-xs text-dr-text-muted'>If unavailable, the Virtual will be marked to review.</span></label>}
+            {mode !== "ai" && <label className='block space-y-1'><span className='text-sm font-medium text-dr-text'>Author</span><AuthorInput maxLength={500} value={author} onChange={(event) => setAuthor(event.target.value)} placeholder='Author, if known' /><span className='text-xs text-dr-text-muted'>If unavailable, the Virtual will be marked to review.</span></label>}
 
             {mode === "ai" && (
               <TextArea

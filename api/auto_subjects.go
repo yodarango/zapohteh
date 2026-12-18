@@ -133,6 +133,16 @@ func AutoBookSubjectsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if len(ids) > 0 {
+		allSubjects, subjectErr := models.MetadataSubjects(ctx, tx, user, "book", id)
+		if subjectErr == nil {
+			subjectErr = models.SyncLinkedMetadata(ctx, tx, &models.FileUndo{}, user, "book", id, models.MetadataChanges{Subjects: &allSubjects})
+		}
+		if subjectErr != nil {
+			sendJobResponse(w, 500, nil, "Could not synchronize suggested subjects")
+			return
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		sendJobResponse(w, 500, nil, "Could not save suggested subjects")
 		return

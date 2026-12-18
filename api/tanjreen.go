@@ -130,13 +130,10 @@ func TanjreenImportHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	createVirtual := r.FormValue("createVirtual") == "true"
-	var original []byte
-	if createVirtual {
-		original, err = readTanjreenEntry(find(".txt"), maxTanjreenText)
-		if err != nil || !utf8.Valid(original) || strings.TrimSpace(string(original)) == "" {
-			sendJobResponse(w, 400, nil, "ZIP is missing valid original text (maximum 25 MB)")
-			return
-		}
+	original, err := readTanjreenEntry(find(".txt"), maxTanjreenText)
+	if err != nil || !utf8.Valid(original) || strings.TrimSpace(string(original)) == "" || bytes.IndexByte(original, 0) >= 0 {
+		sendJobResponse(w, 400, nil, "ZIP is missing valid narration text (maximum 25 MB)")
+		return
 	}
 	title := utils.SanitizeFilename(utils.ImportedTitleCase(stem))
 	if title == "" || strings.EqualFold(title, "images") {
@@ -236,7 +233,7 @@ func TanjreenImportHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(r.Context(), `INSERT INTO audibles (user_id,title,author,material_type,subject_id,storage_key,media_type,cover_image_path) VALUES (?,?,?,'book',?,?,?,?)`, user, title, author, ids[0], key, media, coverURL)
+	res, err := tx.ExecContext(r.Context(), `INSERT INTO audibles (user_id,title,author,material_type,subject_id,storage_key,media_type,cover_image_path,narrated_text) VALUES (?,?,?,'book',?,?,?,?,?)`, user, title, author, ids[0], key, media, coverURL, string(original))
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not create audible")
 		return

@@ -11,11 +11,21 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"zapohteh/internal/models"
 	"zapohteh/internal/utils"
 )
+
+var audibleSyncLocks sync.Map
+
+func lockAudibleSync(courseID int64) func() {
+	value, _ := audibleSyncLocks.LoadOrStore(courseID, &sync.Mutex{})
+	lock := value.(*sync.Mutex)
+	lock.Lock()
+	return lock.Unlock
+}
 
 // syncNarratedAudibles is restartable: a missing source file or interrupted copy
 // is retried on the next pass, and source virtuals are unique in the catalog.
@@ -56,6 +66,12 @@ func syncNarratedAudibles() {
 }
 
 func syncNarratedAudible(courseID int64, owner uint, title, material string, subject sql.NullInt64) error {
+	unlock := lockAudibleSync(courseID)
+	defer unlock()
+	return syncNarratedAudibleLocked(courseID, owner, title, material, subject)
+}
+
+func syncNarratedAudibleLocked(courseID int64, owner uint, title, material string, subject sql.NullInt64) error {
 	research := models.Research{Title: title, UserID: owner}
 	audioKey := research.NarrationIdentity()
 	if audioKey == "" {
@@ -76,7 +92,16 @@ func syncNarratedAudible(courseID int64, owner uint, title, material string, sub
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if err == nil && existingKey == audioKey {
+	var narratedText sql.NullString
+	err = conn.QueryRow(`SELECT narrated_text FROM virtual_narrations WHERE course_id=? AND installed_audio_key=? AND status IN ('running','completed') AND narrated_text IS NOT NULL ORDER BY created_at DESC,id DESC LIMIT 1`, courseID, audioKey).Scan(&narratedText)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if id != 0 && existingKey == audioKey {
+		if narratedText.Valid {
+			_, err = conn.Exec(`UPDATE audibles SET narrated_text=? WHERE id=? AND source_audio_key=? AND narrated_text IS NULL`, narratedText.String, id, audioKey)
+			return err
+		}
 		return nil
 	}
 	path := filepath.Join(utils.ContentDir(), fmt.Sprintf("user_%d", owner), utils.SanitizeFilename(title), "sounds", "narration.mp3")
@@ -120,7 +145,7 @@ func syncNarratedAudible(courseID int64, owner uint, title, material string, sub
 		return fmt.Errorf("narration changed during copy")
 	}
 	if id != 0 {
-		result, err := conn.Exec(`UPDATE audibles SET storage_key=?,source_audio_key=? WHERE id=? AND source_audio_key=?`, key, audioKey, id, existingKey)
+		result, err := conn.Exec(`UPDATE audibles SET storage_key=?,source_audio_key=?,narrated_text=? WHERE id=? AND source_audio_key=?`, key, audioKey, narratedText, id, existingKey)
 		if err != nil {
 			return err
 		}
@@ -145,7 +170,7 @@ func syncNarratedAudible(courseID int64, owner uint, title, material string, sub
 		return err
 	}
 	defer tx.Rollback()
-	result, err := tx.Exec(`INSERT INTO audibles (user_id,title,author,material_type,subject_id,source_virtual_id,source_audio_key,storage_key,media_type) SELECT ?,?,author,?,?,?,?,?,'audio/mpeg' FROM courses WHERE id=? AND user_id=?`, owner, title, materialValue, subjectValue, courseID, audioKey, key, courseID, owner)
+	result, err := tx.Exec(`INSERT INTO audibles (user_id,title,author,material_type,subject_id,source_virtual_id,source_audio_key,storage_key,media_type,narrated_text) SELECT ?,?,author,?,?,?,?,?,'audio/mpeg',? FROM courses WHERE id=? AND user_id=?`, owner, title, materialValue, subjectValue, courseID, audioKey, key, narratedText, courseID, owner)
 	if err != nil {
 		return err
 	}

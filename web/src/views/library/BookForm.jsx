@@ -1,7 +1,7 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useRef, useState } from "react";
 import { Button, Checkbox, Input, Switch, TextArea } from "@ds";
-import { CategoryTree } from "@components/shared";
+import { AuthorInput, CategoryTree } from "@components/shared";
 import { LibraryDialog, LibraryField } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
 import { BookBatch } from "./BookBatch";
@@ -260,7 +260,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
             </div>
             <div className='min-w-0 space-y-4'>
               <LibraryField label='Name / title *'><Input autoFocus={!!book || tab === "manual"} required maxLength={500} value={form.title} onChange={(event) => update("title", event.target.value)} /></LibraryField>
-              <LibraryField label='Author *'><Input required maxLength={500} value={form.author} onChange={(event) => update("author", event.target.value)} /></LibraryField>
+              <LibraryField label='Author *'><AuthorInput required maxLength={500} value={form.author} onChange={(event) => update("author", event.target.value)} /></LibraryField>
               <LibraryField label='Description'><TextArea minRows={4} maxCharacters={15000} value={form.description} onChange={(event) => update("description", event.target.value)} /></LibraryField>
               <div className='grid gap-4 sm:grid-cols-2'>
                 <LibraryField label='ISBN (optional)'><Input maxLength={20} value={form.isbn} onChange={(event) => update("isbn", event.target.value)} /></LibraryField>
