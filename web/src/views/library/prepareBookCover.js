@@ -1,6 +1,6 @@
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-// The server also re-encodes uploads as PNG with a 10 MiB limit. Bounding
-// pixels keeps even an incompressible RGBA PNG below that limit.
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+// Excerpt OCR also uses a PNG with a 10 MiB limit. Bounding pixels keeps even
+// an incompressible RGBA PNG below that limit.
 const MAX_PIXELS = 2_000_000;
 const MAX_DIMENSION = 4096;
 
@@ -52,17 +52,18 @@ const encodeJPEG = (canvas, quality) => new Promise((resolve, reject) => {
   canvas.toBlob((blob) => blob && blob.type === "image/jpeg" && blob.size ? resolve(blob) : reject(new Error("Your browser could not compress this photo. Try a smaller JPEG or PNG.")), "image/jpeg", quality);
 });
 
-// The caller uploads the returned file, never the original oversized image.
+// Bound photo dimensions as well as upload size for cover and excerpt use.
 export async function prepareBookCover(file, { signal } = {}) {
   if (!file || !["image/jpeg", "image/png"].includes(file.type) || !file.size) {
     throw new Error("Choose a nonempty JPEG or PNG photograph. Export HEIC photographs as JPEG first.");
   }
   checkAborted(signal);
-  if (file.size <= MAX_UPLOAD_BYTES) return file;
-  if (file.type === "image/png") await rejectAnimatedPNG(file, signal);
   const image = await loadImage(file, signal);
+  checkAborted(signal);
   const width = image.naturalWidth, height = image.naturalHeight;
   if (!width || !height) throw new Error("Could not read this photograph's dimensions.");
+  if (file.size <= MAX_UPLOAD_BYTES && width <= MAX_DIMENSION && height <= MAX_DIMENSION && width * height <= MAX_PIXELS) return file;
+  if (file.type === "image/png") await rejectAnimatedPNG(file, signal);
   const scale = Math.min(1, MAX_DIMENSION / width, MAX_DIMENSION / height, Math.sqrt(MAX_PIXELS / (width * height)));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.floor(width * scale));
@@ -83,7 +84,7 @@ export async function prepareBookCover(file, { signal } = {}) {
         return new File([blob], name, { type: "image/jpeg", lastModified: file.lastModified });
       }
     }
-    throw new Error("Could not reduce this photo below 10 MB. Try a smaller JPEG or PNG.");
+    throw new Error("Could not reduce this photo for upload. Try a smaller JPEG or PNG.");
   } finally {
     canvas.width = 0;
     canvas.height = 0;

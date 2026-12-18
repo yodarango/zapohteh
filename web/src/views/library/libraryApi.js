@@ -36,7 +36,7 @@ export async function libraryRequest(path = "", options = {}) {
       throw new Error(`Another AI request is already running. Wait for it to finish before ${operation}.`);
     }
     if (response.status === 413) {
-      throw new Error("The cover photo is too large. Choose a JPEG or PNG image up to 10 MB.");
+      throw new Error(result?.errors || result?.error || `The server or proxy rejected the request size while ${operation}.`);
     }
     if (response.status === 502) {
       throw new Error(result?.errors || result?.error || `The AI provider could not complete ${operation}. Try again or use manual entry.`);

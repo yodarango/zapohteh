@@ -77,7 +77,7 @@ func BookCreationJobsHandler(w http.ResponseWriter, r *http.Request) {
 			sendJobResponse(w, 400, nil, "Could not read cover photograph")
 			return
 		}
-		if _, err = libraryPNG(data); err != nil {
+		if _, _, err = validateLibraryImage(data); err != nil {
 			sendJobResponse(w, 400, nil, err.Error())
 			return
 		}
@@ -386,11 +386,11 @@ func runBookCreationJob(id int64, user uint, payload, uploadPath string) (jobErr
 		if err != nil {
 			return fmt.Errorf("cover upload unavailable: %w", err)
 		}
-		data, err = libraryPNG(data)
+		_, ext, err := validateLibraryImage(data)
 		if err != nil {
 			return err
 		}
-		data, _, _, err = imagecompression.Process(ctx, data, ".png", "attachment")
+		data, _, _, err = imagecompression.Process(ctx, data, ext, "attachment")
 		if err != nil {
 			return err
 		}

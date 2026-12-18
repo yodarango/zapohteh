@@ -551,7 +551,7 @@ export const CoursesView = ({ virtuals = false }) => {
         showStatus={!virtuals}
         setSelectedStatus={setSelectedStatus}
         unreadOnly={unreadOnly}
-        setUnreadOnly={setUnreadOnly}
+        setUnreadOnly={virtuals ? setUnreadOnly : undefined}
         selectedYears={selectedYears}
         setSelectedYears={setSelectedYears}
         selectedMonths={selectedMonths}

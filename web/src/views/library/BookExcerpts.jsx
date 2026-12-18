@@ -7,6 +7,7 @@ import { noteColorStyle } from "../../utils/noteColor";
 import { marked } from "marked";
 import { LibraryField, libraryControl } from "./LibraryDialog";
 import { libraryRequest } from "./libraryApi";
+import { prepareBookCover } from "./prepareBookCover";
 
 export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcerptId }) {
   const [excerpts, setExcerpts] = useState([]);
@@ -131,21 +132,23 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
   };
   const extract = async (file) => {
     if (!file || busy) return;
-    if (!["image/jpeg", "image/png"].includes(file.type) || !file.size || file.size > 10 * 1024 * 1024) {
-      setError("Choose a JPEG or PNG photograph up to 10 MB. Export HEIC photos as JPEG first.");
+    if (!["image/jpeg", "image/png"].includes(file.type) || !file.size) {
+      setError("Choose a nonempty JPEG or PNG photograph. Export HEIC photos as JPEG first.");
       return;
     }
     if (content.trim() && !window.confirm("Replace the current draft with text from this photo?")) return;
     const controller = new AbortController();
     ocrRequest.current = controller;
-    setBusy("Extracting text from photo…");
+    setBusy("Preparing photo…");
     setError("");
     try {
+      const prepared = await prepareBookCover(file, { signal: controller.signal });
+      setBusy("Extracting text from photo…");
       const body = new FormData();
-      body.append("file", file);
+      body.append("file", prepared);
       const result = await libraryRequest(`${path}/ocr`, { method: "POST", body, signal: controller.signal });
       setContent(result.text);
-      setPhoto(file);
+      setPhoto(prepared);
       setEntryMode("manual");
     } catch (err) {
       if (err.name !== "AbortError") setError(err.message);
@@ -202,7 +205,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
             <button type='button' disabled={!!busy} onClick={() => input.current?.click()} className='flex h-[150px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-dr-border bg-dr-surface-light text-sm text-dr-text-muted transition-colors hover:border-dr-accent hover:text-dr-text disabled:opacity-50'>
               <ion-icon name='cloud-upload-outline' className='text-2xl' />
               {busy || "Click or drop a photo of the quote"}
-              <span className='text-xs'>JPEG or PNG, up to 10 MB · Text is extracted locally; when saved, the photo is compressed by Morah and stored privately</span>
+              <span className='text-xs'>JPEG or PNG · Large photos are resized in your browser · Text is extracted on the server; when saved, the photo is compressed by Morah and stored privately</span>
             </button>
           </div>
         ) : (

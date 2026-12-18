@@ -75,7 +75,7 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersG
     if (!file || busy) return;
     if (!["image/jpeg", "image/png"].includes(file.type) || !file.size) { setError("Choose a nonempty JPEG or PNG image. Export HEIC photographs as JPEG first."); return; }
     const controller = new AbortController(); request.current = controller;
-    setBusy(file.size > 10 * 1024 * 1024 ? "Compressing cover…" : "Uploading cover…"); setError(""); setNotice("");
+    setBusy("Preparing cover…"); setError(""); setNotice("");
     try {
       const prepared = await prepareBookCover(file, { signal: controller.signal });
       setBusy("Uploading cover…");
@@ -151,7 +151,7 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersG
             <LibraryImage id={draft.coverImageId} alt={`Cover of ${draft.title}`} className='aspect-[2/3] w-full rounded-lg bg-dr-bg shadow-md' />
             <button type='button' onClick={regenerate} disabled={(!draft.originalImageId && !artistic) || !draft.title.trim() || !draft.author.trim()} aria-label={regenerating ? "Regenerating book cover" : "Regenerate book cover"} aria-busy={regenerating} title={regenerating ? "Regenerating book cover" : !draft.originalImageId && !artistic ? "Upload a cover photo or allow artistic AI cover" : "Regenerate book cover"} className='absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-lg border border-dr-border bg-dr-surface text-dr-accent shadow-sm hover:bg-dr-surface-light disabled:opacity-50'><ion-icon name={regenerating ? "sync-outline" : "refresh-outline"} className={regenerating ? "animate-spin text-xl" : "text-xl"} aria-hidden='true' /></button>
           </div>
-          <LibraryField label='Upload thumbnail' hint='JPEG or PNG. Photos over 10 MB are compressed in your browser; a compressed copy is retained for AI regeneration.'><Input type='file' accept='image/jpeg,image/png' onChange={(event) => { upload(event.target.files?.[0]); event.target.value = ""; }} className='text-xs' /></LibraryField>
+          <LibraryField label='Upload thumbnail' hint='JPEG or PNG. Large photos are resized in your browser; a compressed copy is retained for AI regeneration.'><Input type='file' accept='image/jpeg,image/png' onChange={(event) => { upload(event.target.files?.[0]); event.target.value = ""; }} className='text-xs' /></LibraryField>
           <div className='flex items-center gap-3 text-sm'><Switch id='edit-book-artistic-cover' size='small' checked={artistic} onChange={setArtistic} disabled={!!busy} /><label htmlFor='edit-book-artistic-cover'>Allow original artistic artwork for a book without an illustrated cover.</label></div>
           {draft.originalImageId && draft.coverImageId !== draft.originalImageId && <button type='button' onClick={() => setDraft((current) => ({ ...current, coverImageId: current.originalImageId, coverKind: "photo" }))} className='text-sm text-dr-accent'>Use source photo</button>}
           {generatedCover && draft.coverImageId !== generatedCover.id && <button type='button' onClick={() => setDraft((current) => ({ ...current, coverImageId: generatedCover.id, coverKind: generatedCover.kind }))} className='block text-sm text-dr-accent'>Use AI cover</button>}

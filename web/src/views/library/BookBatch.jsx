@@ -44,7 +44,7 @@ export function BookBatch({ onPendingChange, autoSubjects, autoChapters }) {
         const stage = (message) => { item.status = "processing"; item.message = message; refresh(); };
         try {
           if (!item.imageId) {
-            if (item.file.size > 10 * 1024 * 1024) stage("Compressing photo…");
+            stage("Preparing photo…");
             item.file = await prepareBookCover(item.file, { signal: controller.signal });
             stage("Uploading photo…");
             const body = new FormData(); body.append("file", item.file);
@@ -107,7 +107,7 @@ export function BookBatch({ onPendingChange, autoSubjects, autoChapters }) {
     <div className='flex items-center gap-3 text-sm'><Switch id='batch-artistic-cover' size='small' checked={artistic} onChange={setArtistic} /><label htmlFor='batch-artistic-cover'>Allow original artwork for photos added from now on.</label></div>
     <div onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); add(event.dataTransfer.files); }}>
       <Input ref={input} type='file' accept='image/jpeg,image/png' multiple className='sr-only' aria-label='Add book cover photos to queue' onChange={(event) => { add(event.target.files); event.target.value = ""; }} />
-      <button type='button' onClick={() => input.current?.click()} className='flex min-h-28 w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-dr-border bg-dr-surface-light p-3 text-sm text-dr-text-muted hover:border-dr-accent'><ion-icon name='cloud-upload-outline' className='text-2xl' aria-hidden='true' />Click or drop cover photos to add to queue<span className='text-xs'>JPEG or PNG · Photos over 10 MB are compressed in your browser · Sent to the compression service and AI provider</span></button>
+      <button type='button' onClick={() => input.current?.click()} className='flex min-h-28 w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-dr-border bg-dr-surface-light p-3 text-sm text-dr-text-muted hover:border-dr-accent'><ion-icon name='cloud-upload-outline' className='text-2xl' aria-hidden='true' />Click or drop cover photos to add to queue<span className='text-xs'>JPEG or PNG · Large photos are resized in your browser · Sent to the compression service and AI provider</span></button>
     </div>
     {error && <p role='alert' className='text-sm text-dr-danger'>{error}</p>}
     {items.length > 0 && <ol className='space-y-2' aria-label='Book processing queue'>{items.map((item) => <li key={item.id} className='rounded-lg border border-dr-border bg-dr-surface p-3 text-sm'>

@@ -102,7 +102,7 @@ highlight's current color; deleting the highlight clears the association without
 deleting the excerpt or comment. Footer edits require Save.
 
 On a book page, the Excerpts tab supports manual entry, editing, deletion, and an
-optional page reference. A JPEG/PNG photo (up to 10 MB and 20 megapixels) can fill
+optional page reference. A JPEG/PNG photo can fill
 the draft using local English OCR; review and correct the text before saving. The
 photo is processed locally for OCR, not sent to an AI provider. When a new manual or
 photo-backed excerpt is saved, its text is sent to OpenAI's `gpt-6-luna` for
@@ -123,10 +123,14 @@ new image bytes. Back up both the database and content directory. Fetching image
 authentication and owner checks as editing a book; credentials never appear in
 image URLs. Foreign keys also enforce owner consistency for covers and memberships.
 
-Book cover uploads accept JPEG/PNG. Photos over 10 MiB are resized and encoded as
-JPEG in the browser before upload; smaller photos are sent unchanged. The server
-still limits uploads and their PNG re-encoding to 10 MiB and 20 megapixels, so a
-smaller file with unusually high resolution or PNG output can still be rejected.
+Book cover and excerpt uploads accept JPEG/PNG. Photos exceeding 4 MiB, 2 megapixels,
+or 4096 pixels on either side are resized and encoded as JPEG in the browser before
+upload, including photos whose original file size is below the server limit. Smaller
+photos are sent unchanged. The server validates uploads up to 10 MiB and
+20 megapixels. Uploaded book covers are sent directly to the compression service
+in their validated JPEG or PNG format, without an intermediate PNG conversion.
+Excerpt OCR and other workflows that use PNG resize it if necessary to fit their
+10 MiB processing limit.
 Export HEIC or WebP photos to JPEG/PNG first. Image storage is limited to 500 MB per user. Unreferenced image
 previews older than 24 hours are pruned on the user's next image upload/generation;
 images referenced as a saved book's thumbnail or original photograph are retained.

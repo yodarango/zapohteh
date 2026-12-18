@@ -16,7 +16,7 @@ export function useSyncedFilters(kind) {
   const selectedYears = useMemo(() => new Set(Array.isArray(values.selectedYears) ? values.selectedYears.filter(Number.isInteger) : []), [values.selectedYears]);
   const selectedMonths = useMemo(() => new Set(Array.isArray(values.selectedMonths) ? values.selectedMonths.filter((month) => Number.isInteger(month) && month >= 1 && month <= 12) : []), [values.selectedMonths]);
   const selectedStatus = ["complete", "incomplete"].includes(values.selectedStatus) ? values.selectedStatus : "";
-  const unreadOnly = values.unreadOnly === true;
+  const unreadOnly = kind !== "courses" && values.unreadOnly === true;
   const setSet = (field, value) => update(field, [...value]);
   const clearFilters = () => {
     update("query", ""); setDebouncedQuery("");

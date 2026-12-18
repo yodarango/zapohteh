@@ -13,6 +13,7 @@ import (
 	"image/png"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -676,32 +677,79 @@ func LibraryGroupHandler(w http.ResponseWriter, r *http.Request) {
 	sendJobResponse(w, 200, map[string]any{"id": id}, "")
 }
 
-// Decode, bound pixel count, and re-encode uploads rather than trusting MIME or
-// extensions. This PNG is also used by the local OCR pipeline.
-func libraryPNG(data []byte) ([]byte, error) {
+// Validate the actual image contents, including a full decode, before using it.
+func validateLibraryImage(data []byte) (image.Image, string, error) {
 	if len(data) == 0 || len(data) > 10<<20 {
-		return nil, fmt.Errorf("Choose a nonempty JPEG or PNG image up to 10 MB")
+		return nil, "", fmt.Errorf("Choose a nonempty JPEG or PNG image up to 10 MB")
 	}
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || (format != "jpeg" && format != "png") || config.Width <= 0 || config.Height <= 0 || int64(config.Width)*int64(config.Height) > 20_000_000 {
-		return nil, fmt.Errorf("Use a valid JPEG or PNG image, at most 20 megapixels")
+		return nil, "", fmt.Errorf("Use a valid JPEG or PNG image, at most 20 megapixels")
 	}
 	if format == "png" {
 		animated, err := imagecompression.AnimationPresent(data, ".png")
 		if err != nil || animated {
-			return nil, fmt.Errorf("Use a valid, non-animated JPEG or PNG image")
+			return nil, "", fmt.Errorf("Use a valid, non-animated JPEG or PNG image")
 		}
 	}
 	decoded, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("Could not decode image")
+		return nil, "", fmt.Errorf("Could not decode image")
+	}
+	return decoded, "." + format, nil
+}
+
+// Some image workflows, including local OCR, use a validated PNG.
+func libraryPNG(data []byte) ([]byte, error) {
+	decoded, _, err := validateLibraryImage(data)
+	if err != nil {
+		return nil, err
 	}
 	var output bytes.Buffer
 	if err = png.Encode(&output, decoded); err != nil {
 		return nil, err
 	}
 	if output.Len() > 10<<20 {
-		return nil, fmt.Errorf("PNG is too large; use a smaller photograph")
+		bounds := decoded.Bounds()
+		width, height := bounds.Dx(), bounds.Dy()
+		scale := math.Sqrt(2_000_000 / float64(width*height))
+		if scale > 1 {
+			scale = 1
+		}
+		newWidth, newHeight := max(1, int(float64(width)*scale)), max(1, int(float64(height)*scale))
+		resized := image.NewRGBA(image.Rect(0, 0, newWidth, newHeight))
+		for y := 0; y < newHeight; y++ {
+			// Sample at pixel centers and interpolate premultiplied colors.
+			sy := (float64(y)+0.5)*float64(height)/float64(newHeight) - 0.5
+			y0 := max(0, int(math.Floor(sy)))
+			y1 := min(y0+1, height-1)
+			fy := max(0, sy-float64(y0))
+			for x := 0; x < newWidth; x++ {
+				sx := (float64(x)+0.5)*float64(width)/float64(newWidth) - 0.5
+				x0 := max(0, int(math.Floor(sx)))
+				x1 := min(x0+1, width-1)
+				fx := max(0, sx-float64(x0))
+				r00, g00, b00, a00 := decoded.At(bounds.Min.X+x0, bounds.Min.Y+y0).RGBA()
+				r10, g10, b10, a10 := decoded.At(bounds.Min.X+x1, bounds.Min.Y+y0).RGBA()
+				r01, g01, b01, a01 := decoded.At(bounds.Min.X+x0, bounds.Min.Y+y1).RGBA()
+				r11, g11, b11, a11 := decoded.At(bounds.Min.X+x1, bounds.Min.Y+y1).RGBA()
+				channel := func(c00, c10, c01, c11 uint32) uint8 {
+					return uint8(((1-fy)*((1-fx)*float64(c00)+fx*float64(c10)) + fy*((1-fx)*float64(c01)+fx*float64(c11))) / 257)
+				}
+				index := resized.PixOffset(x, y)
+				resized.Pix[index] = channel(r00, r10, r01, r11)
+				resized.Pix[index+1] = channel(g00, g10, g01, g11)
+				resized.Pix[index+2] = channel(b00, b10, b01, b11)
+				resized.Pix[index+3] = channel(a00, a10, a01, a11)
+			}
+		}
+		output.Reset()
+		if err = png.Encode(&output, resized); err != nil {
+			return nil, err
+		}
+		if output.Len() > 10<<20 {
+			return nil, fmt.Errorf("Could not reduce image below the 10 MiB processing limit")
+		}
 	}
 	return output.Bytes(), nil
 }
@@ -887,12 +935,12 @@ func LibraryImageHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 400, nil, "Could not read image")
 		return
 	}
-	data, err = libraryPNG(data)
+	_, ext, err := validateLibraryImage(data)
 	if err != nil {
 		sendJobResponse(w, 400, nil, err.Error())
 		return
 	}
-	data, _, _, err = imagecompression.Process(r.Context(), data, ".png", "attachment")
+	data, _, _, err = imagecompression.Process(r.Context(), data, ext, "attachment")
 	if err != nil {
 		sendJobResponse(w, 502, nil, "Could not compress cover photograph: "+err.Error())
 		return

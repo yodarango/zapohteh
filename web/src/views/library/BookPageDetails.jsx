@@ -29,7 +29,7 @@ export function BookPageDetails({ book, editor, categories, lists, onDelete, onR
   const upload = async (image) => {
     if (!image) return;
     if (!["image/jpeg", "image/png"].includes(image.type) || !image.size) { setLocalError("Choose a nonempty JPEG or PNG image. Export HEIC photographs as JPEG first."); return; }
-    setBusy(image.size > 10 * 1024 * 1024 ? "Compressing cover…" : "Uploading cover…"); setLocalError("");
+    setBusy("Preparing cover…"); setLocalError("");
     try { const prepared = await prepareBookCover(image); setBusy("Uploading cover…"); const body = new FormData(); body.append("file", prepared); const result = await libraryRequest("/images", { method: "POST", body }); change({ coverImageId: result.id, originalImageId: result.id, coverKind: "photo" }); }
     catch (err) { setLocalError(err.message); } finally { setBusy(""); }
   };
