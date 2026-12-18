@@ -18,7 +18,7 @@ INSERT INTO authors(user_id, name)
 SELECT user_id, TRIM(author) FROM books WHERE TRIM(author) <> ''
 UNION ALL SELECT user_id, TRIM(author) FROM audibles WHERE TRIM(author) <> ''
 UNION ALL SELECT user_id, TRIM(author) FROM courses WHERE source IN ('doc','web') AND TRIM(author) <> ''
-ON DUPLICATE KEY UPDATE id=authors.id;
+ON DUPLICATE KEY UPDATE name=authors.name;
 -- statement-breakpoint
 UPDATE books b JOIN authors a ON a.user_id=b.user_id AND a.name=TRIM(b.author) COLLATE utf8mb4_0900_as_ci SET b.author_id=a.id WHERE TRIM(b.author) <> '';
 -- statement-breakpoint
@@ -30,7 +30,7 @@ CREATE TRIGGER book_author_insert BEFORE INSERT ON books FOR EACH ROW
 BEGIN
     SET NEW.author_id = NULL;
     IF TRIM(NEW.author) <> '' THEN
-        INSERT INTO authors(user_id,name) VALUES(NEW.user_id,TRIM(NEW.author)) ON DUPLICATE KEY UPDATE id=authors.id;
+        INSERT INTO authors(user_id,name) VALUES(NEW.user_id,TRIM(NEW.author)) ON DUPLICATE KEY UPDATE name=authors.name;
         SET NEW.author_id = (SELECT id FROM authors WHERE user_id=NEW.user_id AND name=TRIM(NEW.author) COLLATE utf8mb4_0900_as_ci);
     END IF;
 END;
@@ -40,7 +40,7 @@ BEGIN
     IF NOT (NEW.author <=> OLD.author) OR NEW.user_id <> OLD.user_id OR NOT (NEW.author_id <=> OLD.author_id) THEN
         SET NEW.author_id = NULL;
         IF TRIM(NEW.author) <> '' THEN
-            INSERT INTO authors(user_id,name) VALUES(NEW.user_id,TRIM(NEW.author)) ON DUPLICATE KEY UPDATE id=authors.id;
+            INSERT INTO authors(user_id,name) VALUES(NEW.user_id,TRIM(NEW.author)) ON DUPLICATE KEY UPDATE name=authors.name;
             SET NEW.author_id = (SELECT id FROM authors WHERE user_id=NEW.user_id AND name=TRIM(NEW.author) COLLATE utf8mb4_0900_as_ci);
         END IF;
     END IF;
@@ -50,7 +50,7 @@ CREATE TRIGGER audible_author_insert BEFORE INSERT ON audibles FOR EACH ROW
 BEGIN
     SET NEW.author_id = NULL;
     IF TRIM(NEW.author) <> '' THEN
-        INSERT INTO authors(user_id,name) VALUES(NEW.user_id,TRIM(NEW.author)) ON DUPLICATE KEY UPDATE id=authors.id;
+        INSERT INTO authors(user_id,name) VALUES(NEW.user_id,TRIM(NEW.author)) ON DUPLICATE KEY UPDATE name=authors.name;
         SET NEW.author_id = (SELECT id FROM authors WHERE user_id=NEW.user_id AND name=TRIM(NEW.author) COLLATE utf8mb4_0900_as_ci);
     END IF;
 END;
@@ -60,7 +60,7 @@ BEGIN
     IF NOT (NEW.author <=> OLD.author) OR NEW.user_id <> OLD.user_id OR NOT (NEW.author_id <=> OLD.author_id) THEN
         SET NEW.author_id = NULL;
         IF TRIM(NEW.author) <> '' THEN
-            INSERT INTO authors(user_id,name) VALUES(NEW.user_id,TRIM(NEW.author)) ON DUPLICATE KEY UPDATE id=authors.id;
+            INSERT INTO authors(user_id,name) VALUES(NEW.user_id,TRIM(NEW.author)) ON DUPLICATE KEY UPDATE name=authors.name;
             SET NEW.author_id = (SELECT id FROM authors WHERE user_id=NEW.user_id AND name=TRIM(NEW.author) COLLATE utf8mb4_0900_as_ci);
         END IF;
     END IF;
@@ -70,7 +70,7 @@ CREATE TRIGGER virtual_author_insert BEFORE INSERT ON courses FOR EACH ROW
 BEGIN
     SET NEW.author_id = NULL;
     IF NEW.source IN ('doc','web') AND TRIM(NEW.author) <> '' THEN
-        INSERT INTO authors(user_id,name) VALUES(NEW.user_id,TRIM(NEW.author)) ON DUPLICATE KEY UPDATE id=authors.id;
+        INSERT INTO authors(user_id,name) VALUES(NEW.user_id,TRIM(NEW.author)) ON DUPLICATE KEY UPDATE name=authors.name;
         SET NEW.author_id = (SELECT id FROM authors WHERE user_id=NEW.user_id AND name=TRIM(NEW.author) COLLATE utf8mb4_0900_as_ci);
     END IF;
 END;
@@ -80,7 +80,7 @@ BEGIN
     IF NOT (NEW.author <=> OLD.author) OR NEW.user_id <> OLD.user_id OR NEW.source <> OLD.source OR NOT (NEW.author_id <=> OLD.author_id) THEN
         SET NEW.author_id = NULL;
         IF NEW.source IN ('doc','web') AND TRIM(NEW.author) <> '' THEN
-            INSERT INTO authors(user_id,name) VALUES(NEW.user_id,TRIM(NEW.author)) ON DUPLICATE KEY UPDATE id=authors.id;
+            INSERT INTO authors(user_id,name) VALUES(NEW.user_id,TRIM(NEW.author)) ON DUPLICATE KEY UPDATE name=authors.name;
             SET NEW.author_id = (SELECT id FROM authors WHERE user_id=NEW.user_id AND name=TRIM(NEW.author) COLLATE utf8mb4_0900_as_ci);
         END IF;
     END IF;
