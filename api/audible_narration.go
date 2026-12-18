@@ -145,7 +145,7 @@ func syncNarratedAudible(courseID int64, owner uint, title, material string, sub
 		return err
 	}
 	defer tx.Rollback()
-	result, err := tx.Exec(`INSERT INTO audibles (user_id,title,material_type,subject_id,source_virtual_id,source_audio_key,storage_key,media_type) VALUES (?,?,?,?,?,?,?,'audio/mpeg')`, owner, title, materialValue, subjectValue, courseID, audioKey, key)
+	result, err := tx.Exec(`INSERT INTO audibles (user_id,title,author,material_type,subject_id,source_virtual_id,source_audio_key,storage_key,media_type) SELECT ?,?,author,?,?,?,?,?,'audio/mpeg' FROM courses WHERE id=? AND user_id=?`, owner, title, materialValue, subjectValue, courseID, audioKey, key, courseID, owner)
 	if err != nil {
 		return err
 	}

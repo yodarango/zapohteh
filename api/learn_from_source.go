@@ -182,6 +182,12 @@ func LearnFromSource(w http.ResponseWriter, r *http.Request) {
 		sendEvent("error", fmt.Sprintf("%v", err))
 		return
 	}
+	if author := strings.TrimSpace(research.SourceAuthor); author != "" && len([]rune(author)) <= 500 {
+		if _, err := RouterConfig.DB.Conn.ExecContext(r.Context(), `UPDATE courses SET author=? WHERE user_id=? AND title=?`, author, authUser.Id, name); err != nil {
+			sendEvent("error", "could not save source author")
+			return
+		}
+	}
 	if sourceType == models.CourseSourceDoc {
 		if err := saveSourcePDF(r.Context(), authUser.Id, name, pdfFilename, bytes.NewReader(pdfData)); err != nil {
 			sendEvent("error", fmt.Sprintf("could not save original PDF to assets: %v", err))

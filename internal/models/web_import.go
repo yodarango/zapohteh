@@ -100,6 +100,7 @@ func (r *Research) ExtractWebSource(rawURL string, progress func(phase, detail s
 		return fmt.Errorf("could not extract the article content: %w", err)
 	}
 	r.SourceTitle = strings.TrimSpace(article.Title)
+	r.SourceAuthor = strings.TrimSpace(article.Byline)
 
 	report("text", "extracting article text")
 	content, images, err := walkArticleHTML(article.Content, parsed)

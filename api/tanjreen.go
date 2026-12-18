@@ -51,6 +51,11 @@ func TanjreenImportHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer r.MultipartForm.RemoveAll()
+	author := strings.TrimSpace(r.FormValue("author"))
+	if utf8.RuneCountInString(author) > 500 {
+		sendJobResponse(w, 400, nil, "Author must be at most 500 characters")
+		return
+	}
 	upload, header, err := r.FormFile("file")
 	if err != nil {
 		sendJobResponse(w, 400, nil, "Choose a Tanjreen ZIP file")
@@ -231,7 +236,7 @@ func TanjreenImportHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(r.Context(), `INSERT INTO audibles (user_id,title,material_type,subject_id,storage_key,media_type,cover_image_path) VALUES (?,?,'book',?,?,?,?)`, user, title, ids[0], key, media, coverURL)
+	res, err := tx.ExecContext(r.Context(), `INSERT INTO audibles (user_id,title,author,material_type,subject_id,storage_key,media_type,cover_image_path) VALUES (?,?,?,'book',?,?,?,?)`, user, title, author, ids[0], key, media, coverURL)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not create audible")
 		return

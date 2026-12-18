@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { API_BASE, ROUTE_AUDIBLES } from "@constants";
 import { authHeaders } from "@utils";
+import { notifyLinkedCompletion } from "@components/shared/linkedStatus";
 
 const formatTime = (value) => {
   const seconds = Math.max(0, Math.floor(Number.isFinite(value) ? value : 0));
@@ -28,10 +29,12 @@ export const AudioPlayerView = () => {
   const bookmarkDialog = useRef(null);
   const savedAt = useRef(0);
   const progressQueue = useRef(Promise.resolve());
+  const completionPending = useRef(false);
   const [player, setPlayer] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [completionError, setCompletionError] = useState("");
   const [playing, setPlaying] = useState(false);
   const [buffering, setBuffering] = useState(false);
   const [position, setPosition] = useState(0);
@@ -97,6 +100,22 @@ export const AudioPlayerView = () => {
       request(`${API_BASE}/audio-progress?${topicQuery}`, { method: "PUT", body, keepalive })
     ).catch((err) => setNotice(`Listening progress could not be saved: ${err.message}`));
   }, [player?.audioKey, topicQuery]);
+
+  const completeAudible = async () => {
+    if (completionPending.current) return;
+    completionPending.current = true;
+    setCompletionError("");
+    try {
+      const result = await request(`${API_BASE}/completion/audible/${encodeURIComponent(id)}`, { method: "PUT", keepalive: true });
+      const source = { ...result, kind: "audible" };
+      if (result.targets?.length) notifyLinkedCompletion(result.targets, result.completed, source);
+      else window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail: source }));
+    } catch (err) {
+      setCompletionError(`Could not mark this audible complete: ${err.message}`);
+    } finally {
+      completionPending.current = false;
+    }
+  };
 
   useEffect(() => {
     if (!player?.audioKey || loading) return;
@@ -194,7 +213,7 @@ export const AudioPlayerView = () => {
               }}
               onPlay={() => setPlaying(true)} onPlaying={() => setBuffering(false)} onWaiting={() => setBuffering(true)}
               onPause={(event) => { setPlaying(false); setBuffering(false); if (event.currentTarget.readyState >= 1) saveProgress(event.currentTarget.currentTime); }}
-              onEnded={() => { setPlaying(false); setBuffering(false); }}
+              onEnded={() => { setPlaying(false); setBuffering(false); completeAudible(); }}
               onError={() => { setBuffering(false); setNotice("This audio could not be loaded. Try opening the player again."); }} />
             <section className='flex flex-1 flex-col items-center pt-5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:pt-8 md:pb-0' aria-label='Audio controls'>
               <div className='relative w-full max-w-[150px] sm:max-w-[min(72vw,330px)] overflow-hidden rounded-[2rem] bg-gradient-to-br from-dr-accent-light via-white to-[#cbd8ff] shadow-[0_20px_60px_rgba(47,107,255,0.18)] aspect-square'>
@@ -203,7 +222,7 @@ export const AudioPlayerView = () => {
               <div className='mt-8 w-full text-center'><p className='text-xs font-bold uppercase tracking-[0.2em] text-dr-accent'>Full narration</p><h1 className='mt-2 break-words text-2xl font-bold leading-tight sm:text-3xl'>{player.title}</h1><p className='mt-2 text-sm text-dr-text-muted'>Your audible, ready to listen</p><button type='button' disabled={deletingAudible} onClick={deleteAudible} className='mt-3 text-sm text-dr-danger disabled:opacity-50'>Delete audible</button></div>
               <div className='mt-8 w-full'>
                 <input type='range' min='0' max={duration || 0} step='0.1' value={Math.min(position, duration || 0)} disabled={!duration} onChange={(event) => seek(Number(event.target.value))} aria-label='Playback position' aria-valuetext={`${formatTime(position)} of ${formatTime(duration)}`} className='h-2 w-full cursor-pointer accent-dr-accent disabled:cursor-not-allowed' />
-                <div className='mt-2 flex justify-between text-xs font-medium tabular-nums text-dr-text-muted'><span>{formatTime(position)}</span><span>−{formatTime(Math.max(0, duration - position))}</span></div>
+                <div className='mt-2 flex justify-between text-xs font-medium tabular-nums text-dr-text-muted'><span>{formatTime(position)}</span><span>−{formatTime(Math.ceil(Math.max(0, duration - position)))}</span></div>
               </div>
               <div className='mt-5 flex w-full items-center justify-center gap-7 sm:gap-12'>
                 <button type='button' className={iconButton} aria-label='Back 15 seconds' onClick={() => seek(position - 15)} disabled={!duration}><span className='relative flex items-center justify-center'><ion-icon name='play-back-outline' /><span className='absolute -bottom-2 rounded bg-dr-bg px-0.5 text-[10px] font-bold'>15</span></span></button>
@@ -218,6 +237,7 @@ export const AudioPlayerView = () => {
                 </div>
               </div>
               {notice && !bookmarksOpen && <p role='status' className='mt-4 w-full rounded-xl bg-dr-accent-light p-3 text-sm text-dr-text'>{notice}</p>}
+              {completionError && <div role='alert' className='mt-4 w-full rounded-xl bg-dr-accent-light p-3 text-sm text-dr-text'>{completionError} <button type='button' onClick={completeAudible} className='font-semibold text-dr-accent underline'>Retry</button></div>}
               <dialog ref={bookmarkDialog} id='audio-bookmarks' aria-labelledby='audio-bookmarks-title' onCancel={(event) => { event.preventDefault(); setBookmarksOpen(false); }} onClick={(event) => { const bounds = event.currentTarget.getBoundingClientRect(); if (event.target === event.currentTarget && (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)) setBookmarksOpen(false); }} className='fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-3xl border border-dr-border bg-dr-surface p-5 text-dr-text shadow-xl backdrop:bg-dr-text/50 sm:p-6'>
                 <div className='flex items-start justify-between gap-3'><div><h2 id='audio-bookmarks-title' className='text-lg font-bold'>Bookmarks</h2><p className='mt-1 text-xs text-dr-text-muted'>Save a moment to come back to it later.</p></div><button type='button' onClick={() => setBookmarksOpen(false)} aria-label='Close bookmarks' className={iconButton}><ion-icon name='close-outline' /></button></div>
                 <form onSubmit={addBookmark} className='mt-4 flex flex-col gap-2 sm:flex-row'><label className='sr-only' htmlFor='bookmark-label'>Bookmark label (optional)</label><input id='bookmark-label' maxLength={100} value={label} onChange={(event) => setLabel(event.target.value)} placeholder='Add a note (optional)' className='min-w-0 flex-1 rounded-xl border border-dr-border bg-dr-surface-light px-4 py-3 text-sm outline-none focus:border-dr-accent' /><button type='submit' disabled={saving || !duration} className='min-h-12 rounded-xl bg-dr-accent px-4 text-sm font-semibold text-white disabled:opacity-50'>{saving ? "Saving…" : `Save at ${formatTime(position)}`}</button></form>

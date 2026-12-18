@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { ContentRating, CompletionButton, ContentCardBadge, ContentCardLinks, useContentCardLinks, SubjectTagMarquee } from "@components/shared";
+import { ContentRating, CompletionButton, ContentCardBadge, ContentCardLinks, ContentDuration, useContentCardLinks, SubjectTagMarquee } from "@components/shared";
 import { Link } from "react-router-dom";
 import {
   Loading,
@@ -88,9 +88,12 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, linkGroups
     <span className='self-start rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900'>Review required</span>
     <Link to={lessonPath(course.id, course.source)} className='font-semibold text-dr-text'>{course.name}</Link>
     <p className='text-sm text-dr-text-muted'>Creation needs attention. Open this item to review it or retry failed steps from the creation queue.</p>
+    {course.authorReviewRequired && <p className='text-sm font-semibold text-amber-900'>To review: author required</p>}
+    <div className='mt-auto flex'><ContentDuration minutes={course.wordCount / 238} estimated /></div>
   </div>;
   return (
   <div className='group relative flex flex-col gap-3 rounded-2xl border border-dr-border bg-dr-surface p-4 transition-colors hover:border-dr-accent'>
+    {course.authorReviewRequired && course.role !== "collaborator" && <Link to={lessonPath(course.id, course.source)} state={{ openEdit: true }} className='self-start rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900'>To review: add author</Link>}
     <CompletionButton kind={isVirtualSource(course.source) ? "virtual" : "course"} id={course.databaseId || course.id} byTitle={!course.databaseId} onStatusChange={setCompleted} className='absolute right-6 top-6 z-10' />
     {course.role !== "collaborator" && <Link to={lessonPath(course.id, course.source)} state={{ openEdit: true }} aria-label={`Edit ${course.name}`} title={isVirtualSource(course.source) ? "Edit Virtual" : "Edit course"} className='absolute right-18 top-6 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white text-dr-accent shadow-sm transition-colors hover:bg-dr-accent-light focus-visible:outline-2 focus-visible:outline-dr-accent'><ion-icon name='create-outline' className='text-xl' aria-hidden='true' /></Link>}
     <ContentCardBadge label={isVirtualSource(course.source) ? course.materialType : "Course"} className='right-6 top-[4.5rem]' />
@@ -136,6 +139,7 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, linkGroups
           </span>
         </span>
       </div>
+	  {isVirtualSource(course.source) && course.author && <span className='text-sm text-dr-text-muted'>{course.author}</span>}
 
       {course.role === "collaborator" && course.owner && (
         <span className='text-xs text-dr-text-muted'>by @{course.owner}</span>
@@ -168,7 +172,7 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, linkGroups
     {/* eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape. */}
     {course.databaseId > 0 && <ContentRating contentType={isVirtualSource(course.source) ? "virtual" : "course"} contentId={course.databaseId} label={`Your rating for ${course.name}`} />}
 
-    <div className='flex items-center justify-start gap-1'>
+    <div className='mt-auto flex items-center justify-start gap-1'>
       {/* eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape. */}
       <ContentCardLinks kind={isVirtualSource(course.source) ? "virtual" : "course"} id={course.databaseId} title={course.name} groups={linkGroups} includeLinked={course.role !== "collaborator"} />
       {onLeave ? (
@@ -178,7 +182,7 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, linkGroups
             e.stopPropagation();
             onLeave(course);
           }}
-          className='w-full'
+          className='w-auto'
           secondary
         >
           <ion-icon name='exit-outline' className='text-lg' />
@@ -199,6 +203,7 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, linkGroups
           <ion-icon name='trash-outline' className='text-lg' aria-hidden='true' />
         </button>
       )}
+      <ContentDuration minutes={course.wordCount / 238} estimated />
     </div>
   </div>
   );
@@ -535,7 +540,7 @@ export const CoursesView = ({ virtuals = false }) => {
         <>
       <div className='mb-4'>
         <Input
-          placeholder={virtuals ? "Search Virtuals by title..." : "Search courses by title..."}
+          placeholder={virtuals ? "Search Virtuals by title or author..." : "Search courses by title..."}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />

@@ -45,7 +45,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 FROM alpine:latest
 
 # Runtime certificates, PDF extraction and recovery, and local English OCR.
-RUN apk --no-cache add ca-certificates sqlite-libs poppler-utils mupdf-tools tesseract-ocr tesseract-ocr-data-eng
+RUN apk --no-cache add ca-certificates sqlite-libs poppler-utils mupdf-tools tesseract-ocr tesseract-ocr-data-eng ffmpeg
 
 WORKDIR /root/
 

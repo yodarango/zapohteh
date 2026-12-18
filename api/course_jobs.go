@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ import (
 type courseJobInput struct {
 	Source            string `json:"source"`
 	Title             string `json:"title"`
+	Author            string `json:"author"`
 	Input             string `json:"input"`
 	URL               string `json:"url"`
 	Level             string `json:"level"`
@@ -66,7 +68,34 @@ type courseJob struct {
 	Steps              map[string]creationStep `json:"steps,omitempty"`
 }
 
-const jobColumns = `j.id, j.source, j.title, j.status, j.phase, j.detail, j.chapters_json, j.completed_json, j.warning, j.error, j.course_title, j.notify_email, COALESCE(n.status, ''), DATE_FORMAT(j.created_at, '%Y-%m-%d %H:%i:%s'), j.input_json, j.result_book_id, j.checkpoint_json`
+const jobColumns = `j.id, j.source, j.title, j.status, j.phase, j.detail, j.chapters_json, j.completed_json, j.warning, j.error, j.course_title, j.notify_email, COALESCE(n.status, ''), DATE_FORMAT(j.created_at, '%Y-%m-%d %H:%i:%s.%f'), j.input_json, j.result_book_id, j.checkpoint_json`
+
+type narrationQueueJob struct {
+	ID               string `json:"id"`
+	Type             string `json:"type"`
+	Source           string `json:"source"`
+	CourseTitle      string `json:"courseTitle"`
+	Status           string `json:"status"`
+	Phase            string `json:"phase"`
+	Progress         int    `json:"progress"`
+	RemainingSeconds *int64 `json:"remainingSeconds"`
+	Error            string `json:"error"`
+	CreatedAt        string `json:"createdAt"`
+}
+
+type audibleLinkQueueJob struct {
+	ID               string `json:"id"`
+	Type             string `json:"type"`
+	Title            string `json:"title"`
+	Status           string `json:"status"`
+	Phase            string `json:"phase"`
+	Progress         int    `json:"progress"`
+	RemainingSeconds *int64 `json:"remainingSeconds"`
+	Error            string `json:"error"`
+	Warning          string `json:"warning"`
+	AudibleID        *int64 `json:"audibleId,omitempty"`
+	CreatedAt        string `json:"createdAt"`
+}
 
 func scanCourseJob(row interface{ Scan(...interface{}) error }) (courseJob, error) {
 	var j courseJob
@@ -143,21 +172,85 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 			sendJobResponse(w, 500, nil, "Could not load creation jobs")
 			return
 		}
-		defer rows.Close()
-		jobs := []courseJob{}
+		type queueEntry struct {
+			job       interface{}
+			createdAt string
+			active    bool
+		}
+		jobs := []queueEntry{}
 		for rows.Next() {
 			j, err := scanCourseJob(rows)
 			if err != nil {
+				rows.Close()
 				sendJobResponse(w, 500, nil, "Could not load creation jobs")
 				return
 			}
-			jobs = append(jobs, j)
+			jobs = append(jobs, queueEntry{j, j.CreatedAt, j.Status == "running" || j.Status == "queued"})
 		}
 		if rows.Err() != nil {
+			rows.Close()
 			sendJobResponse(w, 500, nil, "Could not load creation jobs")
 			return
 		}
-		sendJobResponse(w, 200, jobs, "")
+		rows.Close()
+		rows, err = db.Query(`SELECT v.id,c.source,c.title,v.status,v.phase,v.progress,v.remaining_seconds,v.error,DATE_FORMAT(v.created_at, '%Y-%m-%d %H:%i:%s.%f') FROM virtual_narrations v JOIN courses c ON c.id=v.course_id WHERE c.user_id=? AND v.dismissed=0`, user.Id)
+		if err != nil {
+			sendJobResponse(w, 500, nil, "Could not load narration jobs")
+			return
+		}
+		for rows.Next() {
+			j := narrationQueueJob{Type: "narration"}
+			if err := rows.Scan(&j.ID, &j.Source, &j.CourseTitle, &j.Status, &j.Phase, &j.Progress, &j.RemainingSeconds, &j.Error, &j.CreatedAt); err != nil {
+				rows.Close()
+				sendJobResponse(w, 500, nil, "Could not load narration jobs")
+				return
+			}
+			if j.Status == "completed" {
+				j.Status = "succeeded"
+			}
+			jobs = append(jobs, queueEntry{j, j.CreatedAt, j.Status == "running"})
+		}
+		if rows.Err() != nil {
+			rows.Close()
+			sendJobResponse(w, 500, nil, "Could not load narration jobs")
+			return
+		}
+		rows.Close()
+		rows, err = db.Query(`SELECT id,title,status,phase,progress,remaining_seconds,error,warning,audible_id,DATE_FORMAT(created_at,'%Y-%m-%d %H:%i:%s.%f') FROM audible_link_jobs WHERE user_id=? AND dismissed=0`, user.Id)
+		if err != nil {
+			sendJobResponse(w, 500, nil, "Could not load link narration jobs")
+			return
+		}
+		defer rows.Close()
+		for rows.Next() {
+			j := audibleLinkQueueJob{Type: "audible-link"}
+			if err := rows.Scan(&j.ID, &j.Title, &j.Status, &j.Phase, &j.Progress, &j.RemainingSeconds, &j.Error, &j.Warning, &j.AudibleID, &j.CreatedAt); err != nil {
+				sendJobResponse(w, 500, nil, "Could not load link narration jobs")
+				return
+			}
+			if j.Status == "completed" {
+				j.Status = "succeeded"
+			}
+			jobs = append(jobs, queueEntry{j, j.CreatedAt, j.Status == "running"})
+		}
+		if rows.Err() != nil {
+			sendJobResponse(w, 500, nil, "Could not load link narration jobs")
+			return
+		}
+		sort.SliceStable(jobs, func(i, j int) bool {
+			if jobs[i].active != jobs[j].active {
+				return jobs[i].active
+			}
+			if jobs[i].active {
+				return jobs[i].createdAt < jobs[j].createdAt
+			}
+			return jobs[i].createdAt > jobs[j].createdAt
+		})
+		result := make([]interface{}, 0, len(jobs))
+		for _, job := range jobs {
+			result = append(result, job.job)
+		}
+		sendJobResponse(w, 200, result, "")
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -185,7 +278,7 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 			sendJobResponse(w, 400, nil, "Only PDF files are supported")
 			return
 		}
-		input = courseJobInput{Source: "doc", Title: r.FormValue("title"), Language: r.FormValue("language"), TranslateTo: r.FormValue("translateTo"), CleanText: r.FormValue("cleanText") == "true", MaterialType: r.FormValue("materialType"), WritingStyle: r.FormValue("writingStyle"), SubjectIDs: parseIntList(r.FormValue("subjectIds")), AutoSubjects: r.FormValue("autoSubjects") == "true", NotifyEmail: r.FormValue("notifyEmail") == "true", RequestKey: r.FormValue("requestKey")}
+		input = courseJobInput{Source: "doc", Title: r.FormValue("title"), Author: r.FormValue("author"), Language: r.FormValue("language"), TranslateTo: r.FormValue("translateTo"), CleanText: r.FormValue("cleanText") == "true", MaterialType: r.FormValue("materialType"), WritingStyle: r.FormValue("writingStyle"), SubjectIDs: parseIntList(r.FormValue("subjectIds")), AutoSubjects: r.FormValue("autoSubjects") == "true", NotifyEmail: r.FormValue("notifyEmail") == "true", RequestKey: r.FormValue("requestKey")}
 		input.OriginalFilename = sourcePDFFilename(header.Filename)
 		if strings.TrimSpace(input.Title) == "" {
 			input.Title = strings.TrimSuffix(header.Filename, filepath.Ext(header.Filename))
@@ -242,6 +335,11 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.Source == "doc" || input.Source == "web" {
 		input.Title = utils.ImportedTitleCase(input.Title)
+	}
+	input.Author = strings.TrimSpace(input.Author)
+	if len([]rune(input.Author)) > 500 || (input.Source == "ai" && input.Author != "") {
+		sendJobResponse(w, 400, nil, "Invalid author")
+		return
 	}
 	input.Title = utils.SanitizeFilename(input.Title)
 	if len(input.RequestKey) < 16 || len(input.RequestKey) > 128 {

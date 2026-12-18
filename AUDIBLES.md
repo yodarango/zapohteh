@@ -1,5 +1,13 @@
 # Audibles and linked content
 
+Migration 0029 adds authors to Audibles and Virtuals. Back up MySQL and apply
+`go run ./cmd/migrate` before restarting the backend. Existing linked book authors
+are copied where available. Missing authors are marked **To review** until entered;
+this is separate from a failed-creation review and does not block playback or reading.
+Virtual imports use an explicit author when supplied, otherwise a web byline or PDF
+author metadata when available. Narrated Audibles inherit the Virtual author when
+created; Tanjreen imports allow an author to be entered. Verify extracted metadata.
+
 Migration 0023 adds multiple subjects to Audibles and copies their existing
 subject assignments. Back up MySQL and run `go run ./cmd/migrate` before
 restarting the backend. Choose subjects in the searchable tree when creating
@@ -15,6 +23,16 @@ MP3, WAV, Ogg, FLAC, and supported M4A files are recognized by file signature.
 The audio endpoint requires the owner's bearer token. The Audible player provides
 per-user bookmarks and a listening position keyed to the recording. The browser
 downloads the entire private audio file before playback.
+When playback reaches the end, the Audible and its eligible linked content are
+marked complete. If saving fails, the player offers a retry.
+
+Content cards show estimated duration at the bottom right. Courses and Virtuals
+use their saved text at 238 words per minute; physical books use 250 estimated words
+per recorded page at the same speed. Books without a page count show a dash instead
+of a made-up estimate. Audible durations use `ffprobe` on the private audio file;
+the Docker images include it, and local backend installations must provide `ffprobe`
+on PATH. Unavailable or unsupported audio also shows a dash. Durations under an hour
+are rounded to minutes and longer durations to one decimal hour.
 
 After startup, a background pass discovers existing virtual narrations and repeats
 approximately once a minute. It copies each recording to private storage and creates
@@ -32,6 +50,21 @@ only, are saved separately from the surrounding form, and reject targets already
 another group. Deleting an item clears its reference without deleting its reciprocals.
 
 ## Tanjreen imports
+
+### From link
+
+The **From link** tab sends a public HTTP(S) web page to Tanjreen's narration API;
+Tanjreen extracts its readable text and returns progress and the finished MP3.
+The creation queue tracks the job across devices and restarts. Successful jobs save
+an Article Audible with the page title (or the optional supplied title) and optional
+author. Choose subjects or change its type in the Audible editor. The queue warns if
+Tanjreen truncated the page at 100,000 characters. URLs are restricted to public IPv4
+destinations and are retained for failed jobs so they can be diagnosed. Narration
+uses Tanjreen's default voice and incurs its normal TTS charges. Configure
+`TANJREEN_API_URL` and `TANJREEN_API_KEY`, deploy both updated apps, back up MySQL,
+and run `go run ./cmd/migrate` for migration 0032 before restarting Zapohteh.
+
+### From Tanjreen ZIP
 
 Back up the database before running `go run ./cmd/migrate` for migration 0022,
 then restart the backend and rebuild the web app. The From Tanjreen tab accepts a

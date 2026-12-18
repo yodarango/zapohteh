@@ -52,6 +52,7 @@ func main() {
 	api.SetRouterConfig(appRepo)
 	models.SetModelsConfig(appRepo)
 	api.StartVirtualNarrationWorkers()
+	api.StartAudibleLinkWorkers()
 	if err := api.StartCourseJobWorkers(); err != nil {
 		log.Fatalf("unable to start course job workers: %v", err)
 	}

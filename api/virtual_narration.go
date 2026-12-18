@@ -249,6 +249,22 @@ func VirtualNarrationHandler(w http.ResponseWriter, r *http.Request) {
 	sendJobResponse(w, 202, map[string]interface{}{"id": id, "status": "running", "phase": "queued", "progress": 0, "audioUrl": research.NarrationURL(), "settings": settings}, "")
 }
 
+// Dismissing hides a finished queue entry without changing the narration or audio.
+func DismissVirtualNarrationHandler(w http.ResponseWriter, r *http.Request) {
+	user := r.Context().Value(constants.USER_CONTEXT_AUTH_KEY).(*models.AuthUser)
+	result, err := models.ModelsRepo.DB.Conn.Exec(`UPDATE virtual_narrations v JOIN courses c ON c.id=v.course_id SET v.dismissed=TRUE WHERE v.id=? AND c.user_id=? AND v.status IN ('completed','failed') AND v.dismissed=FALSE`, r.PathValue("id"), user.Id)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not dismiss narration")
+		return
+	}
+	count, err := result.RowsAffected()
+	if err != nil || count != 1 {
+		sendJobResponse(w, 404, nil, "Finished narration not found")
+		return
+	}
+	sendJobResponse(w, 200, nil, "")
+}
+
 // Resume persisted requests after a Go restart; Tangereen deduplicates by the same job ID.
 func StartVirtualNarrationWorkers() {
 	StartAudibleNarrationRecovery()

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useMatch, useNavigate, useSearchParams } from "react-router-dom";
 import { ROUTE_CREATE, ROUTE_LIBRARY_BOOKS, ROUTE_LIBRARY_LISTS, bookPath } from "@constants";
 import { Button, Select } from "@ds";
-import { CompletionButton, ContentRating, ContentCardBadge, ContentCardLinks, useContentCardLinks } from "@components/shared";
+import { CompletionButton, ContentRating, ContentCardBadge, ContentCardLinks, ContentDuration, useContentCardLinks } from "@components/shared";
 import { SubjectFilter } from "@components/shared/SubjectFilter";
 import { GroupForm } from "./GroupForm";
 import { BookEditDialog } from "./BookEditDialog";
@@ -357,6 +357,7 @@ export function LibraryView() {
                   <div className='mt-auto flex items-center justify-start gap-1 pt-2'>
                     <ContentCardLinks kind='book' id={book.id} title={book.title} groups={linkGroups} />
                     <button type='button' className='flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-dr-danger shadow-none focus-visible:outline-2 focus-visible:outline-dr-danger' onClick={() => askDelete("books", book)} aria-label={`Delete ${book.title}`} title={`Delete ${book.title}`}><ion-icon name='trash-outline' className='text-lg' aria-hidden='true' /></button>
+                    <ContentDuration minutes={book.totalPages > 0 ? book.totalPages * 250 / 238 : null} estimated />
                   </div>
                 </article>
               ))}

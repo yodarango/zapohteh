@@ -236,7 +236,7 @@ const CourseNavigation = ({
               )}
               <span className='relative shrink-0 leading-none'>
                 <ion-icon name={action.icon} className='text-lg' />
-                {action.completed && <span aria-hidden='true' className='absolute -right-2 -top-2 flex h-4 w-4 items-center justify-center rounded-full bg-dr-success text-white'><ion-icon name='checkmark-outline' className='text-xs' /></span>}
+                {action.completed && !isOpen && <span aria-hidden='true' className='absolute -right-2 -top-2 flex h-4 w-4 items-center justify-center rounded-full bg-dr-success text-white'><ion-icon name='checkmark-outline' className='text-xs' /></span>}
               </span>
               {isOpen && (
                 <span className='relative min-w-0 text-left'>
@@ -248,6 +248,7 @@ const CourseNavigation = ({
                   )}
                 </span>
               )}
+              {isOpen && action.completed && <span aria-hidden='true' className='ml-auto flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-dr-success text-white'><ion-icon name='checkmark-outline' className='text-xs' /></span>}
             </button>
           ))}
         </div>
@@ -286,6 +287,7 @@ export const LearnView = () => {
   const [coverImagePath, setCoverImagePath] = useState("");
   const [courseLanguage, setCourseLanguage] = useState("");
   const [materialType, setMaterialType] = useState("");
+  const [author, setAuthor] = useState("");
   // declared chapter titles and whether the lesson was imported from a source;
   // imported lessons use the titles to split chapters (see splitChapters)
   const [chapterTitles, setChapterTitles] = useState(null);
@@ -335,6 +337,7 @@ export const LearnView = () => {
   const [editTitle, setEditTitle] = useState("");
   const [editLanguage, setEditLanguage] = useState("");
   const [editMaterialType, setEditMaterialType] = useState("");
+  const [editAuthor, setEditAuthor] = useState("");
   const [editSubjectIds, setEditSubjectIds] = useState(new Set());
   const [courseImages, setCourseImages] = useState([]);
   const [selectedCoverImage, setSelectedCoverImage] = useState("");
@@ -1106,6 +1109,7 @@ export const LearnView = () => {
           setCoverImagePath(topicResult.data?.coverImagePath || "");
           setCourseLanguage(topicResult.data?.language || "");
           setMaterialType(topicResult.data?.materialType || "");
+          setAuthor(topicResult.data?.author || "");
           setShareToken(topicResult.data?.shareToken || "");
           setRole(topicResult.data?.role || "owner");
           setChapterTitles(topicResult.data?.chapters || null);
@@ -1190,6 +1194,7 @@ export const LearnView = () => {
     setEditTitle(topic);
     setEditLanguage(courseLanguage);
     setEditMaterialType(materialType);
+    setEditAuthor(author);
     setEditSubjectIds(new Set(courseSubjectIds));
     setSelectedCoverImage(coverImagePath);
     setShowEditModal(true);
@@ -1205,7 +1210,7 @@ export const LearnView = () => {
     } catch {
       // ignore image loading errors
     }
-  }, [topic, courseLanguage, materialType, courseSubjectIds, coverImagePath]);
+  }, [topic, courseLanguage, materialType, author, courseSubjectIds, coverImagePath]);
 
   useEffect(() => {
     if (loading || lessonError || loadedTopic.current !== routeTopic || role !== "owner" || !locationState?.openEdit || openedEditLocation.current === locationKey) return;
@@ -1769,7 +1774,7 @@ export const LearnView = () => {
           body: JSON.stringify({
             title,
             language: editLanguage,
-            ...(isVirtual ? { materialType: editMaterialType } : {}),
+            ...(isVirtual ? { materialType: editMaterialType, author: editAuthor.trim() } : {}),
             subjectIds: Array.from(editSubjectIds),
           }),
         },
@@ -2452,6 +2457,9 @@ export const LearnView = () => {
                 placeholder='Course title'
               />
             </div>
+            {isVirtual && (
+              <label className='block space-y-1'><span className='text-sm font-medium text-dr-text'>Author</span><Input maxLength={500} value={editAuthor} onChange={(event) => setEditAuthor(event.target.value)} placeholder='Required to complete review' /><span className='text-xs text-dr-text-muted'>Without an author, this Virtual remains marked to review.</span></label>
+            )}
             {isVirtual && (
               <Select
                 label='Material type'

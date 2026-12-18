@@ -29,9 +29,12 @@ func Router() http.Handler {
 	mux.HandleFunc("GET /api/audibles", models.Authenticate(AudiblesHandler))
 	mux.HandleFunc("POST /api/audibles", models.Authenticate(AudiblesHandler))
 	mux.HandleFunc("POST /api/audibles/tanjreen", models.Authenticate(TanjreenImportHandler))
+	mux.HandleFunc("POST /api/audibles/from-link", models.Authenticate(AudibleLinkStartHandler))
+	mux.HandleFunc("POST /api/audible-link-jobs/{id}/dismiss", models.Authenticate(AudibleLinkDismissHandler))
 	mux.HandleFunc("PUT /api/audibles/{id}", models.Authenticate(AudibleHandler))
 	mux.HandleFunc("DELETE /api/audibles/{id}", models.Authenticate(AudibleHandler))
 	mux.HandleFunc("GET /api/audibles/{id}/audio", models.Authenticate(AudibleAudioHandler))
+	mux.HandleFunc("GET /api/audibles/{id}/duration", models.Authenticate(AudibleDurationHandler))
 	mux.HandleFunc("GET /api/content-link-groups", models.Authenticate(ContentLinkGroupsHandler))
 	mux.HandleFunc("GET /api/content-links/{kind}/{id}", models.Authenticate(ContentLinksHandler))
 	mux.HandleFunc("PUT /api/content-links/{kind}/{id}", models.Authenticate(ContentLinksHandler))
@@ -97,6 +100,7 @@ func Router() http.Handler {
 	mux.HandleFunc("POST /api/virtual-cleanup/callback", VirtualCleanupCallback)
 	mux.HandleFunc("GET /api/virtual-narration", models.Authenticate(VirtualNarrationHandler))
 	mux.HandleFunc("POST /api/virtual-narration", models.Authenticate(VirtualNarrationHandler))
+	mux.HandleFunc("POST /api/virtual-narration-jobs/{id}/dismiss", models.Authenticate(DismissVirtualNarrationHandler))
 	mux.HandleFunc("GET /api/audio-player", models.Authenticate(AudioPlayerHandler))
 	mux.HandleFunc("POST /api/audio-bookmarks", models.Authenticate(AudioBookmarksHandler))
 	mux.HandleFunc("DELETE /api/audio-bookmarks/{id}", models.Authenticate(AudioBookmarksHandler))
@@ -356,7 +360,7 @@ func GetCourses(w http.ResponseWriter, r *http.Request) {
 	if search != "" {
 		filtered := make([]models.Course, 0, len(courses))
 		for _, c := range courses {
-			if strings.Contains(strings.ToLower(c.Name), search) {
+			if strings.Contains(strings.ToLower(c.Name), search) || (models.IsVirtualSource(c.Source) && strings.Contains(strings.ToLower(c.Author), search)) {
 				filtered = append(filtered, c)
 			}
 		}
@@ -494,6 +498,7 @@ func PutCourse(w http.ResponseWriter, r *http.Request) {
 		Title        string  `json:"title"`
 		Language     string  `json:"language"`
 		MaterialType *string `json:"materialType"`
+		Author       *string `json:"author"`
 		SubjectIDs   []int   `json:"subjectIds"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&requestBody); err != nil {
@@ -518,6 +523,7 @@ func PutCourse(w http.ResponseWriter, r *http.Request) {
 		requestBody.Title,
 		requestBody.Language,
 		requestBody.MaterialType,
+		requestBody.Author,
 		requestBody.SubjectIDs,
 	)
 	if err != nil {
@@ -1080,7 +1086,8 @@ func GetTopic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var needsReview bool
-	if err := RouterConfig.DB.Conn.QueryRowContext(r.Context(), `SELECT review_required FROM courses WHERE id=?`, courseID).Scan(&needsReview); err != nil {
+	var author string
+	if err := RouterConfig.DB.Conn.QueryRowContext(r.Context(), `SELECT review_required,author FROM courses WHERE id=?`, courseID).Scan(&needsReview, &author); err != nil {
 		sendJobResponse(w, 500, nil, "Could not load review status")
 		return
 	}
@@ -1092,7 +1099,7 @@ func GetTopic(w http.ResponseWriter, r *http.Request) {
 		research := models.Research{Title: name, UserID: ownerId}
 		content, _ := research.ReadContent()
 		source, _ := models.CourseSourceByID(courseID)
-		sendJobResponse(w, 200, map[string]interface{}{"topic": name, "content": content, "source": source, "role": role, "reviewRequired": true, "databaseId": courseID}, "")
+		sendJobResponse(w, 200, map[string]interface{}{"topic": name, "content": content, "source": source, "author": author, "role": role, "reviewRequired": true, "databaseId": courseID}, "")
 		return
 	}
 
@@ -1125,6 +1132,7 @@ func GetTopic(w http.ResponseWriter, r *http.Request) {
 		"bibliography":   bibliography,
 		"coverImagePath": models.GetCoverImagePath(ownerId, name),
 		"language":       models.GetCourseLanguage(ownerId, name),
+		"author":         author,
 		"role":           role,
 		"chapters":       research.ChapterTitles(),
 		"imported":       research.IsImported(),
@@ -1132,6 +1140,7 @@ func GetTopic(w http.ResponseWriter, r *http.Request) {
 	if source, err := models.CourseSourceByID(courseID); err == nil {
 		data["source"] = source
 		if models.IsVirtualSource(source) {
+			data["authorReviewRequired"] = strings.TrimSpace(author) == ""
 			data["revision"] = models.ContentRevision(content, bibliography)
 			materialType, err := models.VirtualMaterialTypeByID(courseID)
 			if err != nil {

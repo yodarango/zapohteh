@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { API_BASE, bookPath, isVirtualSource, lessonPath } from "@constants";
+import { API_BASE, ROUTE_AUDIBLES, bookPath, isVirtualSource, lessonPath } from "@constants";
 import { authHeaders } from "@utils";
 
 const statuses = {
@@ -16,11 +16,13 @@ export function CreationQueue({ jobs, error, navigate, onRefresh }) {
   const [actionError, setActionError] = useState("");
   const [acting, setActing] = useState(null);
   const action = async (job, name, step) => {
-    setActing(job.id); setActionError("");
+    const key = `${job.type || "creation"}:${job.id}`;
+    setActing(key); setActionError("");
     try {
-      const response = await fetch(`${API_BASE}/creation-jobs/${job.id}/${name}`, { method: "POST", headers: authHeaders("application/json"), ...(step ? { body: JSON.stringify({ step }) } : {}) });
+      const path = job.type === "narration" ? `virtual-narration-jobs/${encodeURIComponent(job.id)}/dismiss` : job.type === "audible-link" ? `audible-link-jobs/${encodeURIComponent(job.id)}/dismiss` : `creation-jobs/${job.id}/${name}`;
+      const response = await fetch(`${API_BASE}/${path}`, { method: "POST", headers: authHeaders("application/json"), ...(step ? { body: JSON.stringify({ step }) } : {}) });
       const result = await response.json();
-      if (!response.ok || !result.success) throw new Error(result.errors || "Could not update job");
+      if (!response.ok || !result.success) throw new Error(result.errors || result.error || "Could not update job");
       await onRefresh();
     } catch (err) { setActionError(err.message); }
     finally { setActing(null); }
@@ -32,24 +34,32 @@ export function CreationQueue({ jobs, error, navigate, onRefresh }) {
     <ol className='mt-3 max-h-[70vh] space-y-3 overflow-y-auto' aria-label='Creation jobs'>
       {jobs.map((job) => {
         const [label, icon, color] = statuses[job.status] || [job.status, "help-circle-outline", "text-dr-text-muted"];
+        const narration = job.type === "narration";
+        const audibleLink = job.type === "audible-link";
         const kind = job.source === "book" ? "Book" : isVirtualSource(job.source) ? "Virtual" : "Course";
+        const key = `${job.type || "creation"}:${job.id}`;
+        const busy = acting === key;
         const terminal = ["succeeded", "failed", "interrupted", "canceled"].includes(job.status);
-        return <li key={job.id} className='rounded-xl border border-dr-border bg-dr-surface p-3 text-sm'>
-          <div className='flex items-start justify-between gap-3'><div className='min-w-0'><p className='text-xs font-medium text-dr-text-muted'>{kind}</p><p className='break-words font-semibold text-dr-text'>{job.courseTitle || job.title || "Untitled"}</p></div><span className={`flex shrink-0 items-center gap-1 text-xs font-semibold ${color}`}><ion-icon name={icon} aria-hidden='true' />{label}</span></div>
+        return <li key={key} className='rounded-xl border border-dr-border bg-dr-surface p-3 text-sm'>
+          <div className='flex items-start justify-between gap-3'><div className='min-w-0'><p className='text-xs font-medium text-dr-text-muted'>{audibleLink ? "Audible from link" : narration ? "Virtual narration" : kind}</p><p className='break-words font-semibold text-dr-text'>{job.courseTitle || job.title || (audibleLink ? "Web page narration" : "Untitled")}</p></div><span className={`flex shrink-0 items-center gap-1 text-xs font-semibold ${color}`}><ion-icon name={icon} aria-hidden='true' />{label}</span></div>
           {job.detail && <p className='mt-2 text-xs text-dr-text-muted'>{job.detail}</p>}
           {job.phase && job.status === "running" && !job.detail && <p className='mt-2 text-xs capitalize text-dr-text-muted'>{job.phase}</p>}
+          {(narration || audibleLink) && job.status === "running" && <div className='mt-2'><div className='flex justify-between gap-2 text-xs text-dr-text-muted'><span>{job.progress}% complete</span><span>{Number.isFinite(job.remainingSeconds) ? job.remainingSeconds < 60 ? `~${job.remainingSeconds}s left` : `~${Math.ceil(job.remainingSeconds / 60)} min left` : "Estimating time left…"}</span></div><progress aria-label='Narration progress' className='mt-1 h-2 w-full accent-dr-success' max='100' value={job.progress} /></div>}
           {job.chapters?.length > 0 && <p className='mt-2 text-xs text-dr-text-muted'>{job.completed?.length || 0} of {job.chapters.length} chapters completed</p>}
           {job.warning && <p className='mt-2 text-xs text-dr-text-muted'>{job.warning}</p>}
-          {Object.keys(job.steps || {}).length > 0 && <ul className='mt-2 space-y-1 text-xs'>{Object.entries(job.steps).map(([name, step]) => <li key={name} className={step.status === "failed" ? "text-dr-danger" : "text-dr-text-muted"}><span className='capitalize'>{name.replaceAll("_", " ")}</span>: {step.status}{step.error ? ` — ${step.error}` : ""}{job.status === "failed" && step.status === "failed" && <button type='button' disabled={acting === job.id} className='ml-2 font-semibold text-dr-accent underline' onClick={() => action(job, "retry-step", name)}>Retry step</button>}</li>)}</ul>}
+          {Object.keys(job.steps || {}).length > 0 && <ul className='mt-2 space-y-1 text-xs'>{Object.entries(job.steps).map(([name, step]) => <li key={name} className={step.status === "failed" ? "text-dr-danger" : "text-dr-text-muted"}><span className='capitalize'>{name.replaceAll("_", " ")}</span>: {step.status}{step.error ? ` — ${step.error}` : ""}{job.status === "failed" && step.status === "failed" && <button type='button' disabled={busy} className='ml-2 font-semibold text-dr-accent underline' onClick={() => action(job, "retry-step", name)}>Retry step</button>}</li>)}</ul>}
           {!Object.keys(job.steps || {}).length && Object.entries(job.stepErrors || {}).map(([step, message]) => <p key={step} className='mt-2 text-xs text-dr-danger'><span className='capitalize'>{step}</span> failed: {message}</p>)}
           {job.status === "failed" && job.phase && <p className='mt-2 text-xs text-dr-text-muted'>Last active step: {job.phase}</p>}
           {job.error && <p className='mt-2 text-xs text-dr-danger'>{job.error}</p>}
           <div className='mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs font-semibold'>
             {job.bookId && <button type='button' className='text-dr-accent' onClick={() => navigate(bookPath({ id: job.bookId, title: job.title || "book" }))}>View book</button>}
             {job.source !== "book" && job.courseTitle && <button type='button' className='text-dr-accent' onClick={() => navigate(lessonPath(job.courseTitle, job.source))}>Open {kind.toLowerCase()}</button>}
-            {["failed", "interrupted"].includes(job.status) && <button type='button' disabled={acting === job.id} className='text-dr-accent' onClick={() => action(job, "retry")}>Retry failed steps</button>}
-            {job.status === "queued" && <button type='button' disabled={acting === job.id} className='text-dr-danger' onClick={() => action(job, "cancel")}>Cancel</button>}
-            {terminal && <button type='button' disabled={acting === job.id} className='text-dr-text-muted' onClick={() => action(job, "dismiss")}>Dismiss</button>}
+            {audibleLink && job.audibleId && <button type='button' className='text-dr-accent' onClick={() => navigate(ROUTE_AUDIBLES)}>View audibles</button>}
+            {!narration && !audibleLink && ["failed", "interrupted"].includes(job.status) && <button type='button' disabled={busy} className='text-dr-accent' onClick={() => action(job, "retry")}>Retry failed steps</button>}
+            {narration && job.status === "failed" && <span className='text-dr-text-muted'>Open the Virtual to narrate again.</span>}
+            {audibleLink && job.status === "failed" && <span className='text-dr-text-muted'>Submit the link again to retry.</span>}
+            {job.status === "queued" && <button type='button' disabled={busy} className='text-dr-danger' onClick={() => action(job, "cancel")}>Cancel</button>}
+            {terminal && <button type='button' disabled={busy} className='text-dr-text-muted' onClick={() => action(job, "dismiss")}>Dismiss</button>}
           </div>
         </li>;
       })}

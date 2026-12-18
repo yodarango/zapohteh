@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { API_BASE, API_GET_SUBJECTS, ROUTE_AUDIBLES } from "@constants";
-import { CategoryTree, CompletionButton, ContentRating, ContentLinks, ContentCardBadge, ContentCardLinks, useContentCardLinks, SubjectTagMarquee } from "@components/shared";
+import { API_BASE, API_GET_SUBJECTS, ROUTE_AUDIBLES, ROUTE_CREATE } from "@constants";
+import { CategoryTree, CompletionButton, ContentRating, ContentLinks, ContentCardBadge, ContentCardLinks, AudibleDuration, useContentCardLinks, SubjectTagMarquee } from "@components/shared";
 import { Button, ConfirmationModal, Input, Select, Switch, Tabs, TabItem, Tooltip } from "@ds";
 import { authHeaders, useGet } from "@utils";
 import { SubjectFilter } from "@components/shared/SubjectFilter";
@@ -54,7 +54,7 @@ export function AudiblesView() {
   if (!filtersReady) return filterError ? <FilterSyncStatus error={filterError} retry={retryFilters} /> : <p role='status' className='py-12 text-center text-dr-text-muted'>Loading saved filters…</p>;
   return <main className='mx-auto max-w-7xl p-5 sm:p-8'>
     <header className='mb-6 flex items-center gap-2'><h1 className='text-2xl font-bold text-dr-text'>Audibles</h1><Link to={`${ROUTE_AUDIBLES}/new`} aria-label='Add audible' title='Add audible' className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light'><ion-icon name='add-outline' className='text-2xl' aria-hidden='true' /></Link></header>
-    <div className='mb-4'><Input type='search' aria-label='Search audibles' placeholder='Search title or linked book author…' value={query} onChange={(event) => setQuery(event.target.value)} /></div>
+    <div className='mb-4'><Input type='search' aria-label='Search audibles' placeholder='Search title or author…' value={query} onChange={(event) => setQuery(event.target.value)} /></div>
     <FilterSyncStatus error={filterError} retry={retryFilters} />
     <div className='mb-4 flex flex-wrap items-center gap-3'><SubjectFilter subjects={subjects} selectedIds={selectedSubjects} onChange={setSelectedSubjects} className='w-48' />{(query || selectedSubjects.size > 0) && <button type='button' onClick={() => { setQuery(""); setSelectedSubjects(new Set()); }} className='inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-sm font-medium text-dr-accent shadow-none hover:border-0 hover:bg-transparent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent'><ion-icon name='close-outline' aria-hidden='true' className='text-lg' />Clear</button>}</div>
     {subjectsError && <p role='alert' className='mb-4 text-dr-danger'>Could not load subjects: {String(subjectsError)}</p>}
@@ -68,11 +68,13 @@ export function AudiblesView() {
           <ContentCardBadge label={item.materialType} className='right-2 top-14' />
         </div>
         <Tooltip align='auto' className='mt-2 w-full min-w-0 font-semibold text-dr-text' hoverTrigger={<span tabIndex={0} className='block w-full truncate'>{item.title}</span>}>{item.title}</Tooltip>
+        {item.authorReviewRequired ? <Link to={`${ROUTE_AUDIBLES}/${item.id}/edit`} className='mt-1 self-start rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900'>To review: add author</Link> : <p className='truncate text-sm text-dr-text-muted'>{item.author}</p>}
         <SubjectTagMarquee subjects={(item.subjectIds || []).map((id) => subjects.find((entry) => entry.id === id)).filter(Boolean)} className='mt-2 text-sm' />
         <ContentRating contentType='audible' contentId={item.id} label={`Your rating for ${item.title}`} />
         <div className='mt-auto flex items-center justify-start gap-1 pt-2'>
           <ContentCardLinks kind='audible' id={item.id} title={item.title} groups={linkGroups} />
           <button type='button' className='flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-dr-danger shadow-none focus-visible:outline-2 focus-visible:outline-dr-danger' onClick={() => setDeleting(item)} aria-label={`Delete ${item.title}`} title={`Delete ${item.title}`}><ion-icon name='trash-outline' className='text-lg' aria-hidden='true' /></button>
+          <AudibleDuration id={item.id} />
         </div>
       </article>)}
     </div>}
@@ -82,25 +84,34 @@ export function AudiblesView() {
 
 export function AudibleFormView() {
   const { id } = useParams(); const navigate = useNavigate();
-  const [categories, setCategories] = useState([]); const [title, setTitle] = useState(""); const [materialType, setMaterialType] = useState(""); const [subjectIds, setSubjectIds] = useState([]); const [file, setFile] = useState(null);
+  const [categories, setCategories] = useState([]); const [title, setTitle] = useState(""); const [author, setAuthor] = useState(""); const [materialType, setMaterialType] = useState(""); const [subjectIds, setSubjectIds] = useState([]); const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
   const [tab, setTab] = useState(0); const [zip, setZip] = useState(null); const [createVirtual, setCreateVirtual] = useState(false); const [importMessage, setImportMessage] = useState("");
+  const [link, setLink] = useState("");
   const zipInput = useRef(null);
   useEffect(() => {
     const controller = new AbortController();
     Promise.all([libraryRequest("", { signal: controller.signal }), id ? audibleRequest("", { signal: controller.signal }) : Promise.resolve([])]).then(([library, items]) => {
       setCategories(library.categories);
-      if (id) { const item = items.find((entry) => String(entry.id) === id); if (!item) throw new Error("Audible not found."); setTitle(item.title); setMaterialType(item.materialType); setSubjectIds(item.subjectIds || []); }
+      if (id) { const item = items.find((entry) => String(entry.id) === id); if (!item) throw new Error("Audible not found."); setTitle(item.title); setAuthor(item.author || ""); setMaterialType(item.materialType); setSubjectIds(item.subjectIds || []); }
     }).catch((err) => { if (err.name !== "AbortError") setError(err.message); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [id]);
   const submit = async (event) => {
     event.preventDefault(); setError("");
+    if (!id && tab === 2) {
+      setBusy(true);
+      try {
+        await audibleRequest("/from-link", { method: "POST", body: JSON.stringify({ url: link.trim(), title: title.trim(), author: author.trim() }) });
+        setLink(""); setImportMessage("Narration started. Follow its progress in the creation queue on the Create page.");
+      } catch (err) { setError(err.message); } finally { setBusy(false); }
+      return;
+    }
     if (!id && tab === 1) {
       if (!zip || zip.size > 150 * 1024 * 1024) { setError("Choose a Tanjreen ZIP file up to 150 MB."); return; }
       setBusy(true);
       try {
-        const body = new FormData(); body.append("file", zip); body.append("createVirtual", String(createVirtual));
+        const body = new FormData(); body.append("file", zip); body.append("author", author.trim()); body.append("createVirtual", String(createVirtual));
         const result = await audibleRequest("/tanjreen", { method: "POST", body });
         setImportMessage(result.warning || (createVirtual ? "Audible created. The Virtual has been queued; check creation jobs on the Virtual import page." : "Audible created."));
         setZip(null);
@@ -112,21 +123,29 @@ export function AudibleFormView() {
     if (!id && (!file || file.size === 0 || file.size > 100 * 1024 * 1024)) { setError("Choose an audio file up to 100 MB."); return; }
     setBusy(true);
     try {
-      if (id) await audibleRequest(`/${id}`, { method: "PUT", body: JSON.stringify({ title: title.trim(), materialType, subjectIds }) });
-      else { const body = new FormData(); body.append("title", title.trim()); body.append("materialType", materialType); subjectIds.forEach((subjectId) => body.append("subjectIds", String(subjectId))); body.append("file", file); await audibleRequest("", { method: "POST", body }); }
+      if (id) await audibleRequest(`/${id}`, { method: "PUT", body: JSON.stringify({ title: title.trim(), author: author.trim(), materialType, subjectIds }) });
+      else { const body = new FormData(); body.append("title", title.trim()); body.append("author", author.trim()); body.append("materialType", materialType); subjectIds.forEach((subjectId) => body.append("subjectIds", String(subjectId))); body.append("file", file); await audibleRequest("", { method: "POST", body }); }
       navigate(ROUTE_AUDIBLES);
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
-  return <main className='mx-auto max-w-2xl p-5 sm:p-8'><Link to={ROUTE_AUDIBLES} className='text-sm text-dr-accent'>Back to audibles</Link><h1 className='my-5 text-2xl font-bold'>{id ? "Edit audible" : "Create audible"}</h1>{error && <p role='alert' className='mb-4 text-dr-danger'>{error}</p>}{importMessage && <p role='status' className='mb-4 text-dr-text'>{importMessage}</p>}{loading ? <p>Loading…</p> : <>
-    {!id && <Tabs aria-label='Audible creation method' activeIndex={tab} onChange={(value) => { if (!busy) { setTab(value); setError(""); setImportMessage(""); } }}><TabItem>Manual entry</TabItem><TabItem>From Tanjreen</TabItem></Tabs>}
+  return <main className='mx-auto max-w-2xl p-5 sm:p-8'><Link to={ROUTE_AUDIBLES} className='text-sm text-dr-accent'>Back to audibles</Link><h1 className='my-5 text-2xl font-bold'>{id ? "Edit audible" : "Create audible"}</h1>{error && <p role='alert' className='mb-4 text-dr-danger'>{error}</p>}{importMessage && <p role='status' className='mb-4 text-dr-text'>{importMessage} {tab === 2 && <Link to={ROUTE_CREATE} className='font-semibold text-dr-accent underline'>Open creation queue</Link>}</p>}{loading ? <p>Loading…</p> : <>
+    {!id && <Tabs aria-label='Audible creation method' activeIndex={tab} onChange={(value) => { if (!busy) { setTab(value); setError(""); setImportMessage(""); } }}><TabItem>Manual entry</TabItem><TabItem>From Tanjreen</TabItem><TabItem>From link</TabItem></Tabs>}
     {!id && tab === 1 ? <form onSubmit={submit} className='space-y-5'>
       <p className='text-sm text-dr-text-muted'>Upload a finished Tanjreen ZIP with its audio, text, cover and description. The description and your subjects are sent to the AI provider to select one subject. The audible type will be Book.</p>
       <label className='block space-y-1'><span className='font-semibold'>Tanjreen ZIP * (150 MB maximum)</span><Input ref={zipInput} required type='file' accept='.zip,application/zip' onChange={(event) => { setZip(event.target.files?.[0] || null); setImportMessage(""); }} disabled={busy} /></label>
+      <label className='block space-y-1'><span className='font-semibold'>Author</span><Input maxLength={500} value={author} onChange={(event) => setAuthor(event.target.value)} placeholder='Required to complete review' disabled={busy} /><span className='text-sm text-dr-text-muted'>Without an author, this audible remains marked to review.</span></label>
       <div className='flex items-center gap-3 text-sm'><Switch id='tanjreen-create-virtual' size='small' checked={createVirtual} onChange={setCreateVirtual} disabled={busy} /><label htmlFor='tanjreen-create-virtual'>Create virtual from original</label></div>
       <Button primary type='submit' disabled={busy || !zip}>{busy ? "Importing…" : "Import audible"}</Button>
+    </form> : !id && tab === 2 ? <form onSubmit={submit} className='space-y-5'>
+      <p className='text-sm text-dr-text-muted'>Send a public web page to Tanjreen for narration. The finished audio is saved as an Article; you can edit its details later.</p>
+      <label className='block space-y-1'><span className='font-semibold'>Web page link *</span><Input required type='url' maxLength={4096} value={link} onChange={(event) => setLink(event.target.value)} placeholder='https://example.com/article' disabled={busy} /></label>
+      <label className='block space-y-1'><span className='font-semibold'>Name (optional)</span><Input maxLength={500} value={title} onChange={(event) => setTitle(event.target.value)} placeholder='Defaults to the page title' disabled={busy} /></label>
+      <label className='block space-y-1'><span className='font-semibold'>Author (optional)</span><Input maxLength={500} value={author} onChange={(event) => setAuthor(event.target.value)} placeholder='Required to complete review' disabled={busy} /></label>
+      <Button primary type='submit' disabled={busy}>{busy ? "Starting…" : "Create audible"}</Button>
     </form> : <form onSubmit={submit} className='space-y-5'>
     <Select label='Type *' placeholder='Choose a type' value={materialType} onChange={setMaterialType} disabled={busy} options={[{ value: "book", label: "Book" }, { value: "article", label: "Article" }, { value: "blog", label: "Blog" }]} />
     <label className='block space-y-1'><span className='font-semibold'>Name {id ? "*" : "(optional)"}</span><Input required={!!id} maxLength={500} value={title} onChange={(event) => setTitle(event.target.value)} placeholder='Defaults to the filename' disabled={busy} /></label>
+    <label className='block space-y-1'><span className='font-semibold'>Author</span><Input maxLength={500} value={author} onChange={(event) => setAuthor(event.target.value)} placeholder='Required to complete review' disabled={busy} /><span className='text-sm text-dr-text-muted'>Without an author, this audible remains marked to review.</span></label>
     <fieldset disabled={busy} className='space-y-2'><legend className='font-semibold'>Subjects</legend>{categories.length ? <CategoryTree categories={categories} selectedIds={subjectIds} onToggle={(value) => setSubjectIds((current) => current.includes(value) ? current.filter((id) => id !== value) : [...current, value])} disabled={busy} /> : <p className='text-sm text-dr-text-muted'>Create subjects in Organization to organize audibles.</p>}</fieldset>
     {!id && <label className='block space-y-1'><span className='font-semibold'>Audio file * (100 MB maximum)</span><Input required type='file' accept='audio/*,.mp3,.m4a,.wav,.ogg,.flac' onChange={(event) => setFile(event.target.files?.[0] || null)} disabled={busy} /></label>}
     {id && <ContentLinks kind='audible' id={id} />}

@@ -6,3 +6,4 @@ export { ContentLinks } from "./ContentLinks";
 export { ContentCardLinks, useContentCardLinks } from "./ContentCardLinks";
 export { ContentCardBadge } from "./ContentCardBadge";
 export { SubjectTagMarquee } from "./SubjectTagMarquee";
+export { ContentDuration, AudibleDuration } from "./ContentDuration";

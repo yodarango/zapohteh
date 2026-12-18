@@ -1,0 +1,1 @@
+ALTER TABLE virtual_narrations ADD COLUMN dismissed BOOLEAN NOT NULL DEFAULT FALSE;

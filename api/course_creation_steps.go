@@ -24,6 +24,7 @@ type courseCreationCheckpoint struct {
 	Steps             map[string]creationStep     `json:"steps"`
 	Title             string                      `json:"title,omitempty"`
 	SourceContent     string                      `json:"sourceContent,omitempty"`
+	SourceAuthor      string                      `json:"sourceAuthor,omitempty"`
 	CleanContent      string                      `json:"cleanContent,omitempty"`
 	TranslatedContent string                      `json:"translatedContent,omitempty"`
 	WebImages         []models.WebImageCheckpoint `json:"webImages,omitempty"`
@@ -122,7 +123,7 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 	}
 	var importedCover string
 	if input.TanjreenAudibleID != 0 {
-		if err := db.QueryRow(`SELECT title,material_type,COALESCE(cover_image_path,'') FROM audibles WHERE id=? AND user_id=?`, input.TanjreenAudibleID, userID).Scan(&input.Title, &input.MaterialType, &importedCover); err != nil {
+		if err := db.QueryRow(`SELECT title,material_type,COALESCE(cover_image_path,''),author FROM audibles WHERE id=? AND user_id=?`, input.TanjreenAudibleID, userID).Scan(&input.Title, &input.MaterialType, &importedCover, &input.Author); err != nil {
 			return err
 		}
 		rows, err := db.Query(`SELECT subject_id FROM audible_subject_memberships WHERE user_id=? AND audible_id=? ORDER BY subject_id`, userID, input.TanjreenAudibleID)
@@ -184,7 +185,7 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 		if research.Title == "" {
 			research.Title = "Imported Lesson"
 		}
-		cp.Title, cp.SourceContent, cp.WebImages = research.Title, research.SourceContent, research.WebImageCheckpoint()
+		cp.Title, cp.SourceContent, cp.SourceAuthor, cp.WebImages = research.Title, research.SourceContent, research.SourceAuthor, research.WebImageCheckpoint()
 		return nil
 	})
 	if input.Source == "ai" && cp.Title == "" {
@@ -215,6 +216,17 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 		}
 		return models.CreateJobCourse(userID, research.Title, research.Language, input.Source, input.MaterialType, id)
 	})
+	if reserved && input.Source != "ai" {
+		author := strings.TrimSpace(input.Author)
+		if author == "" {
+			author = strings.TrimSpace(cp.SourceAuthor)
+		}
+		if len([]rune(author)) <= 500 && author != "" {
+			if _, err := db.Exec(`UPDATE courses SET author=? WHERE creation_job_id=? AND user_id=? AND TRIM(author)=''`, author, id, userID); err != nil {
+				return err
+			}
+		}
+	}
 	if input.Source == "doc" && input.TanjreenAudibleID == 0 {
 		step("original", "Saving original PDF", reserved, func() error {
 			var count int
@@ -296,6 +308,26 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 		_, _ = db.Exec(`UPDATE course_jobs SET completed_json=? WHERE id=?`, string(data), id)
 	}
 	var contentReady bool
+	recordCleanup := func() error {
+		result, err := db.Exec(`UPDATE courses SET text_cleaned=TRUE WHERE creation_job_id=? AND user_id=?`, id, userID)
+		if err != nil {
+			return err
+		}
+		changed, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if changed == 0 {
+			var exists bool
+			if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM courses WHERE creation_job_id=? AND user_id=? AND text_cleaned=TRUE)`, id, userID).Scan(&exists); err != nil {
+				return err
+			}
+			if !exists {
+				return fmt.Errorf("could not find the imported Virtual to record cleanup")
+			}
+		}
+		return nil
+	}
 	if input.Source == "ai" {
 		outline := step("outline", "Generating chapter outline", reserved, func() error {
 			if err := research.GenerateChapters(); err != nil {
@@ -322,16 +354,21 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 		step("bibliography", "Saving bibliography", contentReady, research.WriteBibliography)
 	} else {
 		research.SkipCoverGeneration = true
-		contentReady = step("content", "Saving imported content", reserved && extracted && imagesReady && clean && translated, research.Run)
+		contentReady = step("content", "Saving imported content", reserved && extracted && imagesReady && clean && translated, func() error {
+			if err := research.Run(); err != nil {
+				return err
+			}
+			if input.CleanText {
+				return recordCleanup()
+			}
+			return nil
+		})
 		if len(research.Chapters) == 0 {
 			research.Chapters = []string{research.Title}
 		}
 	}
 	if input.CleanText {
-		step("clean_status", "Recording cleanup", reserved && clean && contentReady, func() error {
-			_, err := db.Exec(`UPDATE courses SET text_cleaned=TRUE WHERE creation_job_id=?`, id)
-			return err
-		})
+		step("clean_status", "Recording cleanup", reserved && clean && contentReady, recordCleanup)
 	}
 	if input.TanjreenAudibleID != 0 {
 		step("cover", "Saving imported cover", reserved, func() error { return models.SetCoverImagePath(userID, research.Title, importedCover) })

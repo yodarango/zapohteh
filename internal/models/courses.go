@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"zapohteh/internal/db"
 	"zapohteh/internal/utils"
@@ -384,7 +385,7 @@ func DeleteCourse(userId uint, title string) error {
 
 // UpdateCourse updates a course's title, language, and subjects. If the title
 // changes, the course folder is renamed and image references are updated to match.
-func UpdateCourse(userId uint, oldTitle, newTitle, language string, materialType *string, subjectIDs []int) (string, error) {
+func UpdateCourse(userId uint, oldTitle, newTitle, language string, materialType, author *string, subjectIDs []int) (string, error) {
 	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
 		return "", fmt.Errorf("database is not available")
 	}
@@ -414,6 +415,15 @@ func UpdateCourse(userId uint, oldTitle, newTitle, language string, materialType
 	}
 	if materialType != nil && (!IsVirtualSource(source) || !ValidVirtualMaterialType(*materialType)) {
 		return "", fmt.Errorf("choose a valid Virtual material type")
+	}
+	if author != nil {
+		value := strings.TrimSpace(*author)
+		if !IsVirtualSource(source) || utf8.RuneCountInString(value) > 500 {
+			return "", fmt.Errorf("invalid Virtual author")
+		}
+		if _, err := tx.Exec("UPDATE courses SET author=? WHERE id=?", value, courseId); err != nil {
+			return "", fmt.Errorf("failed to update Virtual author: %w", err)
+		}
 	}
 
 	_, err = tx.Exec(

@@ -18,8 +18,10 @@ The `courses.text_cleaned` flag records successful cleanup during import or in
 Actions. The cleanup action then reads **Clean again**, and cleanup and narration
 show green checkmarks when previously completed. Narration uses the existing saved
 audio status; a failed repeat does not erase an earlier successful result. Migration
-0025 backfills known cleanup history. Back up the database and run `go run ./cmd/migrate`
-before restarting the backend and rebuilding the web app.
+0030 recovers additional import cleanup history from successful creation checkpoints
+and matching older completed jobs. Imports without reliable history cannot be inferred.
+Back up the database and run `go run ./cmd/migrate` before restarting the backend and
+rebuilding the web app.
 
 ## Configuration
 

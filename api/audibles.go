@@ -21,13 +21,14 @@ import (
 const maxAudibleBytes = 100 << 20
 
 type audible struct {
-	ID             int64   `json:"id"`
-	Title          string  `json:"title"`
-	Author         string  `json:"author"`
-	MaterialType   string  `json:"materialType"`
-	SubjectID      int64   `json:"subjectId"`
-	SubjectIDs     []int64 `json:"subjectIds"`
-	CoverImagePath string  `json:"coverImagePath"`
+	ID                   int64   `json:"id"`
+	Title                string  `json:"title"`
+	Author               string  `json:"author"`
+	AuthorReviewRequired bool    `json:"authorReviewRequired"`
+	MaterialType         string  `json:"materialType"`
+	SubjectID            int64   `json:"subjectId"`
+	SubjectIDs           []int64 `json:"subjectIds"`
+	CoverImagePath       string  `json:"coverImagePath"`
 }
 
 var errAudibleSubjects = errors.New("invalid or unavailable subjects")
@@ -41,7 +42,7 @@ func audibleDir(user uint) (string, error) {
 }
 
 func validAudibleMetadata(a audible) bool {
-	return a.Title != "" && utf8.RuneCountInString(a.Title) <= 500 && (a.MaterialType == "book" || a.MaterialType == "article" || a.MaterialType == "blog")
+	return a.Title != "" && utf8.RuneCountInString(a.Title) <= 500 && utf8.RuneCountInString(a.Author) <= 500 && (a.MaterialType == "book" || a.MaterialType == "article" || a.MaterialType == "blog")
 }
 
 func saveAudibleSubjects(ctx context.Context, tx *sql.Tx, user uint, id int64, ids []int64) error {
@@ -98,7 +99,7 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 	user := libraryUser(r)
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodGet {
-		rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT a.id,a.title,COALESCE(b.author,''),COALESCE(a.material_type,''),COALESCE(a.subject_id,0),COALESCE(a.cover_image_path,c.cover_image_path,'') FROM audibles a LEFT JOIN courses c ON c.id=a.source_virtual_id LEFT JOIN content_links l ON l.audible_id=a.id AND l.user_id=a.user_id LEFT JOIN books b ON b.id=l.book_id AND b.user_id=a.user_id AND b.review_required=0 WHERE a.user_id=? ORDER BY a.created_at DESC,a.id DESC`, user)
+		rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT a.id,a.title,a.author,COALESCE(a.material_type,''),COALESCE(a.subject_id,0),COALESCE(a.cover_image_path,c.cover_image_path,'') FROM audibles a LEFT JOIN courses c ON c.id=a.source_virtual_id WHERE a.user_id=? ORDER BY a.created_at DESC,a.id DESC`, user)
 		if err != nil {
 			sendJobResponse(w, 500, nil, "Could not load audibles")
 			return
@@ -109,6 +110,7 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 			if err = rows.Scan(&a.ID, &a.Title, &a.Author, &a.MaterialType, &a.SubjectID, &a.CoverImagePath); err != nil {
 				break
 			}
+			a.AuthorReviewRequired = strings.TrimSpace(a.Author) == ""
 			items = append(items, a)
 		}
 		if err == nil {
@@ -188,9 +190,9 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		subjectIDs = append(subjectIDs, subject)
 	}
-	a := audible{Title: title, MaterialType: r.FormValue("materialType"), SubjectIDs: subjectIDs}
+	a := audible{Title: title, Author: strings.TrimSpace(r.FormValue("author")), MaterialType: r.FormValue("materialType"), SubjectIDs: subjectIDs}
 	if !validAudibleMetadata(a) {
-		sendJobResponse(w, 400, nil, "Choose a title and valid material type")
+		sendJobResponse(w, 400, nil, "Choose a title and valid material type; author must be at most 500 characters")
 		return
 	}
 	header := make([]byte, 512)
@@ -243,7 +245,7 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	result, err := tx.ExecContext(r.Context(), `INSERT INTO audibles (user_id,title,material_type,storage_key,media_type) VALUES (?,?,?,?,?)`, user, a.Title, a.MaterialType, key, media)
+	result, err := tx.ExecContext(r.Context(), `INSERT INTO audibles (user_id,title,author,material_type,storage_key,media_type) VALUES (?,?,?,?,?,?)`, user, a.Title, a.Author, a.MaterialType, key, media)
 	if err != nil {
 		os.Remove(path)
 		sendJobResponse(w, 500, nil, "Could not create audible")
@@ -277,6 +279,7 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 500, nil, "Could not create audible")
 		return
 	}
+	a.AuthorReviewRequired = a.Author == ""
 	sendJobResponse(w, 201, a, "")
 }
 
@@ -326,8 +329,9 @@ func AudibleHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.Title = strings.TrimSpace(a.Title)
+	a.Author = strings.TrimSpace(a.Author)
 	if !validAudibleMetadata(a) {
-		sendJobResponse(w, 400, nil, "Choose a title and valid material type")
+		sendJobResponse(w, 400, nil, "Choose a title and valid material type; author must be at most 500 characters")
 		return
 	}
 	ids := a.SubjectIDs
@@ -363,7 +367,7 @@ func AudibleHandler(w http.ResponseWriter, r *http.Request) {
 		primary = ids[0]
 		a.SubjectID = ids[0]
 	}
-	_, err = tx.ExecContext(r.Context(), `UPDATE audibles SET title=?,material_type=?,subject_id=? WHERE id=? AND user_id=?`, a.Title, a.MaterialType, primary, id, user)
+	_, err = tx.ExecContext(r.Context(), `UPDATE audibles SET title=?,author=?,material_type=?,subject_id=? WHERE id=? AND user_id=?`, a.Title, a.Author, a.MaterialType, primary, id, user)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not update audible")
 		return
@@ -373,6 +377,7 @@ func AudibleHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.ID = id
+	a.AuthorReviewRequired = a.Author == ""
 	sendJobResponse(w, 200, a, "")
 }
 

@@ -6,11 +6,18 @@ up MySQL and drain running creation jobs before deploying. Run only one applicat
 instance: the existing startup recovery marks running jobs interrupted and is not
 safe for rolling multi-instance deployments.
 
-The Create page shows the signed-in user's course, Virtual, and book jobs across
+The Create page shows the signed-in user's course, Virtual, book, Virtual narration,
+and Audible-from-link jobs across
 browser tabs and devices. Jobs are claimed in submission order per user, with at
 most one running job per user and three workers globally. A Virtual waiting for
 external cleanup occupies its user's slot until the callback arrives or times out.
 The panel polls every five seconds. Finished history is currently not paginated.
+Virtual narrations retain their independent workers and run immediately rather than
+waiting for a creation worker slot. Their existing progress and errors appear in the
+panel; open the Virtual to retry a failed narration. Dismiss hides a finished narration
+entry without deleting its audio. Migration 0031 adds narration history dismissal.
+Audible link narrations also run independently, report progress, and can be dismissed
+after completion or failure. Submit the link again to retry a failed job.
 
 Book cover photos and references use the same backend workflow. Oversized JPEG/PNG
 cover photos are compressed locally in the browser before upload; the server still
@@ -42,7 +49,7 @@ completed, and dismissed failed uploads are removed by the periodic cleanup.
 Back up both MySQL and the private upload directory. Existing library image quotas
 and cleanup apply; active book-job checkpoint images are protected from expiry.
 
-Audible creation, Tanjreen imports, Virtual narration and existing-content cleanup
+Manual Audible creation, Tanjreen ZIP imports and existing-content cleanup
 still use their existing separate workflows and do not yet appear in this queue.
 The optional Virtual created by a Tanjreen import uses the existing course-job queue
 and therefore is visible here.

@@ -458,7 +458,7 @@ func ListSharedCourses(userId uint) ([]Course, error) {
 
 	// (b) courses owned by others where I am an accepted collaborator.
 	collabRows, err := ModelsRepo.DB.Conn.Query(`
-		SELECT c.id, c.user_id, c.title, c.cover_image_path, c.language, c.source, c.material_type, c.created_at, u.username,
+		SELECT c.id, c.user_id, c.title, c.cover_image_path, c.language, c.source, c.material_type, c.created_at, u.username, c.author,
 		       COALESCE(v.revision, ''), COALESCE(v.word_index, 0), COALESCE(v.word_count, 0)
 		FROM course_collaborators cc
 		JOIN courses c ON c.id = cc.course_id
@@ -510,9 +510,10 @@ func ListSharedCourses(userId uint) ([]Course, error) {
 			materialType sql.NullString
 			createdAt    time.Time
 			ownerName    string
+			author       string
 			checkpoint   VirtualCheckpoint
 		)
-		if err := collabRows.Scan(&databaseID, &ownerId, &title, &cover, &language, &source, &materialType, &createdAt, &ownerName, &checkpoint.Revision, &checkpoint.WordIndex, &checkpoint.WordCount); err != nil {
+		if err := collabRows.Scan(&databaseID, &ownerId, &title, &cover, &language, &source, &materialType, &createdAt, &ownerName, &author, &checkpoint.Revision, &checkpoint.WordIndex, &checkpoint.WordCount); err != nil {
 			return nil, fmt.Errorf("failed to scan collaborated course: %w", err)
 		}
 
@@ -539,22 +540,25 @@ func ListSharedCourses(userId uint) ([]Course, error) {
 		}
 
 		shared = append(shared, Course{
-			DatabaseID:        databaseID,
-			ID:                folderName,
-			Name:              displayName,
-			CoverImagePath:    cover.String,
-			NarrationURL:      narrationURL,
-			Language:          language.String,
-			Source:            src,
-			MaterialType:      materialType.String,
-			TotalChapters:     total,
-			ReadChapters:      readCount,
-			CheckpointPercent: checkpointPercent,
-			CreatedAt:         createdAt,
-			LastReadAt:        lastReadAts[folderName],
-			CompletedAt:       completedAt,
-			Role:              CourseRoleCollaborator,
-			Owner:             ownerName,
+			DatabaseID:           databaseID,
+			ID:                   folderName,
+			Name:                 displayName,
+			CoverImagePath:       cover.String,
+			NarrationURL:         narrationURL,
+			Language:             language.String,
+			Source:               src,
+			MaterialType:         materialType.String,
+			Author:               author,
+			AuthorReviewRequired: IsVirtualSource(src) && strings.TrimSpace(author) == "",
+			TotalChapters:        total,
+			ReadChapters:         readCount,
+			CheckpointPercent:    checkpointPercent,
+			WordCount:            research.readableWordCount(),
+			CreatedAt:            createdAt,
+			LastReadAt:           lastReadAts[folderName],
+			CompletedAt:          completedAt,
+			Role:                 CourseRoleCollaborator,
+			Owner:                ownerName,
 		})
 	}
 

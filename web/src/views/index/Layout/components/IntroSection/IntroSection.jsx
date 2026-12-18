@@ -61,6 +61,7 @@ export const IntroSection = () => {
   const [language, setLanguage] = useState(() => LANGUAGES.includes(saved.language) ? saved.language : "English");
   const [translateTo, setTranslateTo] = useState(() => LANGUAGES.includes(saved.translateTo) ? saved.translateTo : "");
   const [materialType, setMaterialType] = useState(() => VIRTUAL_MATERIAL_TYPES.includes(saved.materialType) ? saved.materialType : "");
+  const [author, setAuthor] = useState("");
   const [writingStyle, setWritingStyle] = useState(() => WRITING_STYLES.some((option) => option.value === saved.writingStyle) ? saved.writingStyle : "academic");
   const [searchWeb, setSearchWeb] = useState(() => saved.searchWeb === true);
   const [loading, setLoading] = useState(false);
@@ -197,7 +198,7 @@ export const IntroSection = () => {
     setLoading(true);
     const body = {
       source: mode === "ai" ? "ai" : mode === "pdf" ? "doc" : "web",
-      title: title.trim(), input: input.trim(), url: url.trim(), level,
+      title: title.trim(), author: mode === "ai" ? "" : author.trim(), input: input.trim(), url: url.trim(), level,
       language: mode === "ai" ? language : translateTo, translateTo: mode === "ai" ? "" : translateTo, cleanText: mode === "pdf" && cleanText, materialType: mode === "ai" ? "" : materialType, writingStyle, searchWeb, notifyEmail, autoSubjects,
       subjectIds: Array.from(selectedSubjects),
     };
@@ -213,6 +214,7 @@ export const IntroSection = () => {
         payload = new FormData();
         payload.append("file", pdfFile);
         payload.append("title", body.title);
+        payload.append("author", body.author);
         payload.append("language", body.language);
         payload.append("translateTo", body.translateTo);
         payload.append("cleanText", String(body.cleanText));
@@ -232,7 +234,7 @@ export const IntroSection = () => {
       removeStoredItem(FORM_STATE_KEY);
       setPdfFile(null);
       if (mode === "pdf") setCleanText(true);
-      if (mode !== "ai") setMaterialType("");
+      if (mode !== "ai") { setMaterialType(""); setAuthor(""); }
       showToast({ type: "success", message: `${virtuals ? "Virtual" : "Course"} queued. You can safely leave this page.` });
       await loadJobs();
     } catch (err) {
@@ -321,6 +323,8 @@ export const IntroSection = () => {
                   : "Optional title for this lesson"
               }
             />
+
+            {mode !== "ai" && <label className='block space-y-1'><span className='text-sm font-medium text-dr-text'>Author</span><Input maxLength={500} value={author} onChange={(event) => setAuthor(event.target.value)} placeholder='Author, if known' /><span className='text-xs text-dr-text-muted'>If unavailable, the Virtual will be marked to review.</span></label>}
 
             {mode === "ai" && (
               <TextArea

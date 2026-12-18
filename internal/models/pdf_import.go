@@ -67,6 +67,7 @@ func (r *Research) ExtractPDFSource(data []byte, progress func(phase, detail str
 	numPages := 0
 	if openErr == nil {
 		defer f.Close()
+		r.SourceAuthor = strings.TrimSpace(reader.Trailer().Key("Info").Key("Author").Text())
 		numPages = reader.NumPage()
 	}
 	nativePages := numPages > 0

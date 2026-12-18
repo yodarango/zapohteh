@@ -53,7 +53,8 @@ type Research struct {
 	SourceImages []SourceImage `json:"-"`
 	// SourceTitle is the title discovered during source extraction (e.g. the
 	// article title of a web page), used when the user did not provide one.
-	SourceTitle string `json:"-"`
+	SourceTitle  string `json:"-"`
+	SourceAuthor string `json:"-"`
 	// webSourceImages are queued until the final course folder is reserved.
 	webSourceImages []webImageRef
 	webSourceHost   string
@@ -128,23 +129,26 @@ func (r *Research) contentInstructions() string {
 // Course represents a researched topic. ID is its sanitized title (used in the
 // learn route) and Name is its Title Case version.
 type Course struct {
-	DatabaseID        int64      `json:"databaseId"`
-	ID                string     `json:"id"`
-	Name              string     `json:"name"`
-	CoverImagePath    string     `json:"coverImagePath"`
-	NarrationURL      string     `json:"narrationUrl,omitempty"`
-	Language          string     `json:"language"`
-	Source            string     `json:"source"`
-	MaterialType      string     `json:"materialType,omitempty"`
-	ReviewRequired    bool       `json:"reviewRequired"`
-	TotalChapters     int        `json:"totalChapters"`
-	ReadChapters      int        `json:"readChapters"`
-	CheckpointPercent int        `json:"checkpointPercent"`
-	IsRead            bool       `json:"isRead"`
-	Subjects          []Subject  `json:"subjects"`
-	CreatedAt         time.Time  `json:"createdAt"`
-	LastReadAt        *time.Time `json:"lastReadAt"`
-	CompletedAt       *time.Time `json:"completedAt"`
+	DatabaseID           int64      `json:"databaseId"`
+	ID                   string     `json:"id"`
+	Name                 string     `json:"name"`
+	CoverImagePath       string     `json:"coverImagePath"`
+	NarrationURL         string     `json:"narrationUrl,omitempty"`
+	Language             string     `json:"language"`
+	Source               string     `json:"source"`
+	MaterialType         string     `json:"materialType,omitempty"`
+	Author               string     `json:"author,omitempty"`
+	AuthorReviewRequired bool       `json:"authorReviewRequired"`
+	ReviewRequired       bool       `json:"reviewRequired"`
+	TotalChapters        int        `json:"totalChapters"`
+	ReadChapters         int        `json:"readChapters"`
+	CheckpointPercent    int        `json:"checkpointPercent"`
+	WordCount            int        `json:"wordCount"`
+	IsRead               bool       `json:"isRead"`
+	Subjects             []Subject  `json:"subjects"`
+	CreatedAt            time.Time  `json:"createdAt"`
+	LastReadAt           *time.Time `json:"lastReadAt"`
+	CompletedAt          *time.Time `json:"completedAt"`
 	// Role is set only by ListSharedCourses: "owner" for the caller's own shared
 	// courses, "collaborator" for courses shared with the caller.
 	Role string `json:"role,omitempty"`
@@ -194,6 +198,7 @@ func ListCourses(userId uint) ([]Course, error) {
 	languages := make(map[string]string)
 	sources := make(map[string]string)
 	materialTypes := make(map[string]string)
+	authors := make(map[string]string)
 	databaseIDs := make(map[string]int64)
 	reviewRequired := make(map[string]bool)
 	checkpoints := make(map[string]VirtualCheckpoint)
@@ -222,7 +227,7 @@ func ListCourses(userId uint) ([]Course, error) {
 		rows, err := ModelsRepo.DB.Conn.Query(
 			`SELECT c.id, c.title, c.cover_image_path, c.created_at, c.completed_at, c.language, c.source, c.material_type,
 			 COALESCE(v.revision, ''), COALESCE(v.word_index, 0), COALESCE(v.word_count, 0),
-			 (d.course_id IS NOT NULL), c.review_required
+			 (d.course_id IS NOT NULL), c.review_required, c.author
 			 FROM courses c LEFT JOIN virtual_checkpoints v ON v.course_id = c.id AND v.user_id = c.user_id
 			 LEFT JOIN course_documents d ON d.course_id = c.id
 			 WHERE c.user_id = ?`,
@@ -243,7 +248,8 @@ func ListCourses(userId uint) ([]Course, error) {
 			var checkpoint VirtualCheckpoint
 			var hasDocument bool
 			var needsReview bool
-			if err := rows.Scan(&databaseID, &title, &path, &createdAt, &completedAt, &language, &source, &materialType, &checkpoint.Revision, &checkpoint.WordIndex, &checkpoint.WordCount, &hasDocument, &needsReview); err != nil {
+			var author string
+			if err := rows.Scan(&databaseID, &title, &path, &createdAt, &completedAt, &language, &source, &materialType, &checkpoint.Revision, &checkpoint.WordIndex, &checkpoint.WordCount, &hasDocument, &needsReview, &author); err != nil {
 				rows.Close()
 				return nil, fmt.Errorf("failed to scan course: %w", err)
 			}
@@ -253,6 +259,7 @@ func ListCourses(userId uint) ([]Course, error) {
 			}
 			databaseIDs[key] = databaseID
 			reviewRequired[key] = needsReview
+			authors[key] = author
 			if checkpoint.Revision != "" {
 				checkpoints[key] = checkpoint
 			}
@@ -328,6 +335,7 @@ func ListCourses(userId uint) ([]Course, error) {
 	courses := make([]Course, 0, len(names))
 	for _, name := range names {
 		research := Research{UserID: userId, Title: name}
+		wordCount := research.readableWordCount()
 		total := research.countVisibleChapters()
 		readCount := countVisibleReadChapters(readIndices[name], total)
 		completedAt := completedAts[name]
@@ -350,23 +358,26 @@ func ListCourses(userId uint) ([]Course, error) {
 			displayName = utils.ImportedTitleCase(name)
 		}
 		courses = append(courses, Course{
-			DatabaseID:        databaseIDs[name],
-			ID:                name,
-			Name:              displayName,
-			CoverImagePath:    coverPaths[name],
-			NarrationURL:      narrationURL,
-			Language:          languages[name],
-			Source:            source,
-			MaterialType:      materialTypes[name],
-			ReviewRequired:    reviewRequired[name],
-			TotalChapters:     total,
-			ReadChapters:      readCount,
-			CheckpointPercent: checkpointPercent,
-			IsRead:            readAssets[databaseIDs[name]],
-			Subjects:          subjectMap[name],
-			CreatedAt:         createdAts[name],
-			LastReadAt:        lastReadAts[name],
-			CompletedAt:       completedAt,
+			DatabaseID:           databaseIDs[name],
+			ID:                   name,
+			Name:                 displayName,
+			CoverImagePath:       coverPaths[name],
+			NarrationURL:         narrationURL,
+			Language:             languages[name],
+			Source:               source,
+			MaterialType:         materialTypes[name],
+			Author:               authors[name],
+			AuthorReviewRequired: IsVirtualSource(source) && strings.TrimSpace(authors[name]) == "",
+			ReviewRequired:       reviewRequired[name],
+			TotalChapters:        total,
+			ReadChapters:         readCount,
+			CheckpointPercent:    checkpointPercent,
+			WordCount:            wordCount,
+			IsRead:               readAssets[databaseIDs[name]],
+			Subjects:             subjectMap[name],
+			CreatedAt:            createdAts[name],
+			LastReadAt:           lastReadAts[name],
+			CompletedAt:          completedAt,
 		})
 	}
 
