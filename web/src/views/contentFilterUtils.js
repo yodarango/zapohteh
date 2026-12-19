@@ -1,11 +1,13 @@
 import { descendantIds } from "./library/libraryApi";
 
+export const CONTENT_FILTER_KEYS = ["date created", "date started", "date finished", "subject category", "title", "author", "status"];
+
 const keys = {
   "date created": "created", created: "created",
   "date started": "started", started: "started",
   "date finished": "finished", finished: "finished",
   "subject category": "subject", subject: "subject", category: "subject",
-  title: "title", author: "author", status: "status",
+  title: "title", author: "author", status: "status", sort: "sort",
 };
 
 export function parseContentFilters(query) {
@@ -20,14 +22,15 @@ export function parseContentFilters(query) {
 const normalized = (value) => String(value || "").trim().toLocaleLowerCase();
 const statusName = (value) => normalized(value).replace(/[-_]+/g, " ").replace(/\s+/g, " ");
 
-export function matchesContentFilters(item, filters, subjects = []) {
+export function matchesContentFilters(item, filters, subjects = [], { allowSort = false } = {}) {
   return filters.every(({ key, value }) => {
     const wanted = normalized(value);
     if (!wanted) return true;
+    if (key === "sort") return allowSort;
     if (key === "invalid") return false;
     if (key === "search") return [item.title, item.author].some((text) => normalized(text).includes(wanted));
     if (key === "title") return normalized(item.title).includes(wanted);
-    if (key === "author") return normalized(item.author).startsWith(wanted);
+    if (key === "author") return normalized(item.author).includes(wanted);
     if (key === "subject") {
       const all = [...subjects];
       for (const subject of item.subjects || []) if (!all.some((entry) => entry.id === subject.id)) all.push(subject);
@@ -48,6 +51,49 @@ export function matchesContentFilters(item, filters, subjects = []) {
     if (Number.isNaN(localDate.getTime())) return false;
     const formatted = `${localDate.getFullYear()}-${String(localDate.getMonth() + 1).padStart(2, "0")}-${String(localDate.getDate()).padStart(2, "0")}`;
     return formatted.startsWith(wanted);
+  });
+}
+
+const sortFields = {
+  date: "createdAt", created: "createdAt", "date created": "createdAt",
+  started: "startedAt", "date started": "startedAt",
+  finished: "finishedAt", "date finished": "finishedAt",
+  "last read": "lastReadAt", lastread: "lastReadAt",
+  name: "name", title: "name", author: "author",
+};
+
+export function parseContentSorts(filters) {
+  return filters.filter((filter) => filter.key === "sort" && filter.value.trim()).map((filter) => {
+    const match = normalized(filter.value).match(/^([a-z ]+?)(?:\s*:\s*|\s+)(asc|desc)$/);
+    const field = match && sortFields[match[1].trim().replace(/\s+/g, " ")];
+    return { ...filter, field: field || null, direction: match?.[2] || null };
+  });
+}
+
+// Earlier sort clauses take precedence; later clauses break ties. Missing values
+// always sort last, and equal items retain their original order.
+export function sortContentItems(items, sorts) {
+  const active = sorts.filter((sort) => sort.field);
+  if (!active.length) return [...items];
+  const textFields = new Set(["name", "author"]);
+  return [...items].sort((a, b) => {
+    for (const { field, direction } of active) {
+      const asText = textFields.has(field);
+      const getValue = (item) => {
+        const raw = field === "lastReadOrCreatedAt" ? (item.lastReadAt || item.createdAt) : item[field];
+        if (raw == null || raw === "") return null;
+        if (asText) return String(raw);
+        const date = Date.parse(raw);
+        return Number.isNaN(date) || date <= 0 ? null : date;
+      };
+      const left = getValue(a), right = getValue(b);
+      if (left == null && right == null) continue;
+      if (left == null) return 1;
+      if (right == null) return -1;
+      const comparison = asText ? left.localeCompare(right, undefined, { sensitivity: "base" }) : left - right;
+      if (comparison) return direction === "desc" ? -comparison : comparison;
+    }
+    return 0;
   });
 }
 

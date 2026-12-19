@@ -3,7 +3,6 @@ import { ContentRating, CompletionButton, ContentCardBadge, ContentCardLinks, Co
 import { Link } from "react-router-dom";
 import {
   Loading,
-  Select,
   Thumbnail,
   Tooltip,
   ConfirmationModal,
@@ -25,7 +24,7 @@ import { useAppContext } from "@views/context/appContextProvider";
 import { useContentFilters } from "../useContentFilters";
 import { FilterSyncStatus } from "../FilterSyncStatus";
 import { ContentFilters, ContentTabs } from "../ContentFilters";
-import { matchesContentFilters, parseContentFilters } from "../contentFilterUtils";
+import { matchesContentFilters, parseContentFilters, parseContentSorts, sortContentItems } from "../contentFilterUtils";
 
 // Soft background tints rotated across the course cards to echo the reference
 // design's colorful thumbnails.
@@ -221,9 +220,6 @@ export const CoursesView = ({ virtuals = false }) => {
   const createLabel = virtuals ? "Import a Virtual" : "Create a course";
   const { values: filters, update: updateFilter, ready: filtersReady, error: filterError, retry: retryFilters } = useContentFilters(library, { query: "", sortBy: virtuals ? "created" : "lastRead" });
   const query = typeof filters.query === "string" ? filters.query : "";
-  const sortBy = filters.sortBy;
-  const [materialTab, setMaterialTab] = useState("");
-  const hasFilters = !!query.trim() || (virtuals && !!materialTab);
 
   const { data: subjectsData } = useGet({ url: API_GET_SUBJECTS });
   const subjects = useMemo(() => subjectsData || [], [subjectsData]);
@@ -259,6 +255,8 @@ export const CoursesView = ({ virtuals = false }) => {
   // "all" lists every own course with filters; "shared" lists the courses that
   // involve collaborators (mine with accepted collaborators + shared with me)
   const [activeTab, setActiveTab] = useState("all");
+  const materialTab = virtuals && activeTab !== "all" && activeTab !== "shared" ? activeTab : "";
+  const hasFilters = !!query.trim() || !!materialTab;
 
   const {
     data: sharedData,
@@ -302,48 +300,20 @@ export const CoursesView = ({ virtuals = false }) => {
     }
   };
 
+  const parsed = parseContentFilters(query);
+  const sortClauses = parseContentSorts(parsed);
   const filterCourses = (list) => {
-    const parsed = parseContentFilters(query);
     return list.filter((course) => {
       const override = readOverrides[`id:${course.databaseId}`] ?? readOverrides[`topic:${course.id}`];
       const isRead = override?.completed ?? course.isRead;
       const finishedAt = override ? (isRead ? (course.finishedAt || override.finishedAt) : null) : course.finishedAt;
-      return (!virtuals || !materialTab || course.materialType === materialTab) && matchesContentFilters({ ...course, title: course.name, isRead, finishedAt, started: course.readingStarted, subjectIds: (course.subjects || []).map((subject) => subject.id) }, parsed, subjects);
+      return (!virtuals || !materialTab || course.materialType === materialTab) && matchesContentFilters({ ...course, title: course.name, isRead, finishedAt, started: course.readingStarted, subjectIds: (course.subjects || []).map((subject) => subject.id) }, parsed, subjects, { allowSort: true });
     });
   };
-  const sortedCourses = (() => {
-    const sorted = filterCourses(courses);
-    switch (sortBy) {
-      case "title":
-        sorted.sort((a, b) => a.name.localeCompare(b.name));
-        break;
-      case "created":
-        sorted.sort((a, b) => {
-          const aDate = a.createdAt ? new Date(a.createdAt) : new Date(0);
-          const bDate = b.createdAt ? new Date(b.createdAt) : new Date(0);
-          return bDate - aDate;
-        });
-        break;
-      case "lastRead":
-      default:
-        sorted.sort((a, b) => {
-          const aDate = a.lastReadAt
-            ? new Date(a.lastReadAt)
-            : a.createdAt
-              ? new Date(a.createdAt)
-              : new Date(0);
-          const bDate = b.lastReadAt
-            ? new Date(b.lastReadAt)
-            : b.createdAt
-              ? new Date(b.createdAt)
-              : new Date(0);
-          return bDate - aDate;
-        });
-        break;
-    }
-    return sorted;
-  })();
-  const filteredShared = filterCourses(sharedCourses);
+  const defaultSort = [{ field: virtuals ? "createdAt" : "lastReadOrCreatedAt", direction: "desc" }];
+  const sorts = sortClauses.some((sort) => sort.field) ? sortClauses : filters.sortBy === "title" ? [{ field: "name", direction: "asc" }] : filters.sortBy === "created" ? [{ field: "createdAt", direction: "desc" }] : defaultSort;
+  const sortedCourses = sortContentItems(filterCourses(courses), sorts);
+  const filteredShared = sortContentItems(filterCourses(sharedCourses), sorts);
 
   useEffect(() => {
     if (error) {
@@ -401,46 +371,10 @@ export const CoursesView = ({ virtuals = false }) => {
             {virtuals ? "Read and annotate your imported PDFs and web articles." : "Your AI-generated lessons."}
           </p>
         </div>
-        {activeTab === "all" && (
-          <div className='flex items-center gap-2'>
-            <span className='text-sm text-dr-text-muted'>Sort by</span>
-            <Select
-              value={sortBy}
-              onChange={(val) => updateFilter("sortBy", val)}
-              options={[
-                ...(!virtuals ? [{ value: "lastRead", label: "Last read" }] : []),
-                { value: "title", label: "Title" },
-                { value: "created", label: "Date created" },
-              ]}
-              className='min-w-[9rem]'
-            />
-          </div>
-        )}
       </div>
 
-      {/* All / Shared tab pills */}
-      <div className='mb-6 flex gap-3'>
-        {[
-          { value: "all", label: "All" },
-          { value: "shared", label: "Shared" },
-        ].map((tab) => (
-          <button
-            key={tab.value}
-            type='button'
-            onClick={() => setActiveTab(tab.value)}
-            className={`rounded-xl border px-4 py-2 text-sm font-medium transition-colors ${
-              activeTab === tab.value
-                ? "border-dr-accent bg-dr-accent-light text-dr-accent"
-                : "border-dr-border text-dr-text-muted hover:border-dr-accent/50"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {virtuals && <div className='mb-4'><ContentTabs label='Virtual type' value={materialTab} onChange={setMaterialTab} options={[{ value: "", label: "All" }, ...VIRTUAL_MATERIAL_TYPES.map((type) => ({ value: type, label: type[0].toUpperCase() + type.slice(1) }))]} /></div>}
-      <div className='mb-4'><ContentFilters label={virtuals ? "Filter virtuals" : "Filter courses"} value={query} onChange={(value) => updateFilter("query", value)} /></div>
+      <div className='mb-6'><ContentTabs label={virtuals ? "Virtual categories" : "Course visibility"} value={activeTab} onChange={setActiveTab} options={[{ value: "all", label: "All" }, ...(virtuals ? VIRTUAL_MATERIAL_TYPES.map((type) => ({ value: type, label: type[0].toUpperCase() + type.slice(1) })) : []), { value: "shared", label: "Shared" }]} /></div>
+      <div className='mb-4'><ContentFilters label={virtuals ? "Filter virtuals" : "Filter courses"} value={query} onChange={(value) => updateFilter("query", value)} allowSort /></div>
       <FilterSyncStatus error={filterError} retry={retryFilters} />
 
       {activeTab === "shared" && (
@@ -481,7 +415,7 @@ export const CoursesView = ({ virtuals = false }) => {
         </>
       )}
 
-      {activeTab === "all" && (
+      {activeTab !== "shared" && (
         <>
       {loading && (
         <div className='flex justify-center py-20'>
