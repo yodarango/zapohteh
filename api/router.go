@@ -2008,6 +2008,20 @@ func ListChatModels(w http.ResponseWriter, r *http.Request) {
 
 // ListChatConversations returns the user's private conversations for a lesson.
 func ListChatConversations(w http.ResponseWriter, r *http.Request) {
+	if rawID := r.URL.Query().Get("bookId"); rawID != "" {
+		id, err := strconv.ParseInt(rawID, 10, 64)
+		if err != nil || id <= 0 {
+			sendJobResponse(w, http.StatusBadRequest, nil, "Invalid book ID")
+			return
+		}
+		items, err := models.BookChatConversations(r.Context(), libraryUser(r), id)
+		if err != nil {
+			sendJobResponse(w, http.StatusBadRequest, nil, "Could not load book conversations")
+			return
+		}
+		sendJobResponse(w, http.StatusOK, items, "")
+		return
+	}
 	course := strings.TrimSpace(r.URL.Query().Get("course"))
 	if course == "" {
 		sendJobResponse(w, http.StatusBadRequest, nil, "course is required")
@@ -2024,6 +2038,7 @@ func ListChatConversations(w http.ResponseWriter, r *http.Request) {
 // ChatTokenCount reports the prospective request's input usage without saving it.
 func ChatTokenCount(w http.ResponseWriter, r *http.Request) {
 	var payload struct {
+		BookID         int64  `json:"bookId"`
 		Course         string `json:"course"`
 		Chapter        string `json:"chapter"`
 		Content        string `json:"content"`
@@ -2031,11 +2046,17 @@ func ChatTokenCount(w http.ResponseWriter, r *http.Request) {
 		Model          string `json:"model"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || strings.TrimSpace(payload.Course) == "" {
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.BookID < 0 || (payload.BookID == 0 && strings.TrimSpace(payload.Course) == "") {
 		sendJobResponse(w, http.StatusBadRequest, nil, "Invalid token count request")
 		return
 	}
-	usage, err := models.ChatTokenCount(r.Context(), libraryUser(r), payload.Course, payload.Chapter, payload.Content, payload.ConversationID, payload.Model)
+	var usage *models.ChatTokenUsage
+	var err error
+	if payload.BookID > 0 {
+		usage, err = models.BookChatTokenCount(r.Context(), libraryUser(r), payload.BookID, payload.Content, payload.ConversationID, payload.Model)
+	} else {
+		usage, err = models.ChatTokenCount(r.Context(), libraryUser(r), payload.Course, payload.Chapter, payload.Content, payload.ConversationID, payload.Model)
+	}
 	if err != nil {
 		sendJobResponse(w, http.StatusBadGateway, nil, "Could not count chat tokens")
 		return
@@ -2055,6 +2076,20 @@ func GetChatMessages(w http.ResponseWriter, r *http.Request) {
 		httpResponse.Success = false
 		httpResponse.Data = nil
 		httpResponse.Send(w)
+		return
+	}
+	if rawID := r.URL.Query().Get("bookId"); rawID != "" {
+		id, err := strconv.ParseInt(rawID, 10, 64)
+		if err != nil || id <= 0 {
+			sendJobResponse(w, http.StatusBadRequest, nil, "Invalid book ID")
+			return
+		}
+		messages, err := models.BookChatMessages(r.Context(), authUser.Id, id, r.URL.Query().Get("conversationId"))
+		if err != nil {
+			sendJobResponse(w, http.StatusBadRequest, nil, "Could not load book chat history")
+			return
+		}
+		sendJobResponse(w, http.StatusOK, messages, "")
 		return
 	}
 
@@ -2098,6 +2133,7 @@ func CreateChatMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var payload struct {
+		BookID         int64  `json:"bookId"`
 		Course         string `json:"course"`
 		Chapter        string `json:"chapter"`
 		Content        string `json:"content"`
@@ -2113,7 +2149,7 @@ func CreateChatMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if payload.Course == "" || payload.Content == "" {
+	if payload.BookID < 0 || (payload.BookID == 0 && payload.Course == "") || strings.TrimSpace(payload.Content) == "" {
 		httpResponse.Error = "course and content are required"
 		httpResponse.Success = false
 		httpResponse.Data = nil
@@ -2125,7 +2161,13 @@ func CreateChatMessage(w http.ResponseWriter, r *http.Request) {
 		payload.Chapter = "generic"
 	}
 
-	msg, err := models.AskChat(r.Context(), authUser.Id, payload.Course, payload.Chapter, payload.Content, payload.ConversationID, payload.Model)
+	var msg *models.ChatMessage
+	var err error
+	if payload.BookID > 0 {
+		msg, err = models.AskBookChat(r.Context(), authUser.Id, payload.BookID, payload.Content, payload.ConversationID, payload.Model)
+	} else {
+		msg, err = models.AskChat(r.Context(), authUser.Id, payload.Course, payload.Chapter, payload.Content, payload.ConversationID, payload.Model)
+	}
 	if err != nil {
 		httpResponse.Error = fmt.Sprintf("%v", err)
 		httpResponse.Success = false

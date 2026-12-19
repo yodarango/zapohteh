@@ -1,17 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useMatch, useNavigate, useSearchParams } from "react-router-dom";
 import { ROUTE_CREATE, ROUTE_LIBRARY_BOOKS, ROUTE_LIBRARY_LISTS, bookPath } from "@constants";
 import { Button, Select } from "@ds";
 import { CompletionButton, ContentRating, ContentCardBadge, ContentCardLinks, ContentDuration, useContentCardLinks } from "@components/shared";
-import { SubjectFilter } from "@components/shared/SubjectFilter";
 import { GroupForm } from "./GroupForm";
 import { BookEditDialog } from "./BookEditDialog";
-import { LibraryDialog, libraryControl } from "./LibraryDialog";
+import { LibraryDialog } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
-import { descendantIds, libraryRequest } from "./libraryApi";
+import { libraryRequest } from "./libraryApi";
 import { useAppContext } from "@views/context/appContextProvider";
 import { useContentFilters } from "../useContentFilters";
 import { FilterSyncStatus } from "../FilterSyncStatus";
+import { ContentFilters, ContentTabs } from "../ContentFilters";
+import { matchesContentFilters, parseContentFilters } from "../contentFilterUtils";
 
 const empty = { books: [], categories: [], lists: [], icons: [] };
 
@@ -21,30 +22,22 @@ export function LibraryView() {
   const linkGroups = useContentCardLinks();
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = useMatch(ROUTE_LIBRARY_LISTS) ? "lists" : "books";
-  const { values: filters, update: updateFilter, ready: filtersReady, error: filterError, retry: retryFilters } = useContentFilters("books", { query: "", category: "", list: "", location: "", readingState: "all", sort: "recent" });
+  const { values: filters, update: updateFilter, ready: filtersReady, error: filterError, retry: retryFilters } = useContentFilters("books", { query: "", sort: "recent" });
   const listParam = searchParams.get("list");
-  const list = listParam ?? filters.list;
+  const list = listParam ?? "";
   const setList = (value) => {
-    updateFilter("list", value);
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
-      if (value) next.set("list", value);
-      else next.delete("list");
+      next.set("list", value);
       return next;
     });
   };
-  useEffect(() => {
-    if (filtersReady && listParam !== null && listParam !== filters.list) updateFilter("list", listParam);
-  }, [filtersReady, listParam, filters.list, updateFilter]);
   const [data, setData] = useState(empty);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const { query, category, location, readingState, sort } = filters;
+  const { query, sort } = filters;
   const setQuery = (value) => updateFilter("query", value);
-  const setCategory = (value) => updateFilter("category", value);
-  const setLocation = (value) => updateFilter("location", value);
-  const setReadingState = (value) => updateFilter("readingState", value);
   const setSort = (value) => updateFilter("sort", value);
   const [editor, setEditor] = useState(null);
   const [deleting, setDeleting] = useState(null);
@@ -53,7 +46,6 @@ export function LibraryView() {
   const [reviewing, setReviewing] = useState(null);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewError, setReviewError] = useState("");
-  const completionTimers = useRef(new Map());
 
   const load = useCallback(async (signal) => {
     setLoading(true);
@@ -73,24 +65,13 @@ export function LibraryView() {
   }, [load]);
 
   useEffect(() => {
-    const timers = completionTimers.current;
     const sync = (event) => {
       if (event.detail.kind !== "book") return;
-      const { id, completed, started, currentPage, totalPages } = event.detail;
-      clearTimeout(timers.get(id));
-      const apply = () => {
-        timers.delete(id);
-        setData((current) => ({ ...current, books: current.books.map((book) => String(book.id) === String(id) ? { ...book, isRead: completed, readingStarted: started ?? book.readingStarted, currentPage: currentPage ?? book.currentPage, totalPages: totalPages === undefined ? book.totalPages : totalPages } : book) }));
-      };
-      if (completed && readingState === "in-progress" && event.detail.firstCompletion) timers.set(id, setTimeout(apply, 3500));
-      else apply();
+      const { id, completed, started, currentPage, totalPages, firstCompletion } = event.detail;
+      setData((current) => ({ ...current, books: current.books.map((book) => String(book.id) === String(id) ? { ...book, isRead: completed, finishedAt: completed ? (book.finishedAt || (firstCompletion ? new Date().toISOString() : null)) : null, startedAt: started && !book.readingStarted ? new Date().toISOString() : book.startedAt, readingStarted: started ?? book.readingStarted, currentPage: currentPage ?? book.currentPage, totalPages: totalPages === undefined ? book.totalPages : totalPages } : book) }));
     };
     window.addEventListener("asset-completion-saved", sync);
     return () => window.removeEventListener("asset-completion-saved", sync);
-  }, [readingState]);
-  useEffect(() => {
-    const timers = completionTimers.current;
-    return () => timers.forEach(clearTimeout);
   }, []);
 
   const saved = () => {
@@ -98,34 +79,13 @@ export function LibraryView() {
     setNotice("Saved to My Library.");
     load();
   };
-  const hasFilters = Boolean(query || category || list || location || readingState !== "all");
-  const locations = [
-    ...new Set(data.books.map((book) => book.location).filter(Boolean)),
-  ].sort((a, b) => a.localeCompare(b));
   const filtered = useMemo(() => {
-    const descendants = category
-      ? descendantIds(category, data.categories)
-      : null;
-    const search = query.trim().toLocaleLowerCase();
+    const parsed = parseContentFilters(query);
     return data.books
       .filter(
         (book) =>
-          (!search ||
-            [
-              book.title,
-              book.author,
-              book.description,
-              book.isbn,
-              book.location,
-            ].some((value) => value.toLocaleLowerCase().includes(search))) &&
-          (!descendants ||
-            book.categoryIds.some((id) => descendants.has(id))) &&
           (!list || book.listIds.includes(Number(list))) &&
-          (readingState === "all" || (book.isRead ? "finished" : book.readingStarted ? "in-progress" : "not-started") === readingState) &&
-          (!location ||
-            (location === "__none__"
-              ? !book.location
-              : book.location === location)),
+          matchesContentFilters({ ...book, subjectIds: book.categoryIds, started: book.readingStarted }, parsed, data.categories),
       )
       .sort((a, b) =>
         sort === "title"
@@ -134,7 +94,7 @@ export function LibraryView() {
             ? a.author.localeCompare(b.author)
             : b.id - a.id,
       );
-  }, [data, query, category, list, location, sort, readingState]);
+  }, [data, query, list, sort]);
 
   const remove = async () => {
     if (busy || !deleting) return;
@@ -245,60 +205,9 @@ export function LibraryView() {
       ) : tab === "books" ? (
         <div>
           <section className='min-w-0 space-y-4'>
+            <ContentTabs label='Book lists' value={list} onChange={setList} options={[{ value: "", label: "All" }, ...data.lists.map((item) => ({ value: String(item.id), label: item.name }))]} />
+            <ContentFilters label='Filter books' value={query} onChange={setQuery} />
             <div className='flex flex-wrap gap-3'>
-              <input
-                type='search'
-                aria-label='Search books'
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder='Search title, author, ISBN, description…'
-                className={`${libraryControl} min-w-0`}
-              />
-              <SubjectFilter
-                subjects={data.categories}
-                selectedIds={category ? [Number(category)] : []}
-                onChange={(ids) => setCategory(ids.size ? String([...ids][0]) : "")}
-                multiple={false}
-                className='sm:w-48'
-              />
-              <Select
-                aria-label='Filter by lists'
-                placeholder='Lists'
-                value={list}
-                onChange={setList}
-                options={[
-                  { value: "", label: "All lists" },
-                  ...data.lists.map((item) => ({
-                    value: String(item.id),
-                    label: item.name,
-                    icon: item.icon,
-                  })),
-                ]}
-                className='sm:w-48'
-              />
-              <Select
-                aria-label='Filter by physical location'
-                value={location}
-                onChange={setLocation}
-                options={[
-                  { value: "", label: "All locations" },
-                  { value: "__none__", label: "No location" },
-                  ...locations.map((item) => ({ value: item, label: item })),
-                ]}
-                className='sm:w-48'
-              />
-              <Select
-                aria-label='Filter by read status'
-                value={readingState}
-                onChange={setReadingState}
-                options={[
-                  { value: "all", label: "All reading states" },
-                  { value: "not-started", label: "Not started" },
-                  { value: "in-progress", label: "In progress" },
-                  { value: "finished", label: "Finished" },
-                ]}
-                className='sm:w-48'
-              />
               <Select
                 aria-label='Sort books'
                 value={sort}
@@ -310,7 +219,6 @@ export function LibraryView() {
                 ]}
                 className='sm:w-40'
               />
-              {hasFilters && <button type='button' onClick={() => { setQuery(""); setCategory(""); setList(""); setLocation(""); setReadingState("all"); }} className='inline-flex cursor-pointer items-center gap-1 self-center border-0 bg-transparent p-0 text-sm font-medium text-dr-accent shadow-none hover:border-0 hover:bg-transparent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent'><ion-icon name='close-outline' aria-hidden='true' className='text-lg' />Clear</button>}
             </div>
             <p className='text-xs text-dr-text-muted'>
               {filtered.length} {filtered.length === 1 ? "book" : "books"} shown
@@ -423,7 +331,6 @@ export function LibraryView() {
                     <button
                       type='button'
                       onClick={() => {
-                        setCategory("");
                         navigate(`${ROUTE_LIBRARY_BOOKS}?list=${encodeURIComponent(item.id)}`);
                       }}
                       className='rounded-lg px-3 py-2 text-sm text-dr-accent'

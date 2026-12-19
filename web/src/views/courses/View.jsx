@@ -1,9 +1,8 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { ContentRating, CompletionButton, ContentCardBadge, ContentCardLinks, ContentDuration, useContentCardLinks, SubjectTagMarquee } from "@components/shared";
 import { Link } from "react-router-dom";
 import {
   Loading,
-  Input,
   Select,
   Thumbnail,
   Tooltip,
@@ -19,13 +18,14 @@ import {
   ROUTE_CREATE,
   lessonPath,
   isVirtualSource,
+  VIRTUAL_MATERIAL_TYPES,
 } from "@constants";
 import { useGet, formatLocalTime } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
-import { FilterDropdowns } from "../FilterDropdowns";
-import { useSyncedFilters } from "../useSyncedFilters";
+import { useContentFilters } from "../useContentFilters";
 import { FilterSyncStatus } from "../FilterSyncStatus";
-import { descendantIds } from "../library/libraryApi";
+import { ContentFilters, ContentTabs } from "../ContentFilters";
+import { matchesContentFilters, parseContentFilters } from "../contentFilterUtils";
 
 // Soft background tints rotated across the course cards to echo the reference
 // design's colorful thumbnails.
@@ -219,44 +219,16 @@ export const CoursesView = ({ virtuals = false }) => {
   const linkGroups = useContentCardLinks();
   const library = virtuals ? "virtuals" : "courses";
   const createLabel = virtuals ? "Import a Virtual" : "Create a course";
-  const {
-    query, setQuery, debouncedQuery,
-    selectedSubjects, setSelectedSubjects,
-    selectedStatus, setSelectedStatus,
-    unreadOnly, setUnreadOnly,
-    selectedYears, setSelectedYears,
-    selectedMonths, setSelectedMonths,
-    hasFilters, clearFilters, sortBy, setSortBy, ready: filtersReady, error: filterError, retry: retryFilters,
-  } = useSyncedFilters(library);
+  const { values: filters, update: updateFilter, ready: filtersReady, error: filterError, retry: retryFilters } = useContentFilters(library, { query: "", sortBy: virtuals ? "created" : "lastRead" });
+  const query = typeof filters.query === "string" ? filters.query : "";
+  const sortBy = filters.sortBy;
+  const [materialTab, setMaterialTab] = useState("");
+  const hasFilters = !!query.trim() || (virtuals && !!materialTab);
 
   const { data: subjectsData } = useGet({ url: API_GET_SUBJECTS });
   const subjects = useMemo(() => subjectsData || [], [subjectsData]);
 
-  const params = useMemo(() => {
-    const p = new URLSearchParams({ library });
-    if (debouncedQuery) p.set("search", debouncedQuery);
-    if (selectedSubjects.size > 0)
-      p.set("subjects", [...new Set([...selectedSubjects].flatMap((id) => [...descendantIds(id, subjects)]))].join(","));
-    if (!virtuals && selectedStatus) p.set("status", selectedStatus);
-    if (selectedYears.size > 0)
-      p.set("year", Array.from(selectedYears).join(","));
-    if (selectedMonths.size > 0)
-      p.set("month", Array.from(selectedMonths).join(","));
-    return p;
-  }, [
-    debouncedQuery,
-    selectedSubjects,
-    subjects,
-    selectedStatus,
-    selectedYears,
-    selectedMonths,
-    library,
-    virtuals,
-  ]);
-
-  const searchUrl = params.toString()
-    ? `${API_GET_COURSES}?${params.toString()}`
-    : API_GET_COURSES;
+  const searchUrl = `${API_GET_COURSES}?library=${library}`;
 
   const {
     data,
@@ -268,36 +240,18 @@ export const CoursesView = ({ virtuals = false }) => {
   });
   const courses = useMemo(() => data || [], [data]);
   const [readOverrides, setReadOverrides] = useState({});
-  const completionTimers = useRef(new Map());
 
   useEffect(() => {
-    const timers = completionTimers.current;
     const sync = (event) => {
       if (event.detail.kind !== (virtuals ? "virtual" : "course")) return;
-      const { id, topic, completed } = event.detail;
+      const { id, topic, completed, firstCompletion } = event.detail;
       const key = id != null ? `id:${id}` : `topic:${topic}`;
-      clearTimeout(timers.get(key));
-      const apply = () => {
-        timers.delete(key);
-        setReadOverrides((current) => ({ ...current, ...(id != null ? { [`id:${id}`]: completed } : {}), ...(topic ? { [`topic:${topic}`]: completed } : {}) }));
-      };
-      if (completed && unreadOnly) timers.set(key, setTimeout(apply, 3500));
-      else apply();
+      const override = { completed, finishedAt: completed && firstCompletion ? new Date().toISOString() : null };
+      setReadOverrides((current) => ({ ...current, [key]: override, ...(topic ? { [`topic:${topic}`]: override } : {}) }));
     };
     window.addEventListener("asset-completion-saved", sync);
     return () => window.removeEventListener("asset-completion-saved", sync);
-  }, [virtuals, unreadOnly]);
-  useEffect(() => {
-    const timers = completionTimers.current;
-    return () => timers.forEach(clearTimeout);
-  }, []);
-
-  // Fetch the full, unfiltered course list so year options remain available
-  // regardless of other active filters.
-  const { data: allCoursesData, refetch: refetchAllCourses } = useGet({
-    url: `${API_GET_COURSES}?library=${library}`,
-  });
-  const allCourses = useMemo(() => allCoursesData || [], [allCoursesData]);
+  }, [virtuals]);
 
   const [courseToDelete, setCourseToDelete] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -313,18 +267,6 @@ export const CoursesView = ({ virtuals = false }) => {
     refetch: refetchShared,
   } = useGet({ url: `${API_GET_SHARED_COURSES}?library=${library}`, avoidFirstFetch: true });
   const sharedCourses = useMemo(() => sharedData || [], [sharedData]);
-
-  useEffect(() => {
-    let timer;
-    const refresh = (event) => {
-      if (event.detail.kind !== "course") return;
-      if (!selectedStatus || activeTab !== "all") return;
-      clearTimeout(timer);
-      timer = setTimeout(refetchCourses, 3500);
-    };
-    window.addEventListener("asset-completion-saved", refresh);
-    return () => { clearTimeout(timer); window.removeEventListener("asset-completion-saved", refresh); };
-  }, [activeTab, selectedStatus, refetchCourses]);
 
   // fetch the shared list the first time the Shared tab is opened
   useEffect(() => {
@@ -360,8 +302,17 @@ export const CoursesView = ({ virtuals = false }) => {
     }
   };
 
-  const sortedCourses = useMemo(() => {
-    const sorted = courses.filter((course) => !unreadOnly || !(readOverrides[`id:${course.databaseId}`] ?? readOverrides[`topic:${course.id}`] ?? course.isRead));
+  const filterCourses = (list) => {
+    const parsed = parseContentFilters(query);
+    return list.filter((course) => {
+      const override = readOverrides[`id:${course.databaseId}`] ?? readOverrides[`topic:${course.id}`];
+      const isRead = override?.completed ?? course.isRead;
+      const finishedAt = override ? (isRead ? (course.finishedAt || override.finishedAt) : null) : course.finishedAt;
+      return (!virtuals || !materialTab || course.materialType === materialTab) && matchesContentFilters({ ...course, title: course.name, isRead, finishedAt, started: course.readingStarted, subjectIds: (course.subjects || []).map((subject) => subject.id) }, parsed, subjects);
+    });
+  };
+  const sortedCourses = (() => {
+    const sorted = filterCourses(courses);
     switch (sortBy) {
       case "title":
         sorted.sort((a, b) => a.name.localeCompare(b.name));
@@ -391,22 +342,14 @@ export const CoursesView = ({ virtuals = false }) => {
         break;
     }
     return sorted;
-  }, [courses, sortBy, unreadOnly, readOverrides]);
+  })();
+  const filteredShared = filterCourses(sharedCourses);
 
   useEffect(() => {
     if (error) {
       showToast({ type: "danger", message: String(error) });
     }
   }, [error, showToast]);
-
-  const availableYears = useMemo(() => {
-    const years = new Set();
-    allCourses.forEach((c) => {
-      const d = c.createdAt ? new Date(c.createdAt) : null;
-      if (d && !isNaN(d)) years.add(d.getFullYear());
-    });
-    return Array.from(years).sort((a, b) => a - b);
-  }, [allCourses]);
 
   const handleDelete = async () => {
     if (!courseToDelete) return;
@@ -427,7 +370,6 @@ export const CoursesView = ({ virtuals = false }) => {
       }
       showToast({ type: "success", message: "Course deleted" });
       refetchCourses();
-      refetchAllCourses();
       // keep the shared list in sync when deleting from the Shared tab
       if (sharedData) refetchShared();
     } catch (err) {
@@ -464,7 +406,7 @@ export const CoursesView = ({ virtuals = false }) => {
             <span className='text-sm text-dr-text-muted'>Sort by</span>
             <Select
               value={sortBy}
-              onChange={(val) => setSortBy(val)}
+              onChange={(val) => updateFilter("sortBy", val)}
               options={[
                 ...(!virtuals ? [{ value: "lastRead", label: "Last read" }] : []),
                 { value: "title", label: "Title" },
@@ -497,6 +439,10 @@ export const CoursesView = ({ virtuals = false }) => {
         ))}
       </div>
 
+      {virtuals && <div className='mb-4'><ContentTabs label='Virtual type' value={materialTab} onChange={setMaterialTab} options={[{ value: "", label: "All" }, ...VIRTUAL_MATERIAL_TYPES.map((type) => ({ value: type, label: type[0].toUpperCase() + type.slice(1) }))]} /></div>}
+      <div className='mb-4'><ContentFilters label={virtuals ? "Filter virtuals" : "Filter courses"} value={query} onChange={(value) => updateFilter("query", value)} /></div>
+      <FilterSyncStatus error={filterError} retry={retryFilters} />
+
       {activeTab === "shared" && (
         <>
           {sharedLoading && (
@@ -505,16 +451,15 @@ export const CoursesView = ({ virtuals = false }) => {
             </div>
           )}
 
-          {!sharedLoading && sharedCourses.length === 0 && (
+          {!sharedLoading && filteredShared.length === 0 && (
             <p className='py-20 text-center text-dr-text-muted'>
-              No shared lessons yet. Invite collaborators from a lesson page, or
-              accept an invitation from the notifications bell.
+              {sharedCourses.length ? "No shared items match these filters." : "No shared lessons yet. Invite collaborators from a lesson page, or accept an invitation from the notifications bell."}
             </p>
           )}
 
-          {!sharedLoading && sharedCourses.length > 0 && (
+          {!sharedLoading && filteredShared.length > 0 && (
             <div className='grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4'>
-              {sharedCourses.map((course, index) => (
+              {filteredShared.map((course, index) => (
                 <CourseCard
                   key={`${course.role || "owner"}-${course.id}`}
                   course={course}
@@ -538,33 +483,6 @@ export const CoursesView = ({ virtuals = false }) => {
 
       {activeTab === "all" && (
         <>
-      <div className='mb-4'>
-        <Input
-          placeholder={virtuals ? "Search Virtuals by title or author..." : "Search courses by title..."}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      </div>
-
-      <FilterSyncStatus error={filterError} retry={retryFilters} />
-      <FilterDropdowns
-        subjects={subjects}
-        availableYears={availableYears}
-        selectedSubjects={selectedSubjects}
-        setSelectedSubjects={setSelectedSubjects}
-        selectedStatus={selectedStatus}
-        showStatus={!virtuals}
-        setSelectedStatus={setSelectedStatus}
-        unreadOnly={unreadOnly}
-        setUnreadOnly={virtuals ? setUnreadOnly : undefined}
-        selectedYears={selectedYears}
-        setSelectedYears={setSelectedYears}
-        selectedMonths={selectedMonths}
-        setSelectedMonths={setSelectedMonths}
-        hasFilters={hasFilters}
-        clearFilters={clearFilters}
-      />
-
       {loading && (
         <div className='flex justify-center py-20'>
           <Loading size={40} />

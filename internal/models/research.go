@@ -149,6 +149,9 @@ type Course struct {
 	CreatedAt            time.Time  `json:"createdAt"`
 	LastReadAt           *time.Time `json:"lastReadAt"`
 	CompletedAt          *time.Time `json:"completedAt"`
+	StartedAt            *time.Time `json:"startedAt"`
+	FinishedAt           *time.Time `json:"finishedAt"`
+	ReadingStarted       bool       `json:"readingStarted"`
 	// Role is set only by ListSharedCourses: "owner" for the caller's own shared
 	// courses, "collaborator" for courses shared with the caller.
 	Role string `json:"role,omitempty"`
@@ -202,17 +205,22 @@ func ListCourses(userId uint) ([]Course, error) {
 	databaseIDs := make(map[string]int64)
 	reviewRequired := make(map[string]bool)
 	checkpoints := make(map[string]VirtualCheckpoint)
+	checkpointPresence := make(map[string]bool)
+	startedAts := make(map[string]*time.Time)
 	readAssets := make(map[int64]bool)
+	finishedAts := make(map[int64]*time.Time)
 	if ModelsRepo != nil && ModelsRepo.DB != nil && ModelsRepo.DB.Conn != nil {
-		rows, err := ModelsRepo.DB.Conn.Query("SELECT course_id FROM asset_read_status WHERE user_id=? AND course_id IS NOT NULL", userId)
+		rows, err := ModelsRepo.DB.Conn.Query("SELECT course_id, completed_at FROM asset_read_status WHERE user_id=? AND course_id IS NOT NULL", userId)
 		if err == nil {
 			for rows.Next() {
 				var id int64
-				if err := rows.Scan(&id); err != nil {
+				var completed time.Time
+				if err := rows.Scan(&id, &completed); err != nil {
 					rows.Close()
 					return nil, err
 				}
 				readAssets[id] = true
+				finishedAts[id] = &completed
 			}
 			if err := rows.Err(); err != nil {
 				rows.Close()
@@ -227,8 +235,9 @@ func ListCourses(userId uint) ([]Course, error) {
 		rows, err := ModelsRepo.DB.Conn.Query(
 			`SELECT c.id, c.title, c.cover_image_path, c.created_at, c.completed_at, c.language, c.source, c.material_type,
 			 COALESCE(v.revision, ''), COALESCE(v.word_index, 0), COALESCE(v.word_count, 0),
-			 (d.course_id IS NOT NULL), c.review_required, c.author
+			 (d.course_id IS NOT NULL), c.review_required, c.author, vs.started_at, (v.course_id IS NOT NULL OR vs.course_id IS NOT NULL)
 			 FROM courses c LEFT JOIN virtual_checkpoints v ON v.course_id = c.id AND v.user_id = c.user_id
+			 LEFT JOIN virtual_start_dates vs ON vs.course_id=c.id AND vs.user_id=c.user_id
 			 LEFT JOIN course_documents d ON d.course_id = c.id
 			 WHERE c.user_id = ?`,
 			userId,
@@ -249,7 +258,9 @@ func ListCourses(userId uint) ([]Course, error) {
 			var hasDocument bool
 			var needsReview bool
 			var author string
-			if err := rows.Scan(&databaseID, &title, &path, &createdAt, &completedAt, &language, &source, &materialType, &checkpoint.Revision, &checkpoint.WordIndex, &checkpoint.WordCount, &hasDocument, &needsReview, &author); err != nil {
+			var checkpointStarted sql.NullTime
+			var hasCheckpoint bool
+			if err := rows.Scan(&databaseID, &title, &path, &createdAt, &completedAt, &language, &source, &materialType, &checkpoint.Revision, &checkpoint.WordIndex, &checkpoint.WordCount, &hasDocument, &needsReview, &author, &checkpointStarted, &hasCheckpoint); err != nil {
 				rows.Close()
 				return nil, fmt.Errorf("failed to scan course: %w", err)
 			}
@@ -262,6 +273,13 @@ func ListCourses(userId uint) ([]Course, error) {
 			authors[key] = author
 			if checkpoint.Revision != "" {
 				checkpoints[key] = checkpoint
+			}
+			if hasCheckpoint {
+				checkpointPresence[key] = true
+			}
+			if checkpointStarted.Valid {
+				t := checkpointStarted.Time
+				startedAts[key] = &t
 			}
 			if path.Valid && path.String != "" {
 				coverPaths[key] = path.String
@@ -305,7 +323,7 @@ func ListCourses(userId uint) ([]Course, error) {
 		}
 
 		rows2, err2 := ModelsRepo.DB.Conn.Query(
-			"SELECT course_title, MAX(updated_at) FROM reading_progress WHERE user_id = ? AND is_read = 1 GROUP BY course_title",
+			"SELECT course_title, MAX(CASE WHEN is_read=1 THEN updated_at END), MIN(started_at) FROM reading_progress WHERE user_id = ? GROUP BY course_title",
 			userId,
 		)
 		if err2 == nil {
@@ -313,10 +331,17 @@ func ListCourses(userId uint) ([]Course, error) {
 			for rows2.Next() {
 				var title string
 				var lastRead sql.NullTime
-				if err := rows2.Scan(&title, &lastRead); err == nil && lastRead.Valid {
-					t := lastRead.Time.UTC()
+				var started sql.NullTime
+				if err := rows2.Scan(&title, &lastRead, &started); err == nil {
 					sanitized := utils.SanitizeFilename(title)
-					lastReadAts[sanitized] = &t
+					if lastRead.Valid {
+						t := lastRead.Time.UTC()
+						lastReadAts[sanitized] = &t
+					}
+					if started.Valid {
+						st := started.Time
+						startedAts[sanitized] = &st
+					}
 				}
 			}
 		}
@@ -378,6 +403,9 @@ func ListCourses(userId uint) ([]Course, error) {
 			CreatedAt:            createdAts[name],
 			LastReadAt:           lastReadAts[name],
 			CompletedAt:          completedAt,
+			StartedAt:            startedAts[name],
+			FinishedAt:           finishedAts[databaseIDs[name]],
+			ReadingStarted:       checkpointPresence[name] || readCount > 0,
 		})
 	}
 
@@ -1742,9 +1770,10 @@ func SaveReadingProgress(userId uint, courseTitle string, chapterIndex int, read
 		return fmt.Errorf("chapter not found")
 	}
 	query := `
-		INSERT INTO reading_progress (user_id, course_title, chapter_index, is_read)
-		VALUES (?, ?, ?, ?)
+		INSERT INTO reading_progress (user_id, course_title, chapter_index, is_read, started_at)
+		VALUES (?, ?, ?, ?, IF(?=1,CURRENT_TIMESTAMP(6),NULL))
 		ON DUPLICATE KEY UPDATE
+			started_at = IF(VALUES(is_read)=1 AND is_read=0,COALESCE(started_at,CURRENT_TIMESTAMP(6)),started_at),
 			is_read = VALUES(is_read),
 			updated_at = CURRENT_TIMESTAMP
 	`
@@ -1752,7 +1781,7 @@ func SaveReadingProgress(userId uint, courseTitle string, chapterIndex int, read
 	if read {
 		readFlag = 1
 	}
-	if _, err := ModelsRepo.DB.Conn.Exec(query, userId, courseTitle, chapterIndex, readFlag); err != nil {
+	if _, err := ModelsRepo.DB.Conn.Exec(query, userId, courseTitle, chapterIndex, readFlag, readFlag); err != nil {
 		return err
 	}
 

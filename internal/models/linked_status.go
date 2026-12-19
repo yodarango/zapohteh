@@ -141,7 +141,7 @@ func SetLinkedCompletion(ctx context.Context, tx *sql.Tx, user uint, targets []L
 		if target.Kind == "book" {
 			query := "UPDATE books SET reading_started=0, current_page=0 WHERE id=? AND user_id=?"
 			if completed {
-				query = "UPDATE books SET reading_started=1, current_page=COALESCE(total_pages,current_page) WHERE id=? AND user_id=?"
+				query = "UPDATE books SET started_at=IF(NOT reading_started,COALESCE(started_at,CURRENT_TIMESTAMP(6)),started_at), reading_started=1, current_page=COALESCE(total_pages,current_page) WHERE id=? AND user_id=?"
 			}
 			if _, err := tx.ExecContext(ctx, query, target.ID, user); err != nil {
 				return false, err

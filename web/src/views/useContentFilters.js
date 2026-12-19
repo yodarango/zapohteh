@@ -30,15 +30,16 @@ export function useContentFilters(kind, defaults) {
 
   const save = useCallback((next) => {
     const version = ++sequence.current;
-    unsavedWrites.set(key, next);
+    const persisted = Object.fromEntries(Object.keys(initial.current).map((field) => [field, next[field]]));
+    unsavedWrites.set(key, persisted);
     const previous = pendingWrites.get(key) || Promise.resolve();
-    const operation = previous.catch(() => {}).then(() => request(url, token, { method: "PUT", body: JSON.stringify(next), keepalive: true }));
+    const operation = previous.catch(() => {}).then(() => request(url, token, { method: "PUT", body: JSON.stringify(persisted), keepalive: true }));
     pendingWrites.set(key, operation);
     operation.then(() => {
       if (version === sequence.current) {
         dirty.current = false;
         changed.current.clear();
-        if (unsavedWrites.get(key) === next) unsavedWrites.delete(key);
+        if (unsavedWrites.get(key) === persisted) unsavedWrites.delete(key);
         if (mounted.current) setError("");
       }
     }, () => {

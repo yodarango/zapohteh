@@ -102,7 +102,7 @@ func (u *User) Update(userId uint) (error) {
 	if u.Username != "" {
 		var existingId int
 		err := ModelsRepo.DB.Conn.QueryRow(
-			"SELECT id FROM users WHERE username = ? AND id != ?",
+			"SELECT id FROM users WHERE username COLLATE utf8mb4_0900_as_ci = ? AND id != ?",
 			u.Username, userId,
 		).Scan(&existingId)
 		if err != nil && err != sql.ErrNoRows {
@@ -218,7 +218,7 @@ func (u *User) Signup() (*string, error){
 	
 	var authUser AuthUser
 
-	query := `SELECT id FROM users WHERE email = ? OR username = ?;`
+	query := `SELECT id FROM users WHERE email = ? OR username COLLATE utf8mb4_0900_as_ci = ?;`
 
 	rows, err := ModelsRepo.DB.Conn.Query(query, &u.Email, &u.Username)
 
@@ -305,7 +305,7 @@ func (u *User) Login() (*string, error){
 	query := `
 		SELECT id, first_name, last_name, username, email, avatar, password, status, verification_code
 		FROM users
-		WHERE username = ?
+		WHERE username COLLATE utf8mb4_0900_as_ci = ?
 	`
 
 	row := ModelsRepo.DB.Conn.QueryRow(query, u.Username)

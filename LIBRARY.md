@@ -105,8 +105,9 @@ On a book page, the Excerpts tab supports manual entry, editing, deletion, and a
 optional page reference. A JPEG/PNG photo can fill
 the draft using local English OCR; review and correct the text before saving. The
 photo is processed locally for OCR, not sent to an AI provider. When a new manually
-entered excerpt is saved, its text is sent to OpenAI's `gpt-6-luna` for proofreading
-before storage. Photo-backed excerpts and later edits are saved without an AI pass.
+entered excerpt is saved, its text is sent to OpenAI's `gpt-6-luna` for corrections
+to grammar, sentence structure and coherence before storage. The AI may rephrase
+the excerpt for clarity. Photo-backed excerpts and later edits are saved without an AI pass.
 AI can make mistakes; review the result and edit it if needed. If proofreading fails,
 the excerpt is not saved and the draft remains available to retry. Proofreading requires
 `OPEN_AI` and access to the model and may incur API costs. When saved, the photo is verified

@@ -1,3 +1,4 @@
+/* eslint-disable react/prop-types */
 import { useState, useEffect, useRef, useImperativeHandle } from "react";
 import { marked } from "marked";
 import { Button, TextArea } from "@ds";
@@ -38,7 +39,7 @@ const CopyMessageButton = ({ content }) => {
   </div>;
 };
 
-export const ChatPanel = ({ topic, model, onBusyChange, initialConversationId, onConversationChange, onUsageChange, visible = true, ref }) => {
+export const ChatPanel = ({ topic, bookId, model, onBusyChange, initialConversationId, onConversationChange, onUsageChange, visible = true, ref }) => {
   const { showToast } = useAppContext();
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
@@ -95,7 +96,7 @@ export const ChatPanel = ({ topic, model, onBusyChange, initialConversationId, o
     (async () => {
       try {
         const res = await fetch(
-          `${API_GET_CHAT}?course=${encodeURIComponent(topic)}&conversationId=${encodeURIComponent(conversationId)}`,
+          `${API_GET_CHAT}?${bookId ? `bookId=${encodeURIComponent(bookId)}` : `course=${encodeURIComponent(topic)}`}&conversationId=${encodeURIComponent(conversationId)}`,
           { headers: authHeaders() },
         );
         const result = await res.json();
@@ -114,19 +115,19 @@ export const ChatPanel = ({ topic, model, onBusyChange, initialConversationId, o
     return () => {
       cancelled = true;
     };
-  }, [topic, conversationId, showToast, onUsageChange, historyAttempt]);
+  }, [topic, bookId, conversationId, showToast, onUsageChange, historyAttempt]);
 
   useEffect(() => {
     if (!showingHistory) return;
     const controller = new AbortController();
     setConversationsLoading(true);
     setConversationsError("");
-    fetch(`${API_GET_CHAT}/conversations?course=${encodeURIComponent(topic)}`, { headers: authHeaders(), signal: controller.signal })
+    fetch(`${API_GET_CHAT}/conversations?${bookId ? `bookId=${encodeURIComponent(bookId)}` : `course=${encodeURIComponent(topic)}`}`, { headers: authHeaders(), signal: controller.signal })
       .then(async (res) => { const result = await res.json(); if (!res.ok || !result.success || !Array.isArray(result.data)) throw new Error(result.errors || result.error || "Could not load conversations"); setConversations(result.data); })
       .catch((err) => { if (err.name !== "AbortError") setConversationsError(err.message); })
       .finally(() => { if (!controller.signal.aborted) setConversationsLoading(false); });
     return () => controller.abort();
-  }, [topic, showingHistory, conversationsAttempt]);
+  }, [topic, bookId, showingHistory, conversationsAttempt]);
 
   useEffect(() => {
     if (!historyLoaded || loading || !model) return;
@@ -139,7 +140,7 @@ export const ChatPanel = ({ topic, model, onBusyChange, initialConversationId, o
         const res = await fetch(`${API_POST_CHAT}/tokens`, {
           method: "POST",
           headers: { "Content-Type": "application/json", ...authHeaders() },
-          body: JSON.stringify({ course: topic, chapter: "generic", content: input.trim(), conversationId, model }),
+          body: JSON.stringify({ ...(bookId ? { bookId } : { course: topic }), chapter: "generic", content: input.trim(), conversationId, model }),
           signal: controller.signal,
         });
         const result = await res.json();
@@ -157,7 +158,7 @@ export const ChatPanel = ({ topic, model, onBusyChange, initialConversationId, o
       }
     }, 700);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [topic, conversationId, model, input, messages, historyLoaded, loading, onUsageChange, usageAttempt]);
+  }, [topic, bookId, conversationId, model, input, messages, historyLoaded, loading, onUsageChange, usageAttempt]);
 
   useEffect(() => {
     const container = messagesContainerRef.current;
@@ -190,7 +191,7 @@ export const ChatPanel = ({ topic, model, onBusyChange, initialConversationId, o
           ...authHeaders(),
         },
         body: JSON.stringify({
-          course: topic,
+          ...(bookId ? { bookId } : { course: topic }),
           chapter: "generic",
           conversationId,
           model,
@@ -233,7 +234,7 @@ export const ChatPanel = ({ topic, model, onBusyChange, initialConversationId, o
         className='mb-3 min-h-0 flex-1 overflow-y-auto'
       >
         {historyError && <p role='alert' className='mb-3 text-sm text-dr-danger'>{historyError} <button type='button' className='underline' onClick={() => setHistoryAttempt((attempt) => attempt + 1)}>Retry</button></p>}
-        {!historyError && historyLoaded && messages.length === 0 && <p className='text-sm text-dr-text-muted'>Start a conversation about this lesson.</p>}
+        {!historyError && historyLoaded && messages.length === 0 && <p className='text-sm text-dr-text-muted'>Start a conversation about this {bookId ? "book" : "lesson"}.</p>}
         {messages.map((msg, idx) => (
             <div
               key={msg.id || idx}

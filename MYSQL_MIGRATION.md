@@ -36,6 +36,17 @@ docker compose run --rm --no-deps zapohteh_app ./migrate
 ```
 
 For local development, `go run ./cmd/migrate` performs the same operation.
+Migration `0036_case_insensitive_usernames.sql` makes usernames case-insensitive
+for login and uniqueness while preserving their displayed spelling. Before applying
+it, check for conflicting accounts and resolve any duplicates with their owners:
+
+```sql
+SELECT username COLLATE utf8mb4_0900_as_ci AS username, COUNT(*) AS accounts
+FROM users GROUP BY username COLLATE utf8mb4_0900_as_ci HAVING COUNT(*) > 1;
+```
+
+The migration fails rather than merging accounts if conflicts remain. A failed
+migration is marked dirty and requires the manual recovery described below.
 Migration `0028_content_filters.sql` adds per-account filter and sort settings for
 books, audibles, virtuals, and courses. Apply it before starting the updated
 server. Old browser-only filters are not imported because they are not scoped to

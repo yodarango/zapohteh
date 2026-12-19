@@ -333,6 +333,10 @@ func ChatTokenCount(ctx context.Context, userID uint, course, chapter, question,
 	if err != nil {
 		return nil, err
 	}
+	return chatUsage(model, count), nil
+}
+
+func chatUsage(model string, count int) *ChatTokenUsage {
 	window := 500000
 	estimated := true
 	var windows map[string]int
@@ -340,7 +344,7 @@ func ChatTokenCount(ctx context.Context, userID uint, course, chapter, question,
 		window = windows[model]
 		estimated = false
 	}
-	return &ChatTokenUsage{InputTokens: count, ContextWindow: window, ContextWindowEstimated: estimated, Model: model}, nil
+	return &ChatTokenUsage{InputTokens: count, ContextWindow: window, ContextWindowEstimated: estimated, Model: model}
 }
 
 // AskChat queries the AI and saves the completed exchange atomically.

@@ -49,7 +49,7 @@ func saveBookProgress(ctx context.Context, tx *sql.Tx, user uint, id int64, curr
 		result.Started = true
 	}
 	// SetLinkedCompletion resets pages when clearing status, so restore the user's selection.
-	_, err = tx.ExecContext(ctx, "UPDATE books SET current_page=?, total_pages=?, reading_started=? WHERE id=? AND user_id=?", currentPage, totalPages, result.Started, id, user)
+	_, err = tx.ExecContext(ctx, "UPDATE books SET current_page=?, total_pages=?, started_at=CASE WHEN ? AND NOT reading_started THEN COALESCE(started_at,CURRENT_TIMESTAMP(6)) ELSE started_at END, reading_started=? WHERE id=? AND user_id=?", currentPage, totalPages, result.Started, result.Started, id, user)
 	return result, err
 }
 

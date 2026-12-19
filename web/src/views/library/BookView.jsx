@@ -9,6 +9,7 @@ import {
 import { ROUTE_LIBRARY_BOOKS } from "@constants";
 import { Button } from "@ds";
 import { CompletionButton, ContentRating } from "@components/shared";
+import { ChatWidget } from "../learn/ChatWidget";
 import { BookPageDetails } from "./BookPageDetails";
 import { BookProgressEditor } from "./BookProgressEditor";
 import { BookListPicker, InlineBookField, iconButton, useBookPageEditor } from "./BookPageEditor";
@@ -409,6 +410,7 @@ export function LibraryBookView() {
           </div>
         </div>
       </main>
+      <ChatWidget key={book.id} bookId={book.id} />
       {editor.draft && <BookPageDetails
         key={book.id}
         ref={detailsRef}

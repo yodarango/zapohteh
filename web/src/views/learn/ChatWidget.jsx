@@ -1,3 +1,4 @@
+/* eslint-disable react/prop-types */
 import { useState, useEffect, useRef } from "react";
 import { Portal, Select } from "@ds";
 import { API_GET_CHAT } from "@constants";
@@ -11,14 +12,15 @@ const savedConversation = (topic) => {
   try { return localStorage.getItem(conversationKey(topic)) || ""; } catch { return ""; }
 };
 
-// Floating assistant: a bubble anchored to the bottom-right corner that opens a
+// Floating assistant: a bubble anchored to a bottom corner that opens a
 // resizable chat window. Rendered through a Portal so it is never clipped by
 // parent overflow and always floats above the page content.
-export const ChatWidget = ({ topic }) => {
+export const ChatWidget = ({ topic, bookId }) => {
+  const scope = bookId ? `book:${bookId}` : topic;
   const [open, setOpen] = useState(false);
   const [hasOpened, setHasOpened] = useState(false);
   const [usage, setUsage] = useState({ status: "loading" });
-  const [selectedConversation, setSelectedConversation] = useState(() => ({ topic, id: savedConversation(topic) }));
+  const [selectedConversation, setSelectedConversation] = useState(() => ({ topic: scope, id: savedConversation(scope) }));
   const [models, setModels] = useState([]);
   const [model, setModel] = useState("");
   const [modelStatus, setModelStatus] = useState("loading");
@@ -40,7 +42,7 @@ export const ChatWidget = ({ topic }) => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(size));
   }, [size]);
 
-  useEffect(() => { setUsage({ status: "loading" }); }, [topic]);
+  useEffect(() => { setUsage({ status: "loading" }); }, [scope]);
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
@@ -61,8 +63,7 @@ export const ChatWidget = ({ topic }) => {
   const percent = modelUsage.contextWindow > 0 && Number.isFinite(modelUsage.inputTokens) ? modelUsage.inputTokens / modelUsage.contextWindow * 100 : null;
   const usageMessage = percent == null ? null : `${modelUsage.inputTokens.toLocaleString()} / ${modelUsage.contextWindow.toLocaleString()} tokens`;
 
-  // Anchored bottom-right, so dragging the top-left handle outward grows the
-  // window: width/height increase as the pointer moves left/up.
+  // The handle is opposite the anchor, so dragging outward grows the window.
   const startResize = (e) => {
     e.preventDefault();
     const startX = e.clientX;
@@ -75,7 +76,7 @@ export const ChatWidget = ({ topic }) => {
       const maxH = window.innerHeight - 120;
       const nextW = Math.max(
         MIN_W,
-        Math.min(maxW, startW + (startX - ev.clientX)),
+        Math.min(maxW, startW + (bookId ? ev.clientX - startX : startX - ev.clientX)),
       );
       const nextH = Math.max(
         MIN_H,
@@ -95,16 +96,16 @@ export const ChatWidget = ({ topic }) => {
     <Portal>
       {hasOpened && (
         <div
-          className={`fixed bottom-6 right-6 z-40 flex-col overflow-hidden rounded-2xl border border-dr-border bg-dr-surface shadow-2xl ${open ? "flex" : "hidden"}`}
+          className={`fixed bottom-6 ${bookId ? "left-6" : "right-6"} z-40 flex-col overflow-hidden rounded-2xl border border-dr-border bg-dr-surface shadow-2xl ${open ? "flex" : "hidden"}`}
           style={{ width: size.width, height: size.height }}
         >
-          {/* Resize handle (top-left corner) */}
+          {/* Resize handle */}
           <div
             onPointerDown={startResize}
-            className='absolute left-0 top-0 z-10 h-5 w-5 cursor-nwse-resize'
+            className={`absolute top-0 z-10 h-5 w-5 ${bookId ? "right-0 cursor-nesw-resize" : "left-0 cursor-nwse-resize"}`}
             aria-label='Resize chat window'
           >
-            <span className='pointer-events-none absolute left-1.5 top-1.5 h-2 w-2 border-l-2 border-t-2 border-dr-text-muted' />
+            <span className={`pointer-events-none absolute top-1.5 h-2 w-2 border-t-2 border-dr-text-muted ${bookId ? "right-1.5 border-r-2" : "left-1.5 border-l-2"}`} />
           </div>
 
           {/* Header */}
@@ -140,7 +141,7 @@ export const ChatWidget = ({ topic }) => {
 
           {/* Chat body */}
           <div className='min-h-0 flex-1 overflow-hidden p-4'>
-            <ChatPanel key={topic} ref={chatRef} topic={topic} model={model} onBusyChange={setChatBusy} initialConversationId={selectedConversation.topic === topic ? selectedConversation.id : savedConversation(topic)} onConversationChange={(id) => { try { localStorage.setItem(conversationKey(topic), id); } catch { /* Storage may be unavailable. */ } setSelectedConversation({ topic, id }); }} onUsageChange={setUsage} visible={open} />
+            <ChatPanel key={scope} ref={chatRef} topic={topic} bookId={bookId} model={model} onBusyChange={setChatBusy} initialConversationId={selectedConversation.topic === scope ? selectedConversation.id : savedConversation(scope)} onConversationChange={(id) => { try { localStorage.setItem(conversationKey(scope), id); } catch { /* Storage may be unavailable. */ } setSelectedConversation({ topic: scope, id }); }} onUsageChange={setUsage} visible={open} />
           </div>
         </div>
       )}
@@ -148,7 +149,7 @@ export const ChatWidget = ({ topic }) => {
         <button
           type='button'
           onClick={() => { setHasOpened(true); setOpen(true); }}
-          className='fixed bottom-6 right-6 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-dr-accent text-white shadow-lg transition-transform hover:scale-105'
+          className={`fixed bottom-6 ${bookId ? "left-6" : "right-6"} z-40 flex h-14 w-14 items-center justify-center rounded-full bg-dr-accent text-white shadow-lg transition-transform hover:scale-105`}
           aria-label='Open assistant'
         >
           <ion-icon

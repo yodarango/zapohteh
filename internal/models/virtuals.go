@@ -83,9 +83,22 @@ func GetVirtualCheckpoint(userID uint, courseID int) (*VirtualCheckpoint, error)
 }
 
 func SaveVirtualCheckpoint(userID uint, courseID int, checkpoint VirtualCheckpoint) error {
-	_, err := ModelsRepo.DB.Conn.Exec(`INSERT INTO virtual_checkpoints (user_id, course_id, revision, word_index, word_count)
+	tx, err := ModelsRepo.DB.Conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec(`INSERT IGNORE INTO virtual_start_dates (user_id,course_id,started_at)
+		SELECT ?,?,CURRENT_TIMESTAMP(6) FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM virtual_checkpoints WHERE user_id=? AND course_id=?)`, userID, courseID, userID, courseID)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(`INSERT INTO virtual_checkpoints (user_id, course_id, revision, word_index, word_count)
 		VALUES (?, ?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE revision = VALUES(revision), word_index = VALUES(word_index),
 		word_count = VALUES(word_count), updated_at = CURRENT_TIMESTAMP`, userID, courseID, checkpoint.Revision, checkpoint.WordIndex, checkpoint.WordCount)
-	return err
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }

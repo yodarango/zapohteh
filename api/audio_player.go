@@ -200,7 +200,15 @@ func AudioProgressHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, progressTable, column, targetID := ctx.target()
-	_, err := models.ModelsRepo.DB.Conn.ExecContext(r.Context(), `INSERT INTO `+progressTable+` (user_id, `+column+`, audio_key, position_seconds) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE position_seconds = VALUES(position_seconds), updated_at = CURRENT_TIMESTAMP`, ctx.userID, targetID, ctx.key, input.Position)
+	query := `INSERT INTO ` + progressTable + ` (user_id, ` + column + `, audio_key, position_seconds) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE position_seconds = VALUES(position_seconds), updated_at = CURRENT_TIMESTAMP`
+	if ctx.audibleID != 0 {
+		query = `INSERT INTO audible_progress (user_id,audible_id,audio_key,position_seconds,started_at) VALUES (?,?,?,?,IF(? > 0,CURRENT_TIMESTAMP(6),NULL)) ON DUPLICATE KEY UPDATE started_at=IF(VALUES(position_seconds)>0 AND position_seconds=0,COALESCE(started_at,CURRENT_TIMESTAMP(6)),started_at), position_seconds=VALUES(position_seconds), updated_at=CURRENT_TIMESTAMP`
+	}
+	args := []any{ctx.userID, targetID, ctx.key, input.Position}
+	if ctx.audibleID != 0 {
+		args = append(args, input.Position)
+	}
+	_, err := models.ModelsRepo.DB.Conn.ExecContext(r.Context(), query, args...)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not save listening progress")
 		return

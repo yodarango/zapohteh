@@ -48,6 +48,9 @@ type libraryBook struct {
 	ReviewRequired  bool                 `json:"reviewRequired"`
 	IsRead          bool                 `json:"isRead"`
 	ReadingStarted  bool                 `json:"readingStarted"`
+	CreatedAt       *time.Time           `json:"createdAt"`
+	StartedAt       *time.Time           `json:"startedAt"`
+	FinishedAt      *time.Time           `json:"finishedAt"`
 	CurrentPage     int                  `json:"currentPage"`
 	TotalPages      *int                 `json:"totalPages"`
 	ReviewWarning   string               `json:"reviewWarning"`
@@ -112,7 +115,7 @@ func LibraryHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	user := libraryUser(r)
 	books := []libraryBook{}
-	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT b.id, b.title, b.author, b.description, b.isbn, b.publication_date, b.location, COALESCE(b.cover_image_id,''), COALESCE(b.original_image_id,''), COALESCE(i.kind,''), b.chapter_summaries, b.review_required, COALESCE(b.review_warning,''), EXISTS(SELECT 1 FROM asset_read_status ars WHERE ars.user_id=b.user_id AND ars.book_id=b.id), b.reading_started, b.current_page, b.total_pages FROM books b LEFT JOIN library_images i ON i.id=b.cover_image_id AND i.user_id=b.user_id WHERE b.user_id=? ORDER BY b.created_at DESC, b.id DESC`, user)
+	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT b.id, b.title, b.author, b.description, b.isbn, b.publication_date, b.location, COALESCE(b.cover_image_id,''), COALESCE(b.original_image_id,''), COALESCE(i.kind,''), b.chapter_summaries, b.review_required, COALESCE(b.review_warning,''), EXISTS(SELECT 1 FROM asset_read_status ars WHERE ars.user_id=b.user_id AND ars.book_id=b.id), b.reading_started, b.current_page, b.total_pages, b.created_at, b.started_at, (SELECT ars.completed_at FROM asset_read_status ars WHERE ars.user_id=b.user_id AND ars.book_id=b.id) FROM books b LEFT JOIN library_images i ON i.id=b.cover_image_id AND i.user_id=b.user_id WHERE b.user_id=? ORDER BY b.created_at DESC, b.id DESC`, user)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not load library")
 		return
@@ -120,7 +123,7 @@ func LibraryHandler(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var book libraryBook
 		var chapters sql.NullString
-		if err = rows.Scan(&book.ID, &book.Title, &book.Author, &book.Description, &book.ISBN, &book.PublicationDate, &book.Location, &book.CoverImageID, &book.OriginalImageID, &book.CoverKind, &chapters, &book.ReviewRequired, &book.ReviewWarning, &book.IsRead, &book.ReadingStarted, &book.CurrentPage, &book.TotalPages); err != nil {
+		if err = rows.Scan(&book.ID, &book.Title, &book.Author, &book.Description, &book.ISBN, &book.PublicationDate, &book.Location, &book.CoverImageID, &book.OriginalImageID, &book.CoverKind, &chapters, &book.ReviewRequired, &book.ReviewWarning, &book.IsRead, &book.ReadingStarted, &book.CurrentPage, &book.TotalPages, &book.CreatedAt, &book.StartedAt, &book.FinishedAt); err != nil {
 			break
 		}
 		items := []lib.BookChapter{}

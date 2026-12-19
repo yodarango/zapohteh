@@ -459,11 +459,14 @@ func ListSharedCourses(userId uint) ([]Course, error) {
 	// (b) courses owned by others where I am an accepted collaborator.
 	collabRows, err := ModelsRepo.DB.Conn.Query(`
 		SELECT c.id, c.user_id, c.title, c.cover_image_path, c.language, c.source, c.material_type, c.created_at, u.username, c.author,
-		       COALESCE(v.revision, ''), COALESCE(v.word_index, 0), COALESCE(v.word_count, 0)
+		       COALESCE(v.revision, ''), COALESCE(v.word_index, 0), COALESCE(v.word_count, 0), vs.started_at,
+		       (v.course_id IS NOT NULL OR vs.course_id IS NOT NULL), (SELECT completed_at FROM asset_read_status ars WHERE ars.user_id=cc.user_id AND ars.course_id=c.id),
+		       (SELECT MIN(started_at) FROM reading_progress rp WHERE rp.user_id=cc.user_id AND rp.course_title=c.title)
 		FROM course_collaborators cc
 		JOIN courses c ON c.id = cc.course_id
 		JOIN users u ON u.id = c.user_id
 		LEFT JOIN virtual_checkpoints v ON v.course_id = c.id AND v.user_id = cc.user_id
+		LEFT JOIN virtual_start_dates vs ON vs.course_id=c.id AND vs.user_id=cc.user_id
 		WHERE cc.user_id = ? AND cc.status = 'accepted'
 		ORDER BY c.title
 	`, userId)
@@ -502,18 +505,20 @@ func ListSharedCourses(userId uint) ([]Course, error) {
 	for collabRows.Next() {
 		var databaseID int64
 		var (
-			ownerId      uint
-			title        string
-			cover        sql.NullString
-			language     sql.NullString
-			source       sql.NullString
-			materialType sql.NullString
-			createdAt    time.Time
-			ownerName    string
-			author       string
-			checkpoint   VirtualCheckpoint
+			ownerId                                 uint
+			title                                   string
+			cover                                   sql.NullString
+			language                                sql.NullString
+			source                                  sql.NullString
+			materialType                            sql.NullString
+			createdAt                               time.Time
+			ownerName                               string
+			author                                  string
+			checkpoint                              VirtualCheckpoint
+			startedAt, finishedAt, chapterStartedAt sql.NullTime
+			hasCheckpoint                           bool
 		)
-		if err := collabRows.Scan(&databaseID, &ownerId, &title, &cover, &language, &source, &materialType, &createdAt, &ownerName, &author, &checkpoint.Revision, &checkpoint.WordIndex, &checkpoint.WordCount); err != nil {
+		if err := collabRows.Scan(&databaseID, &ownerId, &title, &cover, &language, &source, &materialType, &createdAt, &ownerName, &author, &checkpoint.Revision, &checkpoint.WordIndex, &checkpoint.WordCount, &startedAt, &hasCheckpoint, &finishedAt, &chapterStartedAt); err != nil {
 			return nil, fmt.Errorf("failed to scan collaborated course: %w", err)
 		}
 
@@ -538,6 +543,34 @@ func ListSharedCourses(userId uint) ([]Course, error) {
 			narrationURL = research.NarrationURL()
 			displayName = utils.ImportedTitleCase(folderName)
 		}
+		if !IsVirtualSource(src) {
+			startedAt = chapterStartedAt
+		}
+		var started, finished *time.Time
+		if startedAt.Valid {
+			started = &startedAt.Time
+		}
+		if finishedAt.Valid {
+			finished = &finishedAt.Time
+		}
+		subjects := []Subject{}
+		subjectRows, err := ModelsRepo.DB.Conn.Query(`SELECT s.id,s.name,COALESCE(s.description,''),s.color,s.parent_id FROM course_subjects cs JOIN subjects s ON s.id=cs.subject_id WHERE cs.course_id=?`, databaseID)
+		if err != nil {
+			return nil, err
+		}
+		for subjectRows.Next() {
+			var subject Subject
+			if err := subjectRows.Scan(&subject.ID, &subject.Name, &subject.Description, &subject.Color, &subject.ParentID); err != nil {
+				subjectRows.Close()
+				return nil, err
+			}
+			subjects = append(subjects, subject)
+		}
+		if err := subjectRows.Err(); err != nil {
+			subjectRows.Close()
+			return nil, err
+		}
+		subjectRows.Close()
 
 		shared = append(shared, Course{
 			DatabaseID:           databaseID,
@@ -557,6 +590,11 @@ func ListSharedCourses(userId uint) ([]Course, error) {
 			CreatedAt:            createdAt,
 			LastReadAt:           lastReadAts[folderName],
 			CompletedAt:          completedAt,
+			StartedAt:            started,
+			FinishedAt:           finished,
+			IsRead:               finished != nil,
+			ReadingStarted:       hasCheckpoint || readCount > 0,
+			Subjects:             subjects,
 			Role:                 CourseRoleCollaborator,
 			Owner:                ownerName,
 		})

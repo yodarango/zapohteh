@@ -90,7 +90,7 @@ func AssetCompletionHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		_, err = tx.ExecContext(r.Context(), "UPDATE books SET reading_started=1 WHERE id=? AND user_id=?", id, user)
+		_, err = tx.ExecContext(r.Context(), "UPDATE books SET started_at=IF(NOT reading_started,COALESCE(started_at,CURRENT_TIMESTAMP(6)),started_at), reading_started=1 WHERE id=? AND user_id=?", id, user)
 		started = true
 		if err == nil {
 			var count int
