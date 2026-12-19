@@ -81,13 +81,12 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
   const save = async (event) => {
     event.preventDefault();
     if (busy) return;
-    setBusy(editing ? "Saving excerpt…" : "Polishing and saving excerpt…");
+    setBusy(!editing && !photo ? "Proofreading and saving excerpt…" : "Saving excerpt…");
     setError("");
     const previous = editing ? excerpts.find((item) => item.id === editing) : null;
     if (previous) {
       const selectedHighlight = highlights.find((item) => String(item.id) === highlightId);
       setExcerpts((current) => current.map((item) => item.id === editing ? { ...item, content, pageReference, ...(!highlightError && !highlightsLoading && { highlightId: selectedHighlight?.id || null, highlightColor: selectedHighlight?.color || "" }) } : item));
-      setEntryMode("");
     }
     try {
       let body;
@@ -106,7 +105,6 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
     } catch (err) {
       if (previous) {
         setExcerpts((current) => current.map((item) => item.id === previous.id ? previous : item));
-        setEntryMode("manual");
       }
       setError(err.message);
     } finally {
@@ -188,6 +186,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
 
   const query = search.trim().toLocaleLowerCase();
   const filteredExcerpts = excerpts.filter((item) => item.content.toLocaleLowerCase().includes(query));
+  const saving = busy === "Saving excerpt…" || busy === "Proofreading and saving excerpt…";
 
   return <section aria-label='Excerpts' className='space-y-5'>
     <input type='search' aria-label='Search quotes' placeholder='Search quotes…' value={search} onChange={(event) => setSearch(event.target.value)} className={libraryControl} />
@@ -211,14 +210,14 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
         ) : (
           <form onSubmit={save} className='space-y-4'>
             <LibraryField label='Quote'><textarea required maxLength={10000} rows={5} value={content} onChange={(event) => setContent(event.target.value)} disabled={!!busy} className={libraryControl} /></LibraryField>
-            {!editing && <p className='text-xs text-dr-text-muted'>When you save, the quote text is sent to OpenAI for proofreading. Review the saved quote for accuracy; you can edit it afterward.</p>}
+            {!editing && !photo && <p className='text-xs text-dr-text-muted'>When you save, the quote text is sent to OpenAI for proofreading. Review the saved quote for accuracy; you can edit it afterward.</p>}
             <LibraryField label='Page or location (optional)'><input maxLength={100} value={pageReference} onChange={(event) => setPageReference(event.target.value)} disabled={!!busy} placeholder='e.g. page 42' className={libraryControl} /></LibraryField>
             <Select label='Highlight category (optional)' value={highlightId} onChange={setHighlightId} disabled={!!busy || !!highlightError || highlightsLoading} options={[{ value: "", label: highlightsLoading ? "Loading highlight categories…" : "No highlight category" }, ...highlights.map((item) => ({ value: String(item.id), label: item.label, color: item.color }))]} />
             {highlightError && <p role='alert' className='text-sm text-dr-danger'>{highlightError}. Reopen this page to try again.</p>}
             {busy && <p role='status' className='text-sm text-dr-text-muted'>{busy}</p>}
             {error && <p role='alert' className='text-sm text-dr-danger'>{error}</p>}
             <div className='flex flex-wrap gap-2'>
-              <Button primary type='submit' disabled={!!busy || !content.trim()}>{editing ? "Save changes" : "Save excerpt"}</Button>
+              <Button primary type='submit' disabled={!!busy || !content.trim()} isLoading={saving} loadingColor='white' aria-busy={saving} aria-label={saving ? busy : undefined} className='min-w-28'>{editing ? "Save changes" : "Save excerpt"}</Button>
               {editing && <Button secondary type='button' disabled={!!busy} onClick={reset}>Cancel edit</Button>}
             </div>
           </form>

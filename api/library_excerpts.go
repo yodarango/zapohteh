@@ -179,7 +179,7 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if r.Method == http.MethodPost {
+		if r.Method == http.MethodPost && photo == nil {
 			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 			polished, polishErr := lib.NewOpenAIService().PolishExcerpt(ctx, input.Content)
 			cancel()
