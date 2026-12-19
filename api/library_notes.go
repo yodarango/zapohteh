@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"zapohteh/internal/garden"
 	"zapohteh/internal/models"
 )
 
@@ -81,9 +82,27 @@ func LibraryBookNotesHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	tx, err := RouterConfig.DB.Conn.BeginTx(r.Context(), nil)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not save note")
+		return
+	}
+	defer tx.Rollback()
+	if r.Method != http.MethodPost {
+		var lockedID int64
+		if err := tx.QueryRowContext(r.Context(), `SELECT id FROM book_notes WHERE id=? AND user_id=? AND book_id=? FOR UPDATE`, noteID, user, bookID).Scan(&lockedID); err != nil {
+			sendJobResponse(w, 404, nil, "Note or book not found")
+			return
+		}
+	}
+	identity := func(id int64) garden.Identity {
+		return garden.Identity{UserID: int64(user), App: "zapohteh", SourceType: "book_note", SourceKey: strconv.FormatInt(id, 10)}
+	}
 	var result sql.Result
 	if r.Method == http.MethodDelete {
-		result, err = RouterConfig.DB.Conn.ExecContext(r.Context(), `DELETE FROM book_notes WHERE id=? AND user_id=? AND book_id=?`, noteID, user, bookID)
+		if err = garden.RetireSource(r.Context(), tx, identity(noteID)); err == nil {
+			result, err = tx.ExecContext(r.Context(), `DELETE FROM book_notes WHERE id=? AND user_id=? AND book_id=?`, noteID, user, bookID)
+		}
 	} else {
 		var input models.NoteUpdate
 		if !libraryJSON(w, r, &input) {
@@ -94,9 +113,9 @@ func LibraryBookNotesHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if r.Method == http.MethodPost {
-			result, err = RouterConfig.DB.Conn.ExecContext(r.Context(), `INSERT INTO book_notes (user_id, book_id, body, color, comment_text) SELECT user_id, id, COALESCE(?, ''), COALESCE(?, ''), COALESCE(?, '') FROM books WHERE id=? AND user_id=? AND review_required=0`, input.Body, input.Color, input.Comment, bookID, user)
+			result, err = tx.ExecContext(r.Context(), `INSERT INTO book_notes (user_id, book_id, body, color, comment_text) SELECT user_id, id, COALESCE(?, ''), COALESCE(?, ''), COALESCE(?, '') FROM books WHERE id=? AND user_id=? AND review_required=0`, input.Body, input.Color, input.Comment, bookID, user)
 		} else {
-			result, err = RouterConfig.DB.Conn.ExecContext(r.Context(), `UPDATE book_notes SET body=COALESCE(?, body), color=COALESCE(?, color), comment_text=COALESCE(?, comment_text) WHERE id=? AND user_id=? AND book_id=?`, input.Body, input.Color, input.Comment, noteID, user, bookID)
+			result, err = tx.ExecContext(r.Context(), `UPDATE book_notes SET body=COALESCE(?, body), color=COALESCE(?, color), comment_text=COALESCE(?, comment_text) WHERE id=? AND user_id=? AND book_id=?`, input.Body, input.Color, input.Comment, noteID, user, bookID)
 		}
 	}
 	if err != nil {
@@ -114,6 +133,29 @@ func LibraryBookNotesHandler(w http.ResponseWriter, r *http.Request) {
 			sendJobResponse(w, 500, nil, "Could not read saved note")
 			return
 		}
+	}
+	if r.Method != http.MethodDelete {
+		var body, comment string
+		if err = tx.QueryRowContext(r.Context(), `SELECT body, comment_text FROM book_notes WHERE id=? AND user_id=? FOR UPDATE`, noteID, user).Scan(&body, &comment); err == nil {
+			var graphID int64
+			graphID, err = garden.EnsureSource(r.Context(), tx, identity(noteID))
+			if err == nil {
+				err = garden.SyncField(r.Context(), tx, int64(user), graphID, "body", body)
+			}
+			if err == nil {
+				err = garden.SyncField(r.Context(), tx, int64(user), graphID, "comment_text", comment)
+			}
+		}
+		if err != nil {
+			sendJobResponse(w, 400, nil, "Reference unavailable or note could not be saved")
+			return
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		sendJobResponse(w, 500, nil, "Could not save note")
+		return
+	}
+	if r.Method == http.MethodPost {
 		var note bookNote
 		err = RouterConfig.DB.Conn.QueryRowContext(r.Context(), `SELECT n.id, n.user_id, n.book_id, n.body, n.color, n.comment_text, n.created_at, n.updated_at, u.username, COALESCE(u.avatar, '') FROM book_notes n JOIN users u ON u.id=n.user_id WHERE n.id=? AND n.user_id=? AND n.book_id=?`, noteID, user, bookID).Scan(&note.ID, &note.UserID, &note.BookID, &note.Body, &note.Color, &note.Comment, &note.CreatedAt, &note.UpdatedAt, &note.AuthorUsername, &note.AuthorAvatar)
 		if err != nil {

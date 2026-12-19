@@ -20,6 +20,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"zapohteh/internal/garden"
 	"zapohteh/internal/utils"
 )
 
@@ -240,6 +241,10 @@ func TanjreenImportHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not create audible")
+		return
+	}
+	if _, err := garden.EnsureNumeric(r.Context(), tx, int64(user), "zapohteh", "audible", id); err != nil {
 		sendJobResponse(w, 500, nil, "Could not create audible")
 		return
 	}

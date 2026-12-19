@@ -1326,7 +1326,7 @@ export const LearnView = () => {
             throw new Error(
               result.error || result.errors || "Failed to save highlights",
             );
-          session.confirmed = next;
+          session.confirmed = result.data?.highlights || next;
           window.dispatchEvent(
             new CustomEvent("course-highlights-saved", {
               detail: { topic: session.topic },
@@ -1362,7 +1362,7 @@ export const LearnView = () => {
             h.text === original.text &&
             h.highlightId === original.highlightId &&
             h.chapter === original.chapter
-              ? newHighlight
+              ? { ...newHighlight, id: h.id }
               : h,
           )
       : (items) => [...items, newHighlight];

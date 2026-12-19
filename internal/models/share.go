@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"zapohteh/internal/garden"
 )
 
 // SharedCourse is the public, read-only view of a lesson exposed through a
@@ -76,7 +78,7 @@ func EnableCourseShare(userId uint, title string) (string, error) {
 	}
 
 	token := generateRequestID()
-	_, err = ModelsRepo.DB.Conn.Exec(`
+	err = courseUpsert(userId, title, `
 		INSERT INTO courses (user_id, title, share_token)
 		VALUES (?, ?, ?)
 		ON DUPLICATE KEY UPDATE
@@ -211,6 +213,10 @@ func GetSharedCourse(token string, viewer *AuthUser) (*SharedCourse, error) {
 	// each with its author's username and avatar.
 	if notes, err := GetCourseNotesWithAuthors(courseID); err == nil {
 		for _, n := range notes {
+			if viewer == nil || viewer.Id != n.UserID {
+				n.Body = garden.RedactMentions(n.Body)
+				n.Comment = garden.RedactMentions(n.Comment)
+			}
 			shared.Notes = append(shared.Notes, SharedNote{
 				Body:         n.Body,
 				Color:        n.Color,
@@ -241,6 +247,9 @@ func GetSharedCourse(token string, viewer *AuthUser) (*SharedCourse, error) {
 		var h SharedHighlight
 		if err := highlightRows.Scan(&h.HighlightID, &h.Chapter, &h.Text, &h.Note, &h.Color, &h.Label); err != nil {
 			return nil, fmt.Errorf("failed to scan shared lesson highlight: %w", err)
+		}
+		if viewer == nil || viewer.Id != ownerID {
+			h.Note = garden.RedactMentions(h.Note)
 		}
 		shared.Highlights = append(shared.Highlights, h)
 	}

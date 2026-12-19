@@ -1,10 +1,12 @@
 package models
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"fmt"
 	"zapohteh/internal/db"
+	"zapohteh/internal/garden"
 )
 
 func IsVirtualSource(source string) bool {
@@ -33,18 +35,27 @@ func CourseSourceByID(id int) (string, error) {
 
 // The older AI endpoint can regenerate AI courses, but cannot take over a Virtual's title.
 func ReserveAICourseTitle(userID uint, title string) error {
-	_, err := ModelsRepo.DB.Conn.Exec(`INSERT INTO courses (user_id, title, source) VALUES (?, ?, 'ai')`, userID, title)
+	tx, err := ModelsRepo.DB.Conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec(`INSERT INTO courses (user_id, title, source) VALUES (?, ?, 'ai')`, userID, title)
 	if err != nil && !db.IsDuplicateKey(err) {
 		return err
 	}
 	var source string
-	if err := ModelsRepo.DB.Conn.QueryRow(`SELECT source FROM courses WHERE user_id = ? AND title = ?`, userID, title).Scan(&source); err != nil {
+	var id int64
+	if err := tx.QueryRow(`SELECT id, source FROM courses WHERE user_id = ? AND title = ? FOR UPDATE`, userID, title).Scan(&id, &source); err != nil {
 		return err
 	}
 	if source != CourseSourceAI {
 		return fmt.Errorf("a Virtual with this title already exists; please choose another title")
 	}
-	return nil
+	if _, err := garden.EnsureNumeric(context.Background(), tx, int64(userID), "zapohteh", "lesson", id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func ContentRevision(content, bibliography string) string {

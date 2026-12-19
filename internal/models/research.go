@@ -10,10 +10,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
+	"zapohteh/internal/garden"
 	"zapohteh/internal/imagecompression"
 	"zapohteh/internal/lib"
 	"zapohteh/internal/utils"
@@ -1295,7 +1297,19 @@ func DeleteCourseHighlight(userId uint, id int) error {
 	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
 		return fmt.Errorf("database is not available")
 	}
-	res, err := ModelsRepo.DB.Conn.Exec(
+	tx, err := ModelsRepo.DB.Conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var found int
+	if err := tx.QueryRow(`SELECT id FROM course_highlights WHERE id=? AND user_id=? FOR UPDATE`, id, userId).Scan(&found); err != nil {
+		return err
+	}
+	if err := garden.RetireSource(context.Background(), tx, garden.Identity{UserID: int64(userId), App: "zapohteh", SourceType: "lesson_highlight", SourceKey: strconv.Itoa(id)}); err != nil {
+		return err
+	}
+	res, err := tx.Exec(
 		"DELETE FROM course_highlights WHERE id = ? AND user_id = ?",
 		id, userId,
 	)
@@ -1309,7 +1323,7 @@ func DeleteCourseHighlight(userId uint, id int) error {
 	if n == 0 {
 		return fmt.Errorf("highlight not found")
 	}
-	return nil
+	return tx.Commit()
 }
 
 // WriteHighlights replaces all highlights for a user's course with the given list.
@@ -1330,24 +1344,89 @@ func WriteHighlights(userId uint, title string, highlights []Highlight) error {
 		return err
 	}
 
-	if _, err := tx.Exec(
-		"DELETE FROM course_highlights WHERE user_id = ? AND course_id = ?",
-		userId, courseId,
-	); err != nil {
-		tx.Rollback()
-		return fmt.Errorf("failed to clear old highlights: %w", err)
+	defer tx.Rollback()
+	var lockedCourse int
+	if err := tx.QueryRow(`SELECT id FROM courses WHERE id=? FOR UPDATE`, courseId).Scan(&lockedCourse); err != nil {
+		return err
 	}
-
-	for _, h := range highlights {
+	rows, err := tx.Query(`SELECT id, highlight_id, chapter, text FROM course_highlights WHERE user_id=? AND course_id=? ORDER BY id FOR UPDATE`, userId, courseId)
+	if err != nil {
+		return err
+	}
+	type oldHighlight struct {
+		id, style     int
+		chapter, text string
+	}
+	old := map[int]oldHighlight{}
+	for rows.Next() {
+		var h oldHighlight
+		if err := rows.Scan(&h.id, &h.style, &h.chapter, &h.text); err != nil {
+			rows.Close()
+			return err
+		}
+		old[h.id] = h
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	retained := map[int]bool{}
+	for i, h := range highlights {
 		if strings.TrimSpace(h.Text) == "" || h.HighlightID <= 0 {
 			continue
 		}
-		if _, err := tx.Exec(
-			"INSERT INTO course_highlights (user_id, course_id, highlight_id, chapter, text, note) VALUES (?, ?, ?, ?, ?, ?)",
-			userId, courseId, h.HighlightID, h.Chapter, h.Text, h.Note,
-		); err != nil {
-			tx.Rollback()
-			return fmt.Errorf("failed to insert highlight: %w", err)
+		id := h.ID
+		if id > 0 {
+			if _, ok := old[id]; !ok || retained[id] {
+				return fmt.Errorf("highlight identity is unavailable; refresh and retry")
+			}
+		} else {
+			// Legacy clients may omit IDs. Reuse only an unambiguous exact match;
+			// never guess based on a title or partially matching text.
+			for candidate, previous := range old {
+				if !retained[candidate] && previous.style == h.HighlightID && previous.chapter == h.Chapter && previous.text == h.Text {
+					if id != 0 {
+						return fmt.Errorf("ambiguous highlight identity; refresh and retry")
+					}
+					id = candidate
+				}
+			}
+		}
+		if id == 0 {
+			result, err := tx.Exec(`INSERT INTO course_highlights (user_id, course_id, highlight_id, chapter, text, note) VALUES (?, ?, ?, ?, ?, ?)`, userId, courseId, h.HighlightID, h.Chapter, h.Text, h.Note)
+			if err != nil {
+				return err
+			}
+			inserted, err := result.LastInsertId()
+			if err != nil {
+				return err
+			}
+			id = int(inserted)
+		} else if _, err := tx.Exec(`UPDATE course_highlights SET highlight_id=?, chapter=?, text=?, note=? WHERE id=? AND user_id=? AND course_id=?`, h.HighlightID, h.Chapter, h.Text, h.Note, id, userId, courseId); err != nil {
+			return err
+		}
+		retained[id] = true
+		highlights[i].ID = id
+		identity := garden.Identity{UserID: int64(userId), App: "zapohteh", SourceType: "lesson_highlight", SourceKey: strconv.Itoa(id)}
+		graphID, err := garden.EnsureSource(context.Background(), tx, identity)
+		if err != nil {
+			return err
+		}
+		if err := garden.SyncField(context.Background(), tx, int64(userId), graphID, "note", h.Note); err != nil {
+			return err
+		}
+	}
+	for id := range old {
+		if retained[id] {
+			continue
+		}
+		identity := garden.Identity{UserID: int64(userId), App: "zapohteh", SourceType: "lesson_highlight", SourceKey: strconv.Itoa(id)}
+		if err := garden.RetireSource(context.Background(), tx, identity); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM course_highlights WHERE user_id=? AND course_id=? AND id=?`, userId, courseId, id); err != nil {
+			return err
 		}
 	}
 
@@ -1427,7 +1506,19 @@ func DeleteUserHighlight(userId uint, id int) error {
 	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
 		return fmt.Errorf("database is not available")
 	}
-	res, err := ModelsRepo.DB.Conn.Exec(
+	tx, err := ModelsRepo.DB.Conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var found int
+	if err := tx.QueryRow(`SELECT id FROM highlights WHERE id=? AND user_id=? FOR UPDATE`, id, userId).Scan(&found); err != nil {
+		return err
+	}
+	if err := garden.RetireHighlightCategory(context.Background(), tx, int64(id)); err != nil {
+		return err
+	}
+	res, err := tx.Exec(
 		"DELETE FROM highlights WHERE id = ? AND user_id = ?",
 		id, userId,
 	)
@@ -1441,7 +1532,7 @@ func DeleteUserHighlight(userId uint, id int) error {
 	if n == 0 {
 		return fmt.Errorf("highlight not found")
 	}
-	return nil
+	return tx.Commit()
 }
 
 // markdownLinkPattern matches markdown links [text](url).
@@ -1697,8 +1788,7 @@ func (r *Research) SaveCoverImageDescription(title, description string) error {
 			cover_image_description = VALUES(cover_image_description),
 			updated_at = CURRENT_TIMESTAMP
 	`
-	_, err := ModelsRepo.DB.Conn.Exec(query, r.UserID, title, description)
-	return err
+	return courseUpsert(r.UserID, title, query, r.UserID, title, description)
 }
 
 /**************************************************************************************
@@ -1713,8 +1803,7 @@ func (r *Research) SaveCoverImagePath(title, path string) error {
 			cover_image_path = VALUES(cover_image_path),
 			updated_at = CURRENT_TIMESTAMP
 	`
-	_, err := ModelsRepo.DB.Conn.Exec(query, r.UserID, title, path)
-	return err
+	return courseUpsert(r.UserID, title, query, r.UserID, title, path)
 }
 
 /**************************************************************************************

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -9,12 +11,20 @@ import (
 	"zapohteh/api"
 	"zapohteh/config"
 	"zapohteh/internal/db"
+	"zapohteh/internal/garden"
 	"zapohteh/internal/logger"
 	"zapohteh/internal/models"
 	"zapohteh/repo"
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		if err := gardenCommand(os.Args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	errorLogger, err := logger.New("logs")
 	if err != nil {
 		log.Fatalf("Unable to initialize error logger: %v", err)
@@ -34,6 +44,9 @@ func main() {
 	// Schema changes are an explicit deployment step, before workers start.
 	if err := db.CheckSchema(conn); err != nil {
 		log.Fatalf("database schema check failed: %v", err)
+	}
+	if err := garden.CheckSchema(context.Background(), conn); err != nil {
+		log.Fatalf("Garden schema check failed: %v", err)
 	}
 
 	dbConfig := db.NewDBConnection(conn)
@@ -72,4 +85,40 @@ func main() {
 	if err != nil {
 		log.Fatalf("error starting server: %v", err)
 	}
+}
+
+func gardenCommand(args []string) error {
+	if len(args) < 2 || args[0] != "garden" {
+		return fmt.Errorf("usage: server garden check|verify|register --apply")
+	}
+	mode := args[1]
+	if mode == "register" {
+		if len(args) != 3 || args[2] != "--apply" {
+			return fmt.Errorf("registration requires --apply")
+		}
+	} else if (mode != "check" && mode != "verify") || len(args) != 2 {
+		return fmt.Errorf("unknown Garden command")
+	}
+	conn, err := db.DBConnection()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if mode == "check" {
+		pending, err := garden.CheckSchemaOrPending(context.Background(), conn)
+		if err != nil {
+			return err
+		}
+		if pending {
+			fmt.Fprintln(os.Stdout, "Garden schema pending; scanning original source fields only")
+			return garden.PreflightSources(context.Background(), conn, "zapohteh", os.Stdout)
+		}
+	}
+	if err := db.CheckSchema(conn); err != nil {
+		return err
+	}
+	if err := garden.CheckSchema(context.Background(), conn); err != nil {
+		return err
+	}
+	return garden.Maintenance(context.Background(), conn, "zapohteh", mode, os.Stdout, nil)
 }

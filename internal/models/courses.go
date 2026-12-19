@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"zapohteh/internal/db"
+	"zapohteh/internal/garden"
 	"zapohteh/internal/utils"
 )
 
@@ -67,7 +68,7 @@ func CreateJobCourse(userId uint, title, language, source, materialType string, 
 	}
 	defer tx.Rollback()
 
-	_, err = tx.Exec(`
+	res, err := tx.Exec(`
 		INSERT INTO courses (user_id, title, language, source, material_type, creation_job_id, review_required)
 		VALUES (?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, 0), ? <> 0)
 	`, userId, title, language, source, materialType, jobID, jobID)
@@ -76,6 +77,13 @@ func CreateJobCourse(userId uint, title, language, source, materialType string, 
 	}
 	if err != nil {
 		return fmt.Errorf("could not create imported lesson: %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return err
+	}
+	if _, err := garden.EnsureNumeric(context.Background(), tx, int64(userId), "zapohteh", "lesson", id); err != nil {
+		return err
 	}
 
 	// Older rows can have titles that map to the same sanitized folder name.
@@ -126,7 +134,12 @@ func EnsureCourse(userId uint, title string) (int, error) {
 	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
 		return 0, fmt.Errorf("database is not available")
 	}
-	res, err := ModelsRepo.DB.Conn.Exec(
+	tx, err := ModelsRepo.DB.Conn.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(
 		"INSERT INTO courses (user_id, title) VALUES (?, ?)",
 		userId, title,
 	)
@@ -135,17 +148,56 @@ func EnsureCourse(userId uint, title string) (int, error) {
 	}
 	if err == nil {
 		id, err := res.LastInsertId()
-		return int(id), err
+		if err != nil {
+			return 0, err
+		}
+		if _, err := garden.EnsureNumeric(context.Background(), tx, int64(userId), "zapohteh", "lesson", id); err != nil {
+			return 0, err
+		}
+		if err := tx.Commit(); err != nil {
+			return 0, err
+		}
+		return int(id), nil
 	}
 	var id int
-	err = ModelsRepo.DB.Conn.QueryRow(
+	err = tx.QueryRow(
 		"SELECT id FROM courses WHERE user_id = ? AND title = ?",
 		userId, title,
 	).Scan(&id)
 	if err != nil {
 		return 0, fmt.Errorf("could not retrieve course id: %w", err)
 	}
+	if _, err := garden.EnsureNumeric(context.Background(), tx, int64(userId), "zapohteh", "lesson", int64(id)); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
 	return id, nil
+}
+
+// courseUpsert keeps legacy course-creating operations and graph registration
+// on the same transaction. SQL is supplied only by fixed model code.
+func courseUpsert(userID uint, title, query string, args ...any) error {
+	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
+		return fmt.Errorf("database is not available")
+	}
+	tx, err := ModelsRepo.DB.Conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(query, args...); err != nil {
+		return err
+	}
+	var id int64
+	if err := tx.QueryRow(`SELECT id FROM courses WHERE user_id=? AND title=? FOR UPDATE`, userID, title).Scan(&id); err != nil {
+		return err
+	}
+	if _, err := garden.EnsureNumeric(context.Background(), tx, int64(userID), "zapohteh", "lesson", id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // GetCourseID returns the id of a course for a user and title, creating it if needed.
@@ -180,8 +232,7 @@ func SaveCourseLanguage(userId uint, title, language string) error {
 			language = VALUES(language),
 			updated_at = CURRENT_TIMESTAMP
 	`
-	_, err := ModelsRepo.DB.Conn.Exec(query, userId, title, language)
-	return err
+	return courseUpsert(userId, title, query, userId, title, language)
 }
 
 // SetCourseSource stores how a course was created ('ai', 'web' or 'doc'),
@@ -202,8 +253,7 @@ func SetCourseSource(userId uint, title, source string) error {
 			source = VALUES(source),
 			updated_at = CURRENT_TIMESTAMP
 	`
-	_, err := ModelsRepo.DB.Conn.Exec(query, userId, title, source)
-	return err
+	return courseUpsert(userId, title, query, userId, title, source)
 }
 
 // SetCourseSubjects replaces the subjects linked to a user's course with the given ids.
@@ -372,21 +422,37 @@ func DeleteCourse(userId uint, title string) error {
 		}
 	}
 
-	// Remove the course content folder first so the lesson disappears even if the
-	// database row is missing or partially created.
-	folder := filepath.Join(utils.ContentDir(), fmt.Sprintf("user_%d", userId), utils.SanitizeFilename(title))
-	if err := os.RemoveAll(folder); err != nil {
-		return fmt.Errorf("failed to delete course folder: %w", err)
-	}
-
 	// Delete the course row. Related course_subjects and chat_messages rows are
 	// removed via ON DELETE CASCADE.
-	_, err := ModelsRepo.DB.Conn.Exec(
+	tx, err := ModelsRepo.DB.Conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if attachmentCourseID > 0 {
+		var locked int
+		if err := tx.QueryRow(`SELECT id FROM courses WHERE id=? AND user_id=? FOR UPDATE`, attachmentCourseID, userId).Scan(&locked); err != nil {
+			return err
+		}
+		if err := garden.RetireLessonCascade(context.Background(), tx, int64(userId), int64(attachmentCourseID)); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(
 		"DELETE FROM courses WHERE user_id = ? AND title = ?",
 		userId, title,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to delete course from database: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	// Database and graph retirement have committed; only now remove files. A
+	// graph validation error must never erase native content on rollback.
+	folder := filepath.Join(utils.ContentDir(), fmt.Sprintf("user_%d", userId), utils.SanitizeFilename(title))
+	if err := os.RemoveAll(folder); err != nil {
+		return fmt.Errorf("lesson deleted but its content folder could not be removed: %w", err)
 	}
 
 	// reading_progress uses the course title, so clean it up explicitly.
@@ -589,8 +655,7 @@ func SetCoverImagePath(userId uint, title, coverPath string) error {
 			cover_image_path = VALUES(cover_image_path),
 			updated_at = CURRENT_TIMESTAMP
 	`
-	_, err := ModelsRepo.DB.Conn.Exec(query, userId, title, coverPath)
-	return err
+	return courseUpsert(userId, title, query, userId, title, coverPath)
 }
 
 // updateFolderReferences replaces an old encoded folder name with a new one in all

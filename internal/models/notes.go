@@ -1,9 +1,34 @@
 package models
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
+	"strconv"
 	"time"
+
+	"zapohteh/internal/garden"
 )
+
+func lessonNoteIdentity(user uint, id int64) garden.Identity {
+	return garden.Identity{UserID: int64(user), App: "zapohteh", SourceType: "lesson_note", SourceKey: strconv.FormatInt(id, 10)}
+}
+
+func syncLessonNote(tx *sql.Tx, user uint, id int64) error {
+	ctx := context.Background()
+	var body, comment string
+	if err := tx.QueryRowContext(ctx, `SELECT body, comment_text FROM notes WHERE id=? AND user_id=? FOR UPDATE`, id, user).Scan(&body, &comment); err != nil {
+		return err
+	}
+	graphID, err := garden.EnsureSource(ctx, tx, lessonNoteIdentity(user, id))
+	if err != nil {
+		return err
+	}
+	if err = garden.SyncField(ctx, tx, int64(user), graphID, "body", body); err != nil {
+		return err
+	}
+	return garden.SyncField(ctx, tx, int64(user), graphID, "comment_text", comment)
+}
 
 // Note represents a simple markdown note tied to a user and a course.
 type Note struct {
@@ -54,18 +79,7 @@ func CreateNote(userId uint, courseTitle string, note Note) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	res, err := ModelsRepo.DB.Conn.Exec(`
-		INSERT INTO notes (user_id, course_id, body, color, comment_text)
-		VALUES (?, ?, ?, ?, ?)
-	`, userId, courseId, note.Body, note.Color, note.Comment)
-	if err != nil {
-		return 0, fmt.Errorf("failed to create note: %w", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return 0, fmt.Errorf("failed to get note id: %w", err)
-	}
-	return int(id), nil
+	return CreateNoteForCourse(userId, courseId, note)
 }
 
 // CreateNoteForCourse inserts a new note against a known course id. Unlike
@@ -75,7 +89,12 @@ func CreateNoteForCourse(userId uint, courseId int, note Note) (int, error) {
 	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
 		return 0, fmt.Errorf("database is not available")
 	}
-	res, err := ModelsRepo.DB.Conn.Exec(`
+	tx, err := ModelsRepo.DB.Conn.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`
 		INSERT INTO notes (user_id, course_id, body, color, comment_text)
 		VALUES (?, ?, ?, ?, ?)
 	`, userId, courseId, note.Body, note.Color, note.Comment)
@@ -85,6 +104,12 @@ func CreateNoteForCourse(userId uint, courseId int, note Note) (int, error) {
 	id, err := res.LastInsertId()
 	if err != nil {
 		return 0, fmt.Errorf("failed to get note id: %w", err)
+	}
+	if err = syncLessonNote(tx, userId, id); err != nil {
+		return 0, err
+	}
+	if err = tx.Commit(); err != nil {
+		return 0, err
 	}
 	return int(id), nil
 }
@@ -101,7 +126,16 @@ func UpdateNote(userId uint, noteID int, note NoteUpdate) error {
 	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
 		return fmt.Errorf("database is not available")
 	}
-	res, err := ModelsRepo.DB.Conn.Exec(`
+	tx, err := ModelsRepo.DB.Conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var locked int64
+	if err := tx.QueryRow(`SELECT id FROM notes WHERE id=? AND user_id=? FOR UPDATE`, noteID, userId).Scan(&locked); err != nil {
+		return fmt.Errorf("note not found or not owned by user")
+	}
+	res, err := tx.Exec(`
 		UPDATE notes SET body = COALESCE(?, body), color = COALESCE(?, color), comment_text = COALESCE(?, comment_text)
 		WHERE id = ? AND user_id = ?
 	`, note.Body, note.Color, note.Comment, noteID, userId)
@@ -115,7 +149,10 @@ func UpdateNote(userId uint, noteID int, note NoteUpdate) error {
 	if affected == 0 {
 		return fmt.Errorf("note not found or not owned by user")
 	}
-	return nil
+	if err := syncLessonNote(tx, userId, int64(noteID)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // DeleteNote removes a note owned by the user.
@@ -123,7 +160,19 @@ func DeleteNote(userId uint, noteID int) error {
 	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
 		return fmt.Errorf("database is not available")
 	}
-	res, err := ModelsRepo.DB.Conn.Exec(`
+	tx, err := ModelsRepo.DB.Conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var locked int64
+	if err := tx.QueryRow(`SELECT id FROM notes WHERE id=? AND user_id=? FOR UPDATE`, noteID, userId).Scan(&locked); err != nil {
+		return fmt.Errorf("note not found or not owned by user")
+	}
+	if err := garden.RetireSource(context.Background(), tx, lessonNoteIdentity(userId, int64(noteID))); err != nil {
+		return err
+	}
+	res, err := tx.Exec(`
 		DELETE FROM notes WHERE id = ? AND user_id = ?
 	`, noteID, userId)
 	if err != nil {
@@ -136,5 +185,5 @@ func DeleteNote(userId uint, noteID int) error {
 	if affected == 0 {
 		return fmt.Errorf("note not found or not owned by user")
 	}
-	return nil
+	return tx.Commit()
 }

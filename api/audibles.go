@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"zapohteh/internal/garden"
 	"zapohteh/internal/models"
 	"zapohteh/internal/utils"
 )
@@ -276,6 +277,11 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 500, nil, "Could not create audible")
 		return
 	}
+	if _, err = garden.EnsureSource(r.Context(), tx, garden.Identity{UserID: int64(user), App: "zapohteh", SourceType: "audible", SourceKey: strconv.FormatInt(a.ID, 10)}); err != nil {
+		os.Remove(path)
+		sendJobResponse(w, 500, nil, "Could not create audible")
+		return
+	}
 	if err = saveAudibleSubjects(r.Context(), tx, user, a.ID, subjectIDs); err != nil {
 		os.Remove(path)
 		if errors.Is(err, errAudibleSubjects) {
@@ -328,6 +334,10 @@ func AudibleHandler(w http.ResponseWriter, r *http.Request) {
 				sendJobResponse(w, 500, nil, "Could not delete audible")
 				return
 			}
+		}
+		if err := garden.RetireSource(r.Context(), tx, garden.Identity{UserID: int64(user), App: "zapohteh", SourceType: "audible", SourceKey: strconv.FormatInt(id, 10)}); err != nil {
+			sendJobResponse(w, 500, nil, "Could not delete audible")
+			return
 		}
 		if _, err := tx.ExecContext(r.Context(), "DELETE FROM audibles WHERE id=? AND user_id=?", id, user); err != nil {
 			sendJobResponse(w, 500, nil, "Could not delete audible")

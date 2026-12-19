@@ -1,0 +1,9 @@
+{
+  "version": "garden-runtime-v1",
+  "files": {
+    "maintenance.go": "20174ea21fd7741e02ed0ea98530634f612155540ff5f365e02f46357144023c",
+    "mentions.go": "1b8df4eb9d67d4f1c0d3c2a9d694ade6da15f648a0d9c2a51dd16ee7539e36dd",
+    "registry.go": "87c7b2046f8c9b5a095a79f449a44cd72d7ce99a3d95bec4a322d853ae6d970e",
+    "store.go": "28c2aa5de7177ccf519e7802fc7e791b4d6cf4684f510fa8f9f5a6c730b40d9f"
+  }
+}

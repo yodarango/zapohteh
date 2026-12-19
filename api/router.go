@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"zapohteh/constants"
+	"zapohteh/internal/garden"
 	"zapohteh/internal/lib"
 	"zapohteh/internal/logger"
 	"zapohteh/internal/models"
@@ -2239,6 +2240,12 @@ func GetNotes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	for i := range notes {
+		if notes[i].UserID != authUser.Id {
+			notes[i].Body = garden.RedactMentions(notes[i].Body)
+			notes[i].Comment = garden.RedactMentions(notes[i].Comment)
+		}
+	}
 	httpResponse.Data = notes
 	httpResponse.Success = true
 	httpResponse.Error = nil

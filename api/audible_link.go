@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
@@ -18,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"zapohteh/internal/garden"
 	"zapohteh/internal/utils"
 )
 
@@ -275,6 +277,9 @@ func runAudibleLink(id string) error {
 		}
 		existing.Int64, err = result.LastInsertId()
 		if err != nil {
+			return err
+		}
+		if _, err := garden.EnsureNumeric(context.Background(), tx, int64(user), "zapohteh", "audible", existing.Int64); err != nil {
 			return err
 		}
 	}

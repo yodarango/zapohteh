@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"zapohteh/internal/garden"
 	"zapohteh/internal/imagecompression"
 	"zapohteh/internal/lib"
 	"zapohteh/internal/utils"
@@ -103,7 +104,22 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 	var err error
 	var photo []byte
 	if r.Method == http.MethodDelete {
-		result, err = RouterConfig.DB.Conn.ExecContext(r.Context(), "DELETE FROM book_excerpts WHERE id=? AND user_id=? AND book_id=?", excerptID, user, bookID)
+		tx, txErr := RouterConfig.DB.Conn.BeginTx(r.Context(), nil)
+		if txErr != nil {
+			sendJobResponse(w, 500, nil, "Could not save excerpt")
+			return
+		}
+		defer tx.Rollback()
+		var locked int64
+		if err = tx.QueryRowContext(r.Context(), `SELECT id FROM book_excerpts WHERE id=? AND user_id=? AND book_id=? FOR UPDATE`, excerptID, user, bookID).Scan(&locked); err == nil {
+			err = garden.RetireSource(r.Context(), tx, garden.Identity{UserID: int64(user), App: "zapohteh", SourceType: "book_excerpt", SourceKey: strconv.FormatInt(excerptID, 10)})
+		}
+		if err == nil {
+			result, err = tx.ExecContext(r.Context(), "DELETE FROM book_excerpts WHERE id=? AND user_id=? AND book_id=?", excerptID, user, bookID)
+		}
+		if err == nil {
+			err = tx.Commit()
+		}
 	} else {
 		var input struct {
 			Content       string `json:"content"`
@@ -194,9 +210,49 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 			librarySaveExcerptPhoto(w, r, bookID, input.Content, input.PageReference, input.HighlightID, photo)
 			return
 		} else if r.Method == http.MethodPost {
-			result, err = RouterConfig.DB.Conn.ExecContext(r.Context(), "INSERT INTO book_excerpts(user_id,book_id,content,page_reference,highlight_id) SELECT user_id,id,?,?,NULLIF(?,0) FROM books WHERE id=? AND user_id=?", input.Content, input.PageReference, input.HighlightID, bookID, user)
+			tx, txErr := RouterConfig.DB.Conn.BeginTx(r.Context(), nil)
+			if txErr != nil {
+				sendJobResponse(w, 500, nil, "Could not save excerpt")
+				return
+			}
+			defer tx.Rollback()
+			result, err = tx.ExecContext(r.Context(), "INSERT INTO book_excerpts(user_id,book_id,content,page_reference,highlight_id) SELECT user_id,id,?,?,NULLIF(?,0) FROM books WHERE id=? AND user_id=?", input.Content, input.PageReference, input.HighlightID, bookID, user)
+			if err == nil {
+				var inserted int64
+				inserted, err = result.LastInsertId()
+				if err == nil && inserted > 0 {
+					_, err = garden.EnsureNumeric(r.Context(), tx, int64(user), "zapohteh", "book_excerpt", inserted)
+				}
+			}
+			if err == nil {
+				err = tx.Commit()
+			}
 		} else {
-			result, err = RouterConfig.DB.Conn.ExecContext(r.Context(), "UPDATE book_excerpts SET content=?,page_reference=?,highlight_id=CASE WHEN ? THEN NULLIF(?,0) ELSE highlight_id END WHERE id=? AND user_id=? AND book_id=?", input.Content, input.PageReference, input.HighlightID != nil, input.HighlightID, excerptID, user, bookID)
+			tx, txErr := RouterConfig.DB.Conn.BeginTx(r.Context(), nil)
+			if txErr != nil {
+				sendJobResponse(w, 500, nil, "Could not save excerpt")
+				return
+			}
+			defer tx.Rollback()
+			var locked int64
+			err = tx.QueryRowContext(r.Context(), `SELECT id FROM book_excerpts WHERE id=? AND user_id=? AND book_id=? FOR UPDATE`, excerptID, user, bookID).Scan(&locked)
+			if err == nil {
+				var graphID int64
+				graphID, err = garden.EnsureNumeric(r.Context(), tx, int64(user), "zapohteh", "book_excerpt", excerptID)
+				if err == nil {
+					var comment string
+					err = tx.QueryRowContext(r.Context(), `SELECT comment_text FROM book_excerpts WHERE id=? AND user_id=?`, excerptID, user).Scan(&comment)
+					if err == nil {
+						err = garden.SyncField(r.Context(), tx, int64(user), graphID, "comment_text", comment)
+					}
+				}
+			}
+			if err == nil {
+				result, err = tx.ExecContext(r.Context(), "UPDATE book_excerpts SET content=?,page_reference=?,highlight_id=CASE WHEN ? THEN NULLIF(?,0) ELSE highlight_id END WHERE id=? AND user_id=? AND book_id=?", input.Content, input.PageReference, input.HighlightID != nil, input.HighlightID, excerptID, user, bookID)
+			}
+			if err == nil {
+				err = tx.Commit()
+			}
 		}
 	}
 	if err != nil {
@@ -272,6 +328,10 @@ func librarySaveExcerptPhoto(w http.ResponseWriter, r *http.Request, bookID int6
 		sendJobResponse(w, 500, nil, "Could not save excerpt")
 		return
 	}
+	if _, err := garden.EnsureSource(r.Context(), tx, garden.Identity{UserID: int64(user), App: "zapohteh", SourceType: "book_excerpt", SourceKey: strconv.FormatInt(id, 10)}); err != nil {
+		sendJobResponse(w, 500, nil, "Could not save excerpt")
+		return
+	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		sendJobResponse(w, 500, nil, "Could not prepare private photo storage")
 		return
@@ -327,7 +387,18 @@ func LibraryExcerptCommentHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 400, nil, "Enter a comment up to 10,000 characters")
 		return
 	}
-	result, err := RouterConfig.DB.Conn.ExecContext(r.Context(), `UPDATE book_excerpts SET comment_text=? WHERE id=? AND user_id=? AND book_id=?`, *input.Comment, id, libraryUser(r), bookID)
+	tx, err := RouterConfig.DB.Conn.BeginTx(r.Context(), nil)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not save comment")
+		return
+	}
+	defer tx.Rollback()
+	var locked int64
+	if err := tx.QueryRowContext(r.Context(), `SELECT id FROM book_excerpts WHERE id=? AND user_id=? AND book_id=? FOR UPDATE`, id, libraryUser(r), bookID).Scan(&locked); err != nil {
+		sendJobResponse(w, 404, nil, "Excerpt not found")
+		return
+	}
+	result, err := tx.ExecContext(r.Context(), `UPDATE book_excerpts SET comment_text=? WHERE id=? AND user_id=? AND book_id=?`, *input.Comment, id, libraryUser(r), bookID)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not save comment")
 		return
@@ -339,6 +410,18 @@ func LibraryExcerptCommentHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if count == 0 {
 		sendJobResponse(w, 404, nil, "Excerpt not found")
+		return
+	}
+	graphID, err := garden.EnsureSource(r.Context(), tx, garden.Identity{UserID: int64(libraryUser(r)), App: "zapohteh", SourceType: "book_excerpt", SourceKey: strconv.FormatInt(id, 10)})
+	if err == nil {
+		err = garden.SyncField(r.Context(), tx, int64(libraryUser(r)), graphID, "comment_text", *input.Comment)
+	}
+	if err != nil {
+		sendJobResponse(w, 400, nil, "Reference unavailable or comment could not be saved")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		sendJobResponse(w, 500, nil, "Could not save comment")
 		return
 	}
 	sendJobResponse(w, 200, map[string]string{"comment": *input.Comment}, "")

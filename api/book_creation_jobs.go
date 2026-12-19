@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"zapohteh/constants"
+	"zapohteh/internal/garden"
 	"zapohteh/internal/imagecompression"
 	"zapohteh/internal/lib"
 	"zapohteh/internal/models"
@@ -485,6 +486,9 @@ func runBookCreationJob(id int64, user uint, payload, uploadPath string) (jobErr
 			result, err = tx.ExecContext(ctx, `INSERT INTO books(user_id,title,author,description,isbn,publication_date,location,cover_image_id,original_image_id,review_required,batch_key,review_warning,chapter_summaries) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, user, m.Title, m.Author, m.Description, m.ISBN, m.PublicationDate, location, nullableLibraryImage(coverID), nullableLibraryImage(cp.OriginalID), review, input.RequestKey, cp.Warning, string(chapters))
 			if err == nil {
 				existing, err = result.LastInsertId()
+				if err == nil {
+					_, err = garden.EnsureNumeric(ctx, tx, int64(user), "zapohteh", "book", existing)
+				}
 			}
 			if err == nil && input.Book != nil {
 				for _, group := range []struct {

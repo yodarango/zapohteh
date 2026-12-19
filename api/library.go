@@ -25,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	"zapohteh/constants"
+	"zapohteh/internal/garden"
 	"zapohteh/internal/imagecompression"
 	"zapohteh/internal/lib"
 	"zapohteh/internal/models"
@@ -437,7 +438,9 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if r.Method == http.MethodDelete {
-		_, err = tx.ExecContext(r.Context(), "DELETE FROM books WHERE id=? AND user_id=?", id, user)
+		if err = garden.RetireBookCascade(r.Context(), tx, int64(user), id); err == nil {
+			_, err = tx.ExecContext(r.Context(), "DELETE FROM books WHERE id=? AND user_id=?", id, user)
+		}
 		if err == nil && needsReview {
 			for _, imageID := range []string{oldCover, oldOriginal} {
 				if imageID == "" {
@@ -474,6 +477,9 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 			result, err = tx.ExecContext(r.Context(), `INSERT INTO books(title,author,description,isbn,publication_date,location,cover_image_id,original_image_id,user_id,review_required,batch_key,review_warning) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, append(args, user, book.ReviewRequired, key, book.ReviewWarning)...)
 			if err == nil {
 				id, err = result.LastInsertId()
+				if err == nil {
+					_, err = garden.EnsureSource(r.Context(), tx, garden.Identity{UserID: int64(user), App: "zapohteh", SourceType: "book", SourceKey: strconv.FormatInt(id, 10)})
+				}
 			}
 		} else {
 			_, err = tx.ExecContext(r.Context(), `UPDATE books SET title=?,author=?,description=?,isbn=?,publication_date=?,location=?,cover_image_id=?,original_image_id=? WHERE id=? AND user_id=?`, append(args, id, user)...)

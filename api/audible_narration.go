@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"zapohteh/internal/garden"
 	"zapohteh/internal/models"
 	"zapohteh/internal/utils"
 )
@@ -176,6 +177,9 @@ func syncNarratedAudibleLocked(courseID int64, owner uint, title, material strin
 	}
 	id, err = result.LastInsertId()
 	if err != nil {
+		return err
+	}
+	if _, err := garden.EnsureNumeric(context.Background(), tx, int64(owner), "zapohteh", "audible", id); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(`INSERT INTO audible_subject_memberships(user_id,audible_id,subject_id) SELECT ?,?,cs.subject_id FROM course_subjects cs JOIN subjects s ON s.id=cs.subject_id AND s.user_id=? WHERE cs.course_id=?`, owner, id, owner, courseID); err != nil {
