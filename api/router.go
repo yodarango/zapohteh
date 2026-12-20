@@ -23,6 +23,11 @@ import (
 func Router() http.Handler {
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/garden/search", models.Authenticate(GardenSearch))
+	mux.HandleFunc("POST /api/garden/resolve", models.Authenticate(GardenResolve))
+	mux.HandleFunc("POST /api/garden/identities/lookup", models.Authenticate(GardenIdentityLookup))
+	mux.HandleFunc("POST /api/garden/backlinks", models.Authenticate(GardenBacklinks))
+	mux.HandleFunc("POST /api/garden/passages/ensure", models.Authenticate(GardenEnsurePassage))
 	mux.HandleFunc("GET /api/authors", models.Authenticate(SearchAuthors))
 	mux.HandleFunc("GET /api/users", models.Authenticate(ListUsers))
 	mux.HandleFunc("GET /api/content-filters/{kind}", models.Authenticate(ContentFiltersHandler))

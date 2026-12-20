@@ -1,6 +1,7 @@
 /* eslint-disable react/prop-types */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Button, Modal, TextArea, Tooltip } from "@ds";
+import { Button, Modal, Tooltip } from "@ds";
+import { GardenNoteInput } from "../../components/GardenNoteInput";
 import { indexVirtualWords } from "./virtualWords";
 
 function wordAtPoint(index, x, y) {
@@ -147,7 +148,7 @@ export function TouchHighlighter({ readerRef, active, color, saving, onSave, onC
     </div>}
     <Modal open={noteOpen} onClose={() => { if (!saving) { setNoteOpen(false); setMessage(""); } }} title='Highlight note' zIndex={60} closeOnBackdropClick={!saving} showCloseButton={!saving}>
       <div className='flex flex-col gap-4'>
-        <TextArea value={note} onChange={(event) => setNote(event.target.value)} aria-label='Highlight note' placeholder='Add a note (optional)...' minHeight={150} maxHeight={400} autoFocus />
+        <GardenNoteInput value={note} onChange={setNote} aria-label='Highlight note' placeholder='Add a note (optional)...' minHeight={150} maxHeight={400} autoFocus className='w-full resize-y rounded-xl border border-dr-border bg-dr-surface p-3 text-dr-text' />
         {message && <p role='alert' className='text-sm text-dr-danger'>{message}</p>}
         <div className='flex justify-end gap-2'>
           <Button type='button' secondary disabled={saving} onClick={() => { setNoteOpen(false); setMessage(""); }}>Cancel</Button>

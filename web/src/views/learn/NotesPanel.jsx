@@ -8,7 +8,9 @@ import {
   API_GET_COURSE_HIGHLIGHTS,
   API_LIBRARY,
 } from '@constants';
-import { marked } from 'marked';
+import { GardenNoteInput } from '../../components/GardenNoteInput';
+import { GardenText } from '../../components/GardenText';
+import { GardenBacklinks } from '../../components/GardenBacklinks';
 import { Tabs, TabItem } from '@ds';
 import { authHeaders } from '@utils';
 import { noteColorStyle } from '../../utils/noteColor';
@@ -60,7 +62,7 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
 
   useEffect(() => {
     if (!searchNoteId || loading || (!bookId && filter === 2)) return;
-    const target = notesRef.current?.querySelector(`[data-note-id="${Number(searchNoteId)}"]`);
+    const target = [...(notesRef.current?.querySelectorAll('[data-note-id]') || [])].find((item) => item.dataset.noteId === String(searchNoteId));
     target?.scrollIntoView({ block: 'center' });
   }, [bookId, filter, loading, searchNoteId]);
 
@@ -297,6 +299,7 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
             note={note}
             selected={String(note.id) === String(searchNoteId)}
             currentUserId={state.user?.id}
+            bookId={bookId}
             highlights={highlights}
             onDraft={(id, changes) => setNotes((prev) => prev.map((item) => item.id === id || item.clientKey === id ? { ...item, ...changes } : item))}
             onUpdate={updateNote}
@@ -317,7 +320,8 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
           return <article key={passage.id || `${passage.chapter}-${index}`} style={{ backgroundColor: color || '#fff' }} className='min-w-0 rounded-xl border border-black/10 p-3 shadow-sm'>
             {passage.chapter && <p className='mb-2 break-words text-xs font-semibold text-black/60'>{passage.chapter}</p>}
             <blockquote className='whitespace-pre-wrap break-words text-sm italic text-black/80'>{passage.text}</blockquote>
-            {passage.note && <p className='mt-3 whitespace-pre-wrap break-words border-t border-black/10 pt-2 text-sm text-black'>{passage.note}</p>}
+            {passage.note && <p className='mt-3 whitespace-pre-wrap break-words border-t border-black/10 pt-2 text-sm text-black'><GardenText text={passage.note} owner /></p>}
+            {passage.id && passage.userId === state.user?.id && <GardenBacklinks type='lesson_highlight' nativeId={passage.id} />}
           </article>;
         })}
       </div>}
@@ -332,7 +336,7 @@ const ColorPicker = ({ highlights, value, onChange }) => (
   </div>
 );
 
-const NoteCard = ({ note, selected, currentUserId, highlights, onDraft, onUpdate, onDelete }) => {
+const NoteCard = ({ note, selected, currentUserId, bookId, highlights, onDraft, onUpdate, onDelete }) => {
   const [expanded, setExpanded] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [body, setBody] = useState(note.body || '');
@@ -383,9 +387,9 @@ const NoteCard = ({ note, selected, currentUserId, highlights, onDraft, onUpdate
     }, DEBOUNCE_MS);
   };
 
-  const onBodyChange = (e) => {
-    setBody(e.target.value);
-    scheduleSave({ body: e.target.value });
+  const onBodyChange = (value) => {
+    setBody(value);
+    scheduleSave({ body: value });
   };
 
   // Autogrow the textarea up to 70vh, then scroll.
@@ -407,8 +411,6 @@ const NoteCard = ({ note, selected, currentUserId, highlights, onDraft, onUpdate
     // editing is limited to the note's author
     if (isOwn) setExpanded(true);
   };
-
-  const renderedMarkdown = marked.parse(body || '', { async: false });
 
   return (
     <div data-note-id={note.id} style={colorStyle} className={`rounded-xl border bg-dr-surface p-3 shadow-sm transition-shadow hover:shadow-md ${selected ? 'border-dr-accent ring-2 ring-dr-accent/30' : 'border-dr-border'}`}>
@@ -483,8 +485,8 @@ const NoteCard = ({ note, selected, currentUserId, highlights, onDraft, onUpdate
       {editingColor && isOwn && <div className='mb-3'><ColorPicker highlights={highlights} value={note.color || ''} onChange={(color) => { onUpdate(note.id, { color }); setEditingColor(false); }} /></div>}
       {!collapsed &&
         (expanded && isOwn ? (
-          <textarea
-            ref={textareaRef}
+          <GardenNoteInput
+            textareaRef={textareaRef}
             value={body}
             onChange={onBodyChange}
             onBlur={handleBlur}
@@ -496,19 +498,17 @@ const NoteCard = ({ note, selected, currentUserId, highlights, onDraft, onUpdate
         ) : (
           <div onClick={expand} className={isOwn ? 'cursor-pointer' : ''}>
             {body ? (
-              <div
-                className={`research-content text-sm ${colorStyle ? 'text-inherit' : 'text-dr-text'}`}
-                dangerouslySetInnerHTML={{ __html: renderedMarkdown }}
-              />
+              <div className={`research-content text-sm ${colorStyle ? 'text-inherit' : 'text-dr-text'}`}><GardenText text={body} owner={isOwn} markdown /></div>
             ) : (
               <span className={`text-sm ${colorStyle ? 'text-inherit opacity-70' : 'text-dr-text-muted'}`}>Empty note</span>
             )}
           </div>
         ))}
       {!collapsed && (isOwn || comment) && <footer className={`mt-3 flex items-start gap-2 border-t pt-2 ${colorStyle ? 'border-current text-inherit' : 'border-dr-border text-dr-text'}`}>
-        {editingComment && isOwn ? <textarea autoFocus aria-label='Note comment' maxLength={10000} rows={2} value={comment} disabled={deleting} onChange={(event) => { setComment(event.target.value); scheduleSave({ comment: event.target.value }); }} onBlur={() => setEditingComment(false)} placeholder='Add a comment…' className='min-w-0 flex-1 resize-y border-0 bg-transparent p-0 text-sm italic opacity-70 outline-none focus:ring-0' /> : <p className='min-w-0 flex-1 whitespace-pre-wrap break-words text-sm italic opacity-70'>{comment}</p>}
+        {editingComment && isOwn ? <GardenNoteInput autoFocus aria-label='Note comment' maxLength={10000} rows={2} value={comment} disabled={deleting} onChange={(value) => { setComment(value); scheduleSave({ comment: value }); }} onBlur={() => setEditingComment(false)} placeholder='Add a comment…' className='min-w-0 w-full resize-y border-0 bg-transparent p-0 text-sm italic opacity-70 outline-none focus:ring-0' /> : <p className='min-w-0 flex-1 whitespace-pre-wrap break-words text-sm italic opacity-70'><GardenText text={comment} owner={isOwn} /></p>}
         {isOwn && !editingComment && <button type='button' disabled={deleting} onClick={() => setEditingComment(true)} aria-label={comment ? 'Edit comment' : 'Add comment'} title={comment ? 'Edit comment' : 'Add comment'} className={`ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded hover:bg-black/10 disabled:opacity-50 ${colorStyle ? 'text-inherit' : 'text-dr-accent'}`}><ion-icon name={comment ? 'create-outline' : 'add-outline'} /></button>}
       </footer>}
+      {!collapsed && isOwn && /^[1-9][0-9]*$/.test(String(note.id)) && <GardenBacklinks type={bookId ? 'book_note' : 'lesson_note'} nativeId={note.id} />}
     </div>
   );
 };

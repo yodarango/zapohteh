@@ -7,6 +7,10 @@ import {
 } from "@constants";
 import { authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
+import { findHighlightById, replaceHighlightById } from "../learn/highlightIdentity";
+import { GardenNoteInput } from "../../components/GardenNoteInput";
+import { GardenText } from "../../components/GardenText";
+import { GardenBacklinks } from "../../components/GardenBacklinks";
 
 const courseSaves = new Map();
 function queueCourseSave(course, operation) {
@@ -62,19 +66,12 @@ export const HighlightCard = ({
         throw new Error(result.error || "Failed to load course highlights");
       }
       const courseHighlights = result.data?.highlights || [];
-      if (!courseHighlights.some((h) => h.text === highlight.text && h.highlightId === highlight.highlightId && h.chapter === highlight.chapter)) throw new Error("Highlight no longer exists. Refresh and try again.");
-      const updatedHighlights = courseHighlights.map((h) =>
-        h.text === highlight.text &&
-        h.highlightId === highlight.highlightId &&
-        h.chapter === highlight.chapter
-          ? {
-              ...h,
-              text: editText.trim(),
-              highlightId: Number(editHighlightId),
-              note: editNote.trim(),
-            }
-          : h,
-      );
+      if (!findHighlightById(courseHighlights, highlight.id)) throw new Error("Highlight no longer exists. Refresh and try again.");
+      const updatedHighlights = replaceHighlightById(courseHighlights, highlight.id, {
+        text: editText.trim(),
+        highlightId: Number(editHighlightId),
+        note: editNote.trim(),
+      });
       const saveRes = await fetch(API_PUT_COURSE_HIGHLIGHTS, {
         method: "PUT",
         headers: authHeaders(),
@@ -109,7 +106,7 @@ export const HighlightCard = ({
       const currentRes = await fetch(`${API_GET_COURSE_HIGHLIGHTS}?topic=${encodeURIComponent(highlight.courseTitle)}`, { headers: authHeaders() });
       const current = await currentRes.json();
       if (!currentRes.ok || !current.success) throw new Error(current.error || current.errors || "Failed to load highlights");
-      const match = (current.data?.highlights || []).find((h) => h.text === highlight.text && h.highlightId === highlight.highlightId && h.chapter === highlight.chapter);
+      const match = findHighlightById(current.data?.highlights || [], highlight.id);
       if (!match) throw new Error("Highlight no longer exists. Refresh and try again.");
       const res = await fetch(
         `${API_DELETE_COURSE_HIGHLIGHTS}/${match.id}`,
@@ -214,9 +211,10 @@ export const HighlightCard = ({
                   <span className='font-semibold'>General</span>
                 </span>
               )}
-              {highlight.note}
+              <GardenText text={highlight.note} owner />
             </p>
           )}
+          <GardenBacklinks type='lesson_highlight' nativeId={highlight.id} />
         </div>
       </article>
 
@@ -278,13 +276,12 @@ export const HighlightCard = ({
               })}
             </div>
           )}
-          <TextArea
+          <GardenNoteInput
             value={editNote}
-            onChange={(e) => setEditNote(e.target.value)}
+            onChange={setEditNote}
             placeholder='Add a note (optional)...'
             minRows={2}
-            maxRows={4}
-            className='text-sm'
+            className='w-full resize-y rounded-xl border border-dr-border bg-dr-surface p-3 text-sm text-dr-text'
           />
           <div className='flex justify-end gap-2'>
             <Button

@@ -4,10 +4,12 @@ import { Button, ConfirmationModal, Select } from "@ds";
 import { API_GET_HIGHLIGHTS } from "@constants";
 import { authHeaders } from "@utils";
 import { noteColorStyle } from "../../utils/noteColor";
-import { marked } from "marked";
 import { LibraryField, libraryControl } from "./LibraryDialog";
 import { libraryRequest } from "./libraryApi";
 import { prepareBookCover } from "./prepareBookCover";
+import { GardenNoteInput } from "../../components/GardenNoteInput";
+import { GardenText } from "../../components/GardenText";
+import { GardenBacklinks } from "../../components/GardenBacklinks";
 
 export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcerptId }) {
   const [excerpts, setExcerpts] = useState([]);
@@ -66,7 +68,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
   }, [searchExcerptId]);
   useEffect(() => {
     if (!searchExcerptId || loading || search) return;
-    listRef.current?.querySelector(`[data-excerpt-id="${Number(searchExcerptId)}"]`)?.scrollIntoView({ block: "center" });
+    [...(listRef.current?.querySelectorAll('[data-excerpt-id]') || [])].find((item) => item.dataset.excerptId === String(searchExcerptId))?.scrollIntoView({ block: "center" });
   }, [searchExcerptId, loading, search, excerpts]);
 
   const reset = () => {
@@ -234,46 +236,6 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
   </section>;
 }
 
-// Markdown is converted to React elements so embedded HTML and unsafe URLs cannot execute.
-function commentInline(tokens, keyPrefix) {
-  return (tokens || []).map((token, index) => {
-    const key = `${keyPrefix}-${index}`;
-    switch (token.type) {
-      case "text": return token.tokens ? <span key={key}>{commentInline(token.tokens, key)}</span> : token.text;
-      case "escape": return token.text;
-      case "strong": return <strong key={key}>{commentInline(token.tokens, key)}</strong>;
-      case "em": return <em key={key}>{commentInline(token.tokens, key)}</em>;
-      case "del": return <del key={key}>{commentInline(token.tokens, key)}</del>;
-      case "codespan": return <code key={key}>{token.text}</code>;
-      case "br": return <br key={key} />;
-      case "link": {
-        const href = token.href || "";
-        return /^(https?:|mailto:|#)/i.test(href) ? <a key={key} href={href} target='_blank' rel='noopener noreferrer' className='underline'>{commentInline(token.tokens, key)}</a> : <span key={key}>{commentInline(token.tokens, key)}</span>;
-      }
-      case "image": return token.text;
-      case "html": return token.raw;
-      default: return token.text || token.raw || "";
-    }
-  });
-}
-
-function commentBlocks(tokens, keyPrefix = "comment") {
-  return tokens.map((token, index) => {
-    const key = `${keyPrefix}-${index}`;
-    if (token.type === "space") return null;
-    if (token.type === "paragraph" || token.type === "text") return <p key={key}>{commentInline(token.tokens || [{ type: "text", text: token.text }], key)}</p>;
-    if (token.type === "heading") return <p key={key}><strong>{commentInline(token.tokens, key)}</strong></p>;
-    if (token.type === "blockquote") return <blockquote key={key} className='border-l-2 border-current pl-2'>{commentBlocks(token.tokens, key)}</blockquote>;
-    if (token.type === "code") return <pre key={key} className='overflow-auto whitespace-pre-wrap'><code>{token.text}</code></pre>;
-    if (token.type === "list") {
-      const List = token.ordered ? "ol" : "ul";
-      return <List key={key} start={token.ordered ? token.start : undefined} className={token.ordered ? "list-decimal pl-5" : "list-disc pl-5"}>{token.items.map((item, i) => <li key={i}>{commentBlocks(item.tokens, `${key}-${i}`)}</li>)}</List>;
-    }
-    if (token.type === "hr") return <hr key={key} />;
-    return <p key={key}>{token.raw || token.text}</p>;
-  });
-}
-
 function ExcerptCard({ item, path, selected, busy, onEdit, onDelete, onCommentSaved }) {
   const [editingComment, setEditingComment] = useState(false);
   const [comment, setComment] = useState(item.comment || "");
@@ -304,14 +266,15 @@ function ExcerptCard({ item, path, selected, busy, onEdit, onDelete, onCommentSa
     <blockquote className='flex-1 whitespace-pre-wrap break-words p-4 text-sm leading-6'>{item.content}</blockquote>
     <footer className='border-t border-current/20 px-3 py-2'>
       {editingComment ? <div className='space-y-2'>
-        <textarea autoFocus aria-label='Excerpt comment' maxLength={10000} rows={2} disabled={saving} value={comment} onChange={(event) => setComment(event.target.value)} placeholder='Add a comment…' className='w-full resize-y border-0 bg-transparent p-0 text-sm italic text-inherit opacity-70 outline-none focus:ring-0' />
+        <GardenNoteInput autoFocus aria-label='Excerpt comment' maxLength={10000} rows={2} disabled={saving} value={comment} onChange={setComment} placeholder='Add a comment…' className='w-full resize-y border-0 bg-transparent p-0 text-sm italic text-inherit opacity-70 outline-none focus:ring-0' />
         {error && <p role='alert' className='text-sm font-medium'>{error}</p>}
         <div className='flex justify-end gap-3 text-xs font-semibold'><button type='button' disabled={saving} onClick={() => { setComment(item.comment || ""); setError(""); setEditingComment(false); }}>Cancel</button><button type='button' disabled={saving} onClick={saveComment}>{saving ? "Saving…" : "Save"}</button></div>
       </div> : <div className='flex items-end gap-2'>
-        {comment && <div className='min-w-0 flex-1 space-y-1 break-words text-sm italic opacity-70'>{commentBlocks(marked.lexer(comment))}</div>}
+        {comment && <div className='min-w-0 flex-1 space-y-1 break-words text-sm italic opacity-70'><GardenText text={comment} owner markdown /></div>}
         <button type='button' disabled={busy || saving} onClick={() => setEditingComment(true)} aria-label={comment ? "Edit excerpt comment" : "Add excerpt comment"} title={comment ? "Edit comment" : "Add comment"} className='ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-inherit hover:bg-black/10 disabled:opacity-40'><ion-icon name={comment ? "create-outline" : "add-outline"} className='text-lg' aria-hidden='true' /></button>
       </div>}
       {!editingComment && error && <p role='alert' className='text-sm font-medium'>{error}</p>}
+      <GardenBacklinks type='book_excerpt' nativeId={item.id} />
     </footer>
   </li>;
 }

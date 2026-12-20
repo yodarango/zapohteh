@@ -1371,6 +1371,19 @@ func WriteHighlights(userId uint, title string, highlights []Highlight) error {
 		return err
 	}
 	rows.Close()
+	// Reserve every explicitly supplied ID before matching legacy ID-less items.
+	// Otherwise an earlier new item with identical text could claim an existing
+	// identity that appears later in the same replacement list.
+	reserved := map[int]bool{}
+	for _, h := range highlights {
+		if strings.TrimSpace(h.Text) == "" || h.HighlightID <= 0 || h.ID <= 0 {
+			continue
+		}
+		if _, ok := old[h.ID]; !ok || reserved[h.ID] {
+			return fmt.Errorf("highlight identity is unavailable; refresh and retry")
+		}
+		reserved[h.ID] = true
+	}
 	retained := map[int]bool{}
 	for i, h := range highlights {
 		if strings.TrimSpace(h.Text) == "" || h.HighlightID <= 0 {
@@ -1385,7 +1398,7 @@ func WriteHighlights(userId uint, title string, highlights []Highlight) error {
 			// Legacy clients may omit IDs. Reuse only an unambiguous exact match;
 			// never guess based on a title or partially matching text.
 			for candidate, previous := range old {
-				if !retained[candidate] && previous.style == h.HighlightID && previous.chapter == h.Chapter && previous.text == h.Text {
+				if !retained[candidate] && !reserved[candidate] && previous.style == h.HighlightID && previous.chapter == h.Chapter && previous.text == h.Text {
 					if id != 0 {
 						return fmt.Errorf("ambiguous highlight identity; refresh and retry")
 					}

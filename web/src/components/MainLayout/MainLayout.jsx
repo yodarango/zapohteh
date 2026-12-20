@@ -106,6 +106,10 @@ export const MainLayout = () => {
   useEffect(() => {
     if (isStudyPage && locationState?.searchNoteId) {
       setDesktopNotesOpen(true);
+      if (window.matchMedia("(max-width: 767px)").matches) {
+        setMobileNotesOpen(true);
+        setMobileMenuOpen(true);
+      }
     }
   }, [locationKey, locationState, isStudyPage]);
 

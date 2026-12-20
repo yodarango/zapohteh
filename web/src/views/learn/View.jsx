@@ -57,7 +57,11 @@ import {
 } from "@constants";
 import { splitChapters } from "./splitChapters";
 import { indexVirtualWords } from "./virtualWords";
+import { GardenNoteInput } from "../../components/GardenNoteInput";
+import { GardenText } from "../../components/GardenText";
+import { GardenBacklinks } from "../../components/GardenBacklinks";
 import { findHighlightMatches } from "./highlightMatches";
+import { findHighlightById, removeHighlightById, replaceHighlightById } from "./highlightIdentity";
 import { ChatWidget } from "./ChatWidget";
 import { CollaborateModal } from "./CollaborateModal";
 import { NarrationSettingsModal } from "./NarrationSettingsModal";
@@ -282,6 +286,7 @@ export const LearnView = () => {
   const xKeyHeld = useRef(false);
 
   const [content, setContent] = useState("");
+  const [courseDatabaseId, setCourseDatabaseId] = useState(null);
   const [creationReview, setCreationReview] = useState(null);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [bibliography, setBibliography] = useState("");
@@ -779,15 +784,10 @@ export const LearnView = () => {
                 const editBtn = doc.createElement("button");
                 editBtn.className =
                   "highlight-edit inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full bg-dr-accent text-white text-[10px] leading-none";
-                editBtn.setAttribute("data-highlight-text", text);
-                editBtn.setAttribute("data-highlight-id", String(highlightId));
-                editBtn.setAttribute(
-                  "data-highlight-chapter",
-                  chapterName || "",
-                );
-                editBtn.setAttribute("data-highlight-note", note || "");
+                if (id) editBtn.setAttribute("data-course-highlight-id", String(id));
+                else editBtn.disabled = true;
                 editBtn.setAttribute("aria-label", "Edit highlight");
-                editBtn.setAttribute("title", "Edit highlight");
+                editBtn.setAttribute("title", id ? "Edit highlight" : "Wait for the highlight to save");
                 editBtn.innerHTML =
                   "<ion-icon name='create-outline'></ion-icon>";
                 actions.appendChild(editBtn);
@@ -815,17 +815,10 @@ export const LearnView = () => {
                 const deleteBtn = doc.createElement("button");
                 deleteBtn.className =
                   "highlight-delete inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full bg-dr-text text-dr-surface text-[10px] leading-none";
-                deleteBtn.setAttribute("data-highlight-text", text);
-                deleteBtn.setAttribute(
-                  "data-highlight-id",
-                  String(highlightId),
-                );
-                deleteBtn.setAttribute(
-                  "data-highlight-chapter",
-                  chapterName || "",
-                );
+                if (id) deleteBtn.setAttribute("data-course-highlight-id", String(id));
+                else deleteBtn.disabled = true;
                 deleteBtn.setAttribute("aria-label", "Remove highlight");
-                deleteBtn.setAttribute("title", "Remove highlight");
+                deleteBtn.setAttribute("title", id ? "Remove highlight" : "Wait for the highlight to save");
                 deleteBtn.textContent = "×";
                 actions.appendChild(deleteBtn);
               }
@@ -1056,6 +1049,7 @@ export const LearnView = () => {
       loadedTopic.current = null;
       setLessonError("");
       setContent("");
+      setCourseDatabaseId(null);
       setCreationReview(null);
       setBibliography("");
       setRevision("");
@@ -1106,6 +1100,7 @@ export const LearnView = () => {
           );
         } else {
           setContent(topicResult.data?.content || "");
+          setCourseDatabaseId(topicResult.data?.databaseId || null);
           setBibliography(topicResult.data?.bibliography || "");
           setCoverImagePath(topicResult.data?.coverImagePath || "");
           setCourseLanguage(topicResult.data?.language || "");
@@ -1357,14 +1352,7 @@ export const LearnView = () => {
 
     const original = editingHighlight;
     const change = original
-      ? (items) =>
-          items.map((h) =>
-            h.text === original.text &&
-            h.highlightId === original.highlightId &&
-            h.chapter === original.chapter
-              ? { ...newHighlight, id: h.id }
-              : h,
-          )
+      ? (items) => replaceHighlightById(items, original.id, newHighlight)
       : (items) => [...items, newHighlight];
 
     const accepted = saveHighlights(
@@ -1825,14 +1813,9 @@ export const LearnView = () => {
     }
   };
 
-  const deleteHighlight = (text, highlightId, chapter) => {
-    const id = Number(highlightId);
+  const deleteHighlight = (id) => {
     saveHighlights(
-      (items) =>
-        items.filter(
-          (h) =>
-            !(h.text === text && h.highlightId === id && h.chapter === chapter),
-        ),
+      (items) => removeHighlightById(items, id),
       "Highlight removed",
     );
   };
@@ -1909,34 +1892,22 @@ export const LearnView = () => {
     const noteBtn = target.closest(".highlight-note");
 
     if (deleteBtn) {
-      const text = deleteBtn.getAttribute("data-highlight-text");
-      const highlightId = deleteBtn.getAttribute("data-highlight-id");
-      const chapter = deleteBtn.getAttribute("data-highlight-chapter") || "";
-      if (text && highlightId) {
-        deleteHighlight(text, highlightId, chapter);
-      }
+      const id = deleteBtn.getAttribute("data-course-highlight-id");
+      if (id) deleteHighlight(id);
       return;
     }
 
     if (editBtn) {
       setSelectedCheckpoint(null);
-      const text = editBtn.getAttribute("data-highlight-text") || "";
-      const highlightId = editBtn.getAttribute("data-highlight-id");
-      const chapter = editBtn.getAttribute("data-highlight-chapter") || "";
-      const note = editBtn.getAttribute("data-highlight-note") || "";
-      setEditingHighlight({
-        text,
-        highlightId: Number(highlightId),
-        chapter,
-        note,
-      });
-      setPendingHighlight({
-        text,
-        highlightId: Number(highlightId),
-        chapter,
-        note,
-      });
-      setHighlightNote(note);
+      const id = editBtn.getAttribute("data-course-highlight-id");
+      const highlight = id && findHighlightById(highlights, id);
+      if (!highlight) {
+        showToast({ type: "danger", message: "Highlight no longer exists. Refresh and try again." });
+        return;
+      }
+      setEditingHighlight(highlight);
+      setPendingHighlight({ ...highlight });
+      setHighlightNote(highlight.note || "");
       setHighlightValidationAttempted(false);
       setShowHighlightPopup(true);
       return;
@@ -2054,6 +2025,7 @@ export const LearnView = () => {
               </section>
             );
           })}
+          {role === "owner" && courseDatabaseId && <GardenBacklinks type='lesson' nativeId={courseDatabaseId} />}
           {bibliography && (
             <section className='mt-8'>
               <ReadingHeading title='Bibliography' />
@@ -2193,14 +2165,14 @@ export const LearnView = () => {
                       );
                     })}
                   </div>
-                  <TextArea
+                  <GardenNoteInput
                     value={highlightNote}
-                    onChange={(e) => setHighlightNote(e.target.value)}
+                    onChange={setHighlightNote}
                     placeholder='Add a note (optional)...'
                     minHeight={150}
                     maxHeight={400}
                     autoFocus={!editingHighlight}
-                    className='w-full overscroll-contain text-sm'
+                    className='w-full resize-y rounded-xl border border-dr-border bg-dr-surface p-3 text-dr-text overscroll-contain text-sm'
                   />
                 </>
               )}
@@ -2430,7 +2402,7 @@ export const LearnView = () => {
             )}
             <div className='rounded-xl bg-dr-surface-light p-3'>
               <p className='text-sm text-dr-text'>
-                {viewingNote?.note || "No note"}
+                {viewingNote?.note ? <GardenText text={viewingNote.note} owner /> : "No note"}
               </p>
             </div>
             <div className='flex justify-end'>

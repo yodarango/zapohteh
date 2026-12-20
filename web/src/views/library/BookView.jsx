@@ -16,6 +16,7 @@ import { BookListPicker, InlineBookField, iconButton, useBookPageEditor } from "
 import { BookExcerpts } from "./BookExcerpts";
 import { LibraryDialog } from "./LibraryDialog";
 import { categoryPath, libraryRequest } from "./libraryApi";
+import { GardenBacklinks } from "../../components/GardenBacklinks";
 
 export function LibraryBookView() {
   const { bookName = "" } = useParams();
@@ -222,6 +223,7 @@ export function LibraryBookView() {
               </div>
               {!book.reviewRequired && <BookProgressEditor key={book.id} currentPage={editor.draft?.currentPage ?? book.currentPage} totalPages={editor.draft ? editor.draft.totalPages : book.totalPages} onChange={(progress) => editor.change(progress, false, 2000)} />}
               {!book.reviewRequired && <div className='mt-2'><ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} /></div>}
+              {!book.reviewRequired && <GardenBacklinks type='book' nativeId={book.id} />}
               {editor.error && <p role='alert' className='mt-2 text-sm text-dr-danger'>{editor.error} <button type='button' onClick={editor.save} className='underline'>Retry</button></p>}
             </div>
             {!book.reviewRequired && (
