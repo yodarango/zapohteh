@@ -28,6 +28,7 @@ var sourceRegistry = map[string]sourceSpec{
 	"zapohteh/book_excerpt":     {fields: map[string]bool{"comment_text": true}, parts: map[string]bool{"whole": true, "quote": true, "commentary": true}},
 	"bennana/annotation":        {fields: map[string]bool{"note": true}, parts: map[string]bool{"whole": true, "quote": true, "commentary": true}},
 	"bennana/passage":           {parts: map[string]bool{"whole": true}},
+	"pineapple/note":            {fields: map[string]bool{"body": true}, parts: map[string]bool{"whole": true, "body": true}},
 }
 
 // Identity is an app-owned, stable native record key. Callers must first verify
@@ -43,7 +44,7 @@ func (identity Identity) valid() bool {
 	if identity.UserID <= 0 || len(identity.SourceKey) == 0 || len(identity.SourceKey) > 512 {
 		return false
 	}
-	if identity.App != "zapohteh" && identity.App != "bennana" {
+	if identity.App != "zapohteh" && identity.App != "bennana" && identity.App != "pineapple" {
 		return false
 	}
 	if _, ok := sourceRegistry[identity.App+"/"+identity.SourceType]; !ok {

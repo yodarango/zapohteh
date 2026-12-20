@@ -153,6 +153,7 @@ var nativeQueries = map[string]string{
 	"zapohteh/lesson_note":      `SELECT n.id, n.body, n.comment_text FROM notes n JOIN courses c ON c.id=n.course_id WHERE n.user_id=? AND c.review_required=0 AND (c.user_id=n.user_id OR EXISTS (SELECT 1 FROM course_collaborators cc WHERE cc.course_id=c.id AND cc.user_id=n.user_id AND cc.status='accepted')) AND n.id IN (%s)`,
 	"zapohteh/lesson_highlight": `SELECT n.id, n.text, COALESCE(n.note,'') FROM course_highlights n JOIN courses c ON c.id=n.course_id WHERE n.user_id=? AND c.review_required=0 AND (c.user_id=n.user_id OR EXISTS (SELECT 1 FROM course_collaborators cc WHERE cc.course_id=c.id AND cc.user_id=n.user_id AND cc.status='accepted')) AND n.id IN (%s)`,
 	"bennana/annotation":        `SELECT id, text, COALESCE(note,'') FROM bennana_notes WHERE user_id=? AND id IN (%s)`,
+	"pineapple/note":            `SELECT id, body, '' FROM pineapple_notes WHERE user_id=? AND id IN (%s)`,
 }
 
 var targetQueries = func() map[string]string {
@@ -409,6 +410,22 @@ func validateNewTargets(ctx context.Context, tx *sql.Tx, userID int64, targets [
 		}
 	}
 	return nil
+}
+
+// ValidateTargets checks current ownership and part availability for display
+// and selection. Database errors remain distinct from unavailable references.
+func ValidateTargets(ctx context.Context, tx *sql.Tx, userID int64, targets []Target) (map[Target]bool, error) {
+	if tx == nil || userID <= 0 || len(targets) > 10000 {
+		return nil, ErrUnavailable
+	}
+	ordered := append([]Target(nil), targets...)
+	sort.Slice(ordered, func(i, j int) bool {
+		if ordered[i].ID == ordered[j].ID {
+			return ordered[i].Part < ordered[j].Part
+		}
+		return ordered[i].ID < ordered[j].ID
+	})
+	return validateTargets(ctx, tx, userID, ordered)
 }
 
 // Reference is one distinct source-field to target-part edge.

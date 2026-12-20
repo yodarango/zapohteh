@@ -25,7 +25,8 @@ var maintenanceSpecs = map[string][]scanSpec{
 		{"lesson_highlight", `SELECT id,user_id,COALESCE(note,'') FROM course_highlights WHERE id>? ORDER BY id LIMIT 500`, []string{"note"}},
 		{"book_excerpt", `SELECT id,user_id,comment_text FROM book_excerpts WHERE id>? ORDER BY id LIMIT 500`, []string{"comment_text"}},
 	},
-	"bennana": {{"annotation", `SELECT id,user_id,COALESCE(note,'') FROM bennana_notes WHERE id>? ORDER BY id LIMIT 500`, []string{"note"}}},
+	"bennana":   {{"annotation", `SELECT id,user_id,COALESCE(note,'') FROM bennana_notes WHERE id>? ORDER BY id LIMIT 500`, []string{"note"}}},
+	"pineapple": {{"note", `SELECT id,user_id,body FROM pineapple_notes WHERE id>? ORDER BY id LIMIT 500`, []string{"body"}}},
 }
 
 type maintenanceRow struct {
@@ -321,7 +322,8 @@ func maintenance(ctx context.Context, db *sql.DB, app, mode string, output io.Wr
 				{"lesson_highlight", `SELECT COUNT(*) FROM garden_neurons g LEFT JOIN course_highlights n ON n.user_id=g.user_id AND CAST(n.id AS CHAR)=g.source_key WHERE g.app='zapohteh' AND g.source_type='lesson_highlight' AND g.deleted_at IS NULL AND n.id IS NULL`},
 				{"book_excerpt", `SELECT COUNT(*) FROM garden_neurons g LEFT JOIN book_excerpts n ON n.user_id=g.user_id AND CAST(n.id AS CHAR)=g.source_key WHERE g.app='zapohteh' AND g.source_type='book_excerpt' AND g.deleted_at IS NULL AND n.id IS NULL`},
 			},
-			"bennana": {{"annotation", `SELECT COUNT(*) FROM garden_neurons g LEFT JOIN bennana_notes n ON n.user_id=g.user_id AND CAST(n.id AS CHAR)=g.source_key WHERE g.app='bennana' AND g.source_type='annotation' AND g.deleted_at IS NULL AND n.id IS NULL`}},
+			"bennana":   {{"annotation", `SELECT COUNT(*) FROM garden_neurons g LEFT JOIN bennana_notes n ON n.user_id=g.user_id AND CAST(n.id AS CHAR)=g.source_key WHERE g.app='bennana' AND g.source_type='annotation' AND g.deleted_at IS NULL AND n.id IS NULL`}},
+			"pineapple": {{"note", `SELECT COUNT(*) FROM garden_neurons g LEFT JOIN pineapple_notes n ON n.user_id=g.user_id AND CAST(n.id AS CHAR)=g.source_key WHERE g.app='pineapple' AND g.source_type='note' AND g.deleted_at IS NULL AND n.id IS NULL`}},
 		}
 		for _, check := range checks[app] {
 			var extra int64
