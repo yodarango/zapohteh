@@ -210,7 +210,7 @@ export const NotificationsView = () => {
     if (!item.read && !(await action("read", [item.id]))) return;
     if (item.type === "course_succeeded" || item.type === "collaboration_request")
       navigate(lessonPath(item.courseTitle, item.source));
-    else navigate(`${ROUTE_CREATE}?type=${isVirtualSource(item.source) ? "virtuals" : "courses"}`);
+    else navigate(`${ROUTE_CREATE}/${isVirtualSource(item.source) ? "virtuals" : "courses"}`);
   };
 
   const selectedItems = items.filter((item) => selected.includes(item.id));

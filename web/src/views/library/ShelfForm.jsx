@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Input } from "@ds";
 import { LibraryDialog, LibraryField, libraryControl } from "./LibraryDialog";
 import { IconPicker } from "./IconPicker";
@@ -15,13 +15,23 @@ export function ShelfForm({ shelf, icons, onClose, onSaved, onChanged }) {
     name: shelf?.name || "",
     description: shelf?.description || "",
     icon: shelf?.icon || "library-outline",
+    color: shelf?.color || "#2f6bff",
     sections: (shelf?.sections || []).map((section) => ({ id: section.id, name: section.name })),
   });
   const [newSection, setNewSection] = useState("");
   const [busy, setBusy] = useState(false);
   const [sectionBusy, setSectionBusy] = useState(false);
   const [error, setError] = useState("");
+  const newSectionRef = useRef(null);
+  const refocusNewSection = useRef(false);
   const working = busy || sectionBusy;
+
+  // Refocus the section input only after a new section has been appended successfully.
+  useEffect(() => {
+    if (sectionBusy || !refocusNewSection.current) return;
+    refocusNewSection.current = false;
+    newSectionRef.current?.focus();
+  }, [sectionBusy]);
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
   const updateSection = (index, value) => update("sections", form.sections.map((section, i) => (i === index ? { ...section, name: value } : section)));
   const canAddSection = !!newSection.trim() && !!form.name.trim() && form.sections.length < 500 && !working;
@@ -31,12 +41,12 @@ export function ShelfForm({ shelf, icons, onClose, onSaved, onChanged }) {
     setSectionBusy(true);
     setError("");
     try {
-      const payload = { name: form.name, description: form.description, icon: form.icon, sections: sectionPayload(sections) };
+      const payload = { name: form.name, description: form.description, icon: form.icon, color: form.color, sections: sectionPayload(sections) };
       const saved = await libraryRequest(`/groups/shelves${shelfId ? `/${shelfId}` : ""}`, { method: shelfId ? "PUT" : "POST", body: JSON.stringify(payload) });
       if (!shelfId && saved?.id) setShelfId(saved.id);
       setForm((current) => ({
         ...current,
-        ...(saved?.name !== undefined ? { name: saved.name, description: saved.description, icon: saved.icon } : {}),
+        ...(saved?.name !== undefined ? { name: saved.name, description: saved.description, icon: saved.icon, color: saved.color || current.color } : {}),
         sections: (saved?.sections || sections).map((section) => ({ id: section.id, name: section.name })),
       }));
       showToast({ type: "success", message: successMessage });
@@ -65,7 +75,10 @@ export function ShelfForm({ shelf, icons, onClose, onSaved, onChanged }) {
       showToast({ type: "danger", message: "This shelf already has a section with that name." });
       return;
     }
-    if (await persistSections([...form.sections, { name }], "Section added.")) setNewSection("");
+    if (await persistSections([...form.sections, { name }], "Section added.")) {
+      refocusNewSection.current = true;
+      setNewSection("");
+    }
   };
 
   const removeSection = async (index) => {
@@ -86,6 +99,7 @@ export function ShelfForm({ shelf, icons, onClose, onSaved, onChanged }) {
         name: form.name,
         description: form.description,
         icon: form.icon,
+        color: form.color,
         sections: sectionPayload(form.sections),
       };
       await libraryRequest(`/groups/shelves${shelfId ? `/${shelfId}` : ""}`, { method: shelfId ? "PUT" : "POST", body: JSON.stringify(payload) });
@@ -99,7 +113,7 @@ export function ShelfForm({ shelf, icons, onClose, onSaved, onChanged }) {
       <fieldset disabled={working} className='space-y-4'>
         <LibraryField label='Label *'><input autoFocus required maxLength={255} value={form.name} onChange={(event) => update("name", event.target.value)} className={libraryControl} /></LibraryField>
         <LibraryField label='Description' hint='Describe this physical shelf or bookcase.'><textarea maxLength={15000} rows={3} value={form.description} onChange={(event) => update("description", event.target.value)} className={libraryControl} /></LibraryField>
-        <IconPicker icons={icons} icon={form.icon} onChange={(icon) => update("icon", icon)} searchLabel='Search shelf icons' />
+        <IconPicker icons={icons} icon={form.icon} color={form.color} onChange={(icon) => update("icon", icon)} onColorChange={(color) => update("color", color)} searchLabel='Search shelf icons' />
         <div className='space-y-2'>
           <div>
             <h3 className='text-sm font-semibold'>Sections</h3>
@@ -107,6 +121,7 @@ export function ShelfForm({ shelf, icons, onClose, onSaved, onChanged }) {
           </div>
           <div className='flex items-center gap-2'>
             <Input
+              ref={newSectionRef}
               aria-label='New section name'
               maxLength={255}
               value={newSection}

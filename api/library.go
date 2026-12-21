@@ -88,6 +88,7 @@ type libraryShelf struct {
 	Name        string                `json:"name"`
 	Description string                `json:"description"`
 	Icon        string                `json:"icon"`
+	Color       string                `json:"color"`
 	Sections    []libraryShelfSection `json:"sections"`
 }
 
@@ -95,6 +96,7 @@ type libraryShelfInput struct {
 	Name        string                        `json:"name"`
 	Description string                        `json:"description"`
 	Icon        string                        `json:"icon"`
+	Color       string                        `json:"color"`
 	Sections    *[]libraryShelfSectionRequest `json:"sections"`
 }
 
@@ -104,6 +106,8 @@ type libraryShelfSectionRequest struct {
 }
 
 var libraryColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+const libraryDefaultIconColor = "#2f6bff"
 
 // Keep this catalog in sync with the Ionicons version loaded in web/index.html.
 //
@@ -223,7 +227,7 @@ func LibraryHandler(w http.ResponseWriter, r *http.Request) {
 
 func libraryShelves(r *http.Request) ([]libraryShelf, error) {
 	user := libraryUser(r)
-	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT id, name, description, icon FROM book_shelves WHERE user_id=? ORDER BY name, id`, user)
+	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT id, name, description, icon, color FROM book_shelves WHERE user_id=? ORDER BY name, id`, user)
 	if err != nil {
 		return nil, err
 	}
@@ -231,7 +235,7 @@ func libraryShelves(r *http.Request) ([]libraryShelf, error) {
 	indices := map[int64]int{}
 	for rows.Next() {
 		var shelf libraryShelf
-		if err = rows.Scan(&shelf.ID, &shelf.Name, &shelf.Description, &shelf.Icon); err != nil {
+		if err = rows.Scan(&shelf.ID, &shelf.Name, &shelf.Description, &shelf.Icon, &shelf.Color); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -298,7 +302,7 @@ func validateBookShelf(ctx context.Context, q interface {
 func libraryGroups(r *http.Request, kind string) ([]libraryGroup, error) {
 	columns := "id, name, COALESCE(description, ''), color, parent_id"
 	if kind == "lists" {
-		columns = "id, name, description, icon"
+		columns = "id, name, description, icon, color"
 	}
 	table := "subjects"
 	if kind == "lists" {
@@ -313,7 +317,7 @@ func libraryGroups(r *http.Request, kind string) ([]libraryGroup, error) {
 	for rows.Next() {
 		var g libraryGroup
 		if kind == "lists" {
-			err = rows.Scan(&g.ID, &g.Name, &g.Description, &g.Icon)
+			err = rows.Scan(&g.ID, &g.Name, &g.Description, &g.Icon, &g.Color)
 		} else {
 			err = rows.Scan(&g.ID, &g.Name, &g.Description, &g.Color, &g.ParentID)
 		}
@@ -746,6 +750,13 @@ func libraryShelfGroupHandler(w http.ResponseWriter, r *http.Request) {
 			sendJobResponse(w, 400, nil, "Choose a shelf icon")
 			return
 		}
+		if input.Color == "" {
+			input.Color = libraryDefaultIconColor
+		}
+		if !libraryColor.MatchString(input.Color) {
+			sendJobResponse(w, 400, nil, "Choose a shelf icon color")
+			return
+		}
 		if input.Sections != nil {
 			if len(*input.Sections) > 500 {
 				sendJobResponse(w, 400, nil, "A shelf can have at most 500 sections")
@@ -799,12 +810,12 @@ func libraryShelfGroupHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if id == 0 {
 		var result sql.Result
-		result, err = tx.ExecContext(r.Context(), `INSERT INTO book_shelves(name,description,icon,user_id) VALUES(?,?,?,?)`, input.Name, input.Description, input.Icon, user)
+		result, err = tx.ExecContext(r.Context(), `INSERT INTO book_shelves(name,description,icon,color,user_id) VALUES(?,?,?,?,?)`, input.Name, input.Description, input.Icon, input.Color, user)
 		if err == nil {
 			id, err = result.LastInsertId()
 		}
 	} else {
-		_, err = tx.ExecContext(r.Context(), `UPDATE book_shelves SET name=?,description=?,icon=? WHERE id=? AND user_id=?`, input.Name, input.Description, input.Icon, id, user)
+		_, err = tx.ExecContext(r.Context(), `UPDATE book_shelves SET name=?,description=?,icon=?,color=? WHERE id=? AND user_id=?`, input.Name, input.Description, input.Icon, input.Color, id, user)
 	}
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not save shelf")
@@ -890,7 +901,7 @@ func libraryShelfGroupHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 500, nil, "Could not save shelf")
 		return
 	}
-	sendJobResponse(w, 200, map[string]any{"id": id, "name": input.Name, "description": input.Description, "icon": input.Icon, "sections": sections}, "")
+	sendJobResponse(w, 200, map[string]any{"id": id, "name": input.Name, "description": input.Description, "icon": input.Icon, "color": input.Color, "sections": sections}, "")
 }
 
 func LibraryGroupHandler(w http.ResponseWriter, r *http.Request) {
@@ -925,6 +936,13 @@ func LibraryGroupHandler(w http.ResponseWriter, r *http.Request) {
 		if kind == "lists" {
 			if _, valid := libraryIconSet[group.Icon]; !valid {
 				sendJobResponse(w, 400, nil, "Choose a list icon")
+				return
+			}
+			if group.Color == "" {
+				group.Color = libraryDefaultIconColor
+			}
+			if !libraryColor.MatchString(group.Color) {
+				sendJobResponse(w, 400, nil, "Choose a list icon color")
 				return
 			}
 		}
@@ -984,15 +1002,12 @@ func LibraryGroupHandler(w http.ResponseWriter, r *http.Request) {
 		args := []any{group.Name, group.Description, group.Color, group.ParentID}
 		updates := "name=?,description=?,color=?,parent_id=?"
 		if kind == "lists" {
-			columns = "name,description,icon"
-			args = []any{group.Name, group.Description, group.Icon}
-			updates = "name=?,description=?,icon=?"
+			columns = "name,description,icon,color"
+			args = []any{group.Name, group.Description, group.Icon, group.Color}
+			updates = "name=?,description=?,icon=?,color=?"
 		}
 		if id == 0 {
 			placeholders := "?,?,?,?,?"
-			if kind == "lists" {
-				placeholders = "?,?,?,?"
-			}
 			var result sql.Result
 			result, err = tx.ExecContext(r.Context(), `INSERT INTO book_`+kind+` (`+columns+`,user_id) VALUES (`+placeholders+`)`, append(args, user)...)
 			if err == nil {

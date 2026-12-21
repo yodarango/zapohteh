@@ -37,7 +37,10 @@ read-only and still shown when no shelf is assigned. Books share the subjects
 used by courses and Virtuals and may belong to multiple nested subjects and
 multiple flat lists. Manage subject hierarchy in Organization. Parent filters
 include descendants. List and shelf icons use the searchable Ionicons 7.1.0
-catalog; subjects have colors and optional parents.
+catalog and each list or shelf stores an icon color; subjects have colors and
+optional parents. Migration `0043_list_shelf_colors.sql` (run
+`go run ./cmd/migrate` before restarting) adds the `color` columns to
+`book_lists` and `book_shelves` with a default of `#2f6bff`.
 The My Library navigation expands to Books (`/my-library/books`), Lists
 (`/my-library/lists`), and Shelves (`/my-library/shelves`); older `/my-library`
 links redirect to Books.
@@ -219,7 +222,7 @@ All routes are authenticated and owner-scoped:
 - `GET`/`POST /api/library/books/{id}/excerpts`; `PUT`/`DELETE /api/library/books/{id}/excerpts/{excerptId}`. POST accepts JSON for manual entries or multipart `file`, `content`, and `pageReference` for a photo-backed entry.
 - `POST /api/library/books/{id}/excerpts/ocr`: multipart `file`, returns editable OCR text without saving an excerpt.
 - `POST /api/library/groups/lists` and `PUT`/`DELETE /api/library/groups/lists/{id}`.
-- `POST /api/library/groups/shelves` and `PUT`/`DELETE /api/library/groups/shelves/{id}`. Shelf saves accept `name`, `description`, `icon`, and `sections` (`{ id, name }` entries; omitted IDs create sections, missing IDs are removed while books keep their shelf) and return the saved shelf with its current sections. In the shelf form, new sections are appended from a single input (Enter or the + button) and saved immediately with a success or error toast, so closing the dialog keeps them.
+- `POST /api/library/groups/shelves` and `PUT`/`DELETE /api/library/groups/shelves/{id}`. Shelf saves accept `name`, `description`, `icon`, `color`, and `sections` (`{ id, name }` entries; omitted IDs create sections, missing IDs are removed while books keep their shelf) and return the saved shelf with its current sections. In the shelf form, new sections are appended from a single input (Enter or the + button) and saved immediately with a success or error toast, so closing the dialog keeps them.
 - `POST /api/library/images`: multipart `file`; `GET /api/library/images/{id}`.
 - `POST /api/library/ai/identify`: JSON `{ "imageId": "..." }`.
 - `POST /api/library/ai/reference`: JSON `{ "reference": "..." }` (up to 10,000 characters).

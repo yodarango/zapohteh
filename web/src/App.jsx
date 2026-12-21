@@ -58,7 +58,7 @@ const router = createBrowserRouter(
           <Route path={ROUTE_HOME} element={<CoursesView key='courses' />} />
           <Route path={ROUTE_VIRTUALS} element={<CoursesView key='virtuals' virtuals />} />
           <Route path={ROUTE_AUDIBLES} element={<AudiblesView />} />
-          <Route path={`${ROUTE_AUDIBLES}/new`} element={<AudibleFormView />} />
+          <Route path={`${ROUTE_AUDIBLES}/new`} element={<Navigate to={`${ROUTE_CREATE}/audibles`} replace />} />
           <Route path={`${ROUTE_AUDIBLES}/:id/edit`} element={<AudibleFormView />} />
           <Route path={ROUTE_LIBRARY} element={<Navigate to={ROUTE_LIBRARY_BOOKS} replace />} />
           <Route path={ROUTE_LIBRARY_BOOKS} element={<LibraryView />} />
@@ -66,6 +66,7 @@ const router = createBrowserRouter(
           <Route path={ROUTE_LIBRARY_SHELVES} element={<LibraryView />} />
           <Route path={`${ROUTE_LIBRARY}/:bookName`} element={<LibraryBookView />} />
           <Route path={ROUTE_CREATE} element={<IndexView />} />
+          <Route path={`${ROUTE_CREATE}/:contentType`} element={<IndexView />} />
           <Route path={ROUTE_NOTIFICATIONS} element={<NotificationsView />} />
           <Route path={ROUTE_SUBJECTS} element={<SubjectsView />} />
           <Route path={ROUTE_HIGHLIGHTS} element={<HighlightsView />} />

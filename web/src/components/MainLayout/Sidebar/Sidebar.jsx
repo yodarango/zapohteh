@@ -27,12 +27,17 @@ const GENERAL = [
   { label: "Courses", icon: "book-outline", to: ROUTE_HOME },
   { label: "Virtuals", icon: "albums-outline", to: ROUTE_VIRTUALS },
   { label: "Audibles", icon: "headset-outline", to: ROUTE_AUDIBLES },
-  { label: "My Library", icon: "library-outline", children: [
+  { label: "My Library", icon: "library-outline", base: ROUTE_LIBRARY, children: [
     { label: "Books", icon: "book-outline", to: ROUTE_LIBRARY_BOOKS },
     { label: "Lists", icon: "list-outline", to: ROUTE_LIBRARY_LISTS },
     { label: "Shelves", icon: "layers-outline", to: ROUTE_LIBRARY_SHELVES },
   ] },
-  { label: "Create", icon: "add-circle-outline", to: ROUTE_CREATE },
+  { label: "Create", icon: "add-circle-outline", base: ROUTE_CREATE, children: [
+    { label: "Books", icon: "book-outline", to: `${ROUTE_CREATE}/books` },
+    { label: "Audibles", icon: "headset-outline", to: `${ROUTE_CREATE}/audibles` },
+    { label: "Virtuals", icon: "albums-outline", to: `${ROUTE_CREATE}/virtuals` },
+    { label: "Courses", icon: "school-outline", to: `${ROUTE_CREATE}/courses` },
+  ] },
   { label: "Organization", icon: "albums-outline", to: ROUTE_SUBJECTS },
   { label: "Highlights", icon: "color-palette-outline", to: ROUTE_HIGHLIGHTS },
   { label: "Users", icon: "people-outline", to: ROUTE_USERS },
@@ -82,8 +87,14 @@ const SectionLabel = ({ children }) => (
 export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, notesOpen = false, onNotesToggle, onExpandToggle, touchHighlight }) => {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const [libraryMenu, setLibraryMenu] = useState({ pathname, open: pathname === ROUTE_LIBRARY || pathname.startsWith(`${ROUTE_LIBRARY}/`) });
-  const libraryOpen = libraryMenu.pathname === pathname ? libraryMenu.open : pathname === ROUTE_LIBRARY || pathname.startsWith(`${ROUTE_LIBRARY}/`);
+  const [menuState, setMenuState] = useState({});
+  const isMenuActive = (item) => pathname === item.base || pathname.startsWith(`${item.base}/`);
+  const isMenuOpen = (item) => {
+    const saved = menuState[item.label];
+    if (saved?.pathname === pathname) return saved.open;
+    return isMenuActive(item);
+  };
+  const toggleMenu = (item) => setMenuState((current) => ({ ...current, [item.label]: { pathname, open: !isMenuOpen(item) } }));
   const courseMatch = useMatch(`${ROUTE_LEARN}/:topic`);
   const virtualMatch = useMatch(`${ROUTE_VIRTUAL_READER}/:topic`);
   const libraryMatch = useMatch(`${ROUTE_LIBRARY}/:bookName`);
@@ -138,26 +149,28 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
         )}
         {!compact && <SectionLabel>General</SectionLabel>}
         <div className='flex flex-col gap-1'>
-          {GENERAL.map((item) => item.children ? (
-            <div key={item.label}>
-              <button
-                type='button'
-                onClick={() => setLibraryMenu({ pathname, open: !libraryOpen })}
-                aria-expanded={libraryOpen}
-                title={compact ? item.label : undefined}
-                className={`flex w-full items-center gap-3 rounded-xl py-2 text-left text-sm font-medium transition-colors ${compact ? "justify-center px-0" : "px-3"} ${pathname === ROUTE_LIBRARY || pathname.startsWith(`${ROUTE_LIBRARY}/`) ? "text-dr-accent" : "text-dr-text-muted hover:bg-dr-surface-light"}`}
-              >
-                <ion-icon name={item.icon} className='text-lg' aria-hidden='true' />
-                <span className={compact ? "sr-only" : "flex-1"}>{item.label}</span>
-                {!compact && <ion-icon name={libraryOpen ? "chevron-down-outline" : "chevron-forward-outline"} aria-hidden='true' />}
-              </button>
-              {libraryOpen && <div className={`mt-1 flex flex-col gap-1 ${compact ? "" : "ml-4 border-l border-dr-border pl-2"}`}>
-                {item.children.map((child) => <NavItem key={child.label} item={child} onClick={onClose} compact={compact} />)}
-              </div>}
-            </div>
-          ) : (
-            <NavItem key={item.label} item={item} onClick={onClose} compact={compact} />
-          ))}
+          {GENERAL.map((item) => {
+            if (!item.children) return <NavItem key={item.label} item={item} onClick={onClose} compact={compact} />;
+            const open = isMenuOpen(item);
+            return (
+              <div key={item.label}>
+                <button
+                  type='button'
+                  onClick={() => toggleMenu(item)}
+                  aria-expanded={open}
+                  title={compact ? item.label : undefined}
+                  className={`flex w-full items-center gap-3 rounded-xl py-2 text-left text-sm font-medium transition-colors ${compact ? "justify-center px-0" : "px-3"} ${isMenuActive(item) ? "text-dr-accent" : "text-dr-text-muted hover:bg-dr-surface-light"}`}
+                >
+                  <ion-icon name={item.icon} className='text-lg' aria-hidden='true' />
+                  <span className={compact ? "sr-only" : "flex-1"}>{item.label}</span>
+                  {!compact && <ion-icon name={open ? "chevron-down-outline" : "chevron-forward-outline"} aria-hidden='true' />}
+                </button>
+                {open && <div className={`mt-1 flex flex-col gap-1 ${compact ? "" : "ml-4 border-l border-dr-border pl-2"}`}>
+                  {item.children.map((child) => <NavItem key={child.label} item={child} onClick={onClose} compact={compact} />)}
+                </div>}
+              </div>
+            );
+          })}
         </div>
         {notesMatch && (
           <div className='mt-4 border-t border-dr-border pt-3'>

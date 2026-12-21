@@ -6,11 +6,11 @@ import { CategoryTree } from "@components/shared/CategoryTree";
 import { CONTENT_FILTER_KEYS, contentFilterKey, parseContentFilters, parseContentSorts } from "./contentFilterUtils";
 
 const STATUS_OPTIONS = ["Complete", "In progress", "Not started", "Incomplete"];
-const SORT_FIELDS = ["date created", "date started", "date finished", "last read", "name", "author"];
+const SORT_FIELDS = ["created", "started", "finished", "last read", "name", "author"];
 const SORT_DIRECTIONS = [{ value: "asc", label: "Ascending" }, { value: "desc", label: "Descending" }];
 const normalized = (text) => String(text || "").trim().toLocaleLowerCase();
 
-export function ContentFilters({ value, onChange, label = "Filter content", allowSort = false, subjects = [], selecting = false, onToggleSelecting }) {
+export function ContentFilters({ value, onChange, label = "Filter content", allowSort = false, subjects = [], shelves = [], selecting = false, onToggleSelecting }) {
   const inputRef = useRef(null);
   const selectionRef = useRef(null);
   const subjectRangeRef = useRef(null);
@@ -20,6 +20,7 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
   const [cursor, setCursor] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
   const [dismissed, setDismissed] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [subjectOpen, setSubjectOpen] = useState(false);
   const [subjectSelection, setSubjectSelection] = useState(() => new Set());
   const entries = parseContentFilters(value);
@@ -35,7 +36,7 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
   const fragment = value.slice(start, cursor).trim().toLocaleLowerCase();
   const valueFragment = inKey ? "" : normalized(segment.slice(colon + 1));
   const keySuggestions = inKey
-    ? [...CONTENT_FILTER_KEYS, ...(allowSort ? ["sort"] : [])].filter((key) => key.startsWith(fragment))
+    ? [...CONTENT_FILTER_KEYS.filter((key) => key !== "shelf" || shelves.length), ...(allowSort ? ["sort"] : [])].filter((key) => key.startsWith(fragment))
     : [];
   const chosenSortField = activeKey === "sort" && allowSort
     ? SORT_FIELDS.find((field) => valueFragment === field || valueFragment.startsWith(`${field} `) || valueFragment.startsWith(`${field}:`))
@@ -65,6 +66,11 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
     } else if (activeKey === "sort" && allowSort) {
       for (const field of SORT_FIELDS) {
         valueOptions.push({ id: `sort-field-${field}`, label: field, selected: false, onSelect: () => applySegmentValue(`${field} `, true) });
+      }
+    } else if (activeKey === "shelf") {
+      const matching = shelves.filter((shelf) => !valueFragment || normalized(shelf.name).includes(valueFragment));
+      for (const shelfOption of matching) {
+        valueOptions.push({ id: `shelf-${shelfOption.id}`, label: shelfOption.name, selected: valueFragment === normalized(shelfOption.name), onSelect: () => applySegmentValue(shelfOption.name, false) });
       }
     } else if (activeKey === "subject") {
       valueOptions.push({ id: "subject-picker", label: "Choose subjects…", selected: false, onSelect: () => openSubjects(value, { start, end }) });
@@ -112,7 +118,7 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
     const next = prefix + replacement + value.slice(end);
     const position = prefix.length + leading.length + key.length + 2;
     const nextKey = contentFilterKey(key);
-    const showPicker = nextKey === "status" || nextKey === "sort";
+    const showPicker = nextKey === "status" || nextKey === "sort" || nextKey === "shelf";
     setCursor(position);
     setDismissed(!showPicker);
     if (next === value) {
@@ -202,7 +208,8 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
   return <div className='space-y-2'>
     <div className='flex items-stretch gap-2'>
       <div className='relative min-w-0 flex-1'>
-        <Input ref={inputRef} role='combobox' aria-label={label} aria-autocomplete='list' aria-expanded={visibleOptions.length > 0} aria-controls={visibleOptions.length ? listId : undefined} aria-activedescendant={visibleOptions.length ? `${listId}-${selectedIndex}` : undefined} value={value} onChange={(event) => { updateCursor(event); onChange(event.target.value); }} onFocus={(event) => { setFocused(true); updateCursor(event); }} onBlur={() => setFocused(false)} onClick={updateCursor} onSelect={updateCursor} onKeyDown={onKeyDown} placeholder='status: in progress, author: a' />
+        <Input ref={inputRef} style={{ paddingRight: "2.5rem" }} role='combobox' aria-label={label} aria-autocomplete='list' aria-expanded={visibleOptions.length > 0} aria-controls={visibleOptions.length ? listId : undefined} aria-activedescendant={visibleOptions.length ? `${listId}-${selectedIndex}` : undefined} value={value} onChange={(event) => { updateCursor(event); onChange(event.target.value); }} onFocus={(event) => { setFocused(true); updateCursor(event); }} onBlur={() => setFocused(false)} onClick={updateCursor} onSelect={updateCursor} onKeyDown={onKeyDown} placeholder='status: in progress, author: a' />
+        <button type='button' aria-label='How filters work' title='How filters work' onClick={() => setHelpOpen(true)} className='absolute right-2 top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-dr-text-muted transition-colors hover:bg-dr-surface-light hover:text-dr-accent'><ion-icon name='information-circle-outline' className='text-xl' aria-hidden='true' /></button>
         {visibleOptions.length > 0 && <ul id={listId} role='listbox' aria-label={inKey ? "Available filter keys" : "Suggested filter values"} className='absolute left-0 right-0 top-full z-30 mt-1 max-h-60 overflow-y-auto rounded-xl border border-dr-border bg-dr-surface py-1 shadow-lg'>
           {visibleOptions.map((option, index) => <li id={`${listId}-${index}`} key={option.id} role='option' aria-selected={index === selectedIndex} onMouseDown={(event) => event.preventDefault()} onMouseMove={() => setActiveIndex(index)} onClick={option.onSelect} className={`cursor-pointer px-4 py-2 text-sm ${index === selectedIndex || option.selected ? "bg-dr-accent-light text-dr-accent" : "text-dr-text hover:bg-dr-surface-light"}`}>{option.label}</li>)}
         </ul>}
@@ -224,13 +231,31 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
       {entries.filter((entry) => entry.value).map((entry) => <span key={entry.index} className='inline-flex items-center gap-1 rounded-full bg-dr-accent-light px-2 py-1 text-xs text-dr-accent'>{entry.text}<button type='button' onClick={() => remove(entry.index)} aria-label={`Remove filter ${entry.text}`} className='flex items-center rounded-full hover:bg-dr-accent/20'><ion-icon name='close-outline' aria-hidden='true' /></button></span>)}
       <button type='button' onClick={() => onChange("")} className='text-xs text-dr-accent underline'>Clear all</button>
     </div>}
-    {invalidSorts.length > 0 && <p role='status' className='text-xs text-dr-danger'>Use sort: date asc or sort: name:desc. Sort fields: name, author, date created, date started, date finished, last read.</p>}
-    <p className='text-xs text-dr-text-muted'>Use comma-separated filters: title, author, subject, status, date created, date started, date finished{allowSort ? ", sort" : ""}. {allowSort && "Example: sort: date asc, sort: name:desc. "}Dates: YYYY, YYYY-MM or YYYY-MM-DD. Older start dates may be unavailable.</p>
+    {invalidSorts.length > 0 && <p role='status' className='text-xs text-dr-danger'>Use sort: created asc or sort: name desc. Sort fields: name, author, created, started, finished, last read.</p>}
+    <Modal open={helpOpen} onClose={() => setHelpOpen(false)} title='How filters work'>
+      <div className='space-y-3 text-sm text-dr-text'>
+        <p>Type comma-separated filters in the search field to narrow the list. For example: <span className='font-semibold'>status: in progress, author: a</span>.</p>
+        <p><span className='font-semibold'>Available filters:</span> title, author, subject, {shelves.length ? "shelf, " : ""}status, created, started, finished{allowSort ? ", sort" : ""}.</p>
+        <p><span className='font-semibold'>Choose values:</span> start typing a filter key such as <span className='font-semibold'>status:</span> or <span className='font-semibold'>shelf:</span> and pick a suggestion from the dropdown. For subjects, select one or more in the subject picker.</p>
+        {allowSort && <p><span className='font-semibold'>Sorting:</span> use <span className='font-semibold'>sort: created desc</span> or <span className='font-semibold'>sort: name asc</span>. Sort fields: name, author, created, started, finished, last read.</p>}
+        <p><span className='font-semibold'>Dates:</span> use YYYY, YYYY-MM or YYYY-MM-DD. Older start dates may be unavailable.</p>
+      </div>
+    </Modal>
   </div>;
 }
 
 export function ContentTabs({ label, options, value, onChange }) {
   return <div role='group' aria-label={label} className='flex flex-wrap gap-2'>
-    {options.map((option) => <button key={option.value} type='button' aria-pressed={value === option.value} onClick={() => onChange(option.value)} className={`rounded-xl border px-4 py-2 text-sm font-medium ${value === option.value ? "border-dr-accent bg-dr-accent-light text-dr-accent" : "border-dr-border text-dr-text-muted hover:border-dr-accent/50"}`}>{option.label}</button>)}
+    {options.map((option) => {
+      const active = value === option.value;
+      const color = option.color;
+      const style = color ? (active
+        ? { backgroundColor: `${color}26`, borderColor: color, color }
+        : { backgroundColor: `${color}0d`, borderColor: `${color}66`, color }) : undefined;
+      return <button key={option.value} type='button' aria-pressed={active} onClick={() => onChange(option.value)} style={style} className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-sm font-medium ${color ? "" : active ? "border-dr-accent bg-dr-accent-light text-dr-accent" : "border-dr-border text-dr-text-muted hover:border-dr-accent/50"}`}>
+        {option.icon && <ion-icon name={option.icon} style={color ? { color } : undefined} aria-hidden='true' />}
+        {option.label}
+      </button>;
+    })}
   </div>;
 }

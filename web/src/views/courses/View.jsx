@@ -49,6 +49,14 @@ const LANGUAGE_FLAGS = {
 // Badge shown on each course card indicating how the lesson was created.
 const SOURCE_BADGES = { ai: "AI", doc: "PDF", web: "Web" };
 
+// Icons shown beside each Virtual material type tab.
+const VIRTUAL_TAB_ICONS = {
+  book: "book-outline",
+  article: "newspaper-outline",
+  essay: "document-text-outline",
+  blog: "globe-outline",
+};
+
 const languageFlag = (language) => {
   if (!language) return null;
   return LANGUAGE_FLAGS[language.toLowerCase()] || "🏳️";
@@ -364,7 +372,7 @@ export const CoursesView = ({ virtuals = false }) => {
           <div className='mb-1 flex items-center gap-2'>
             <h1 className='text-2xl font-bold text-dr-text'>{virtuals ? "Virtuals" : "Courses"}</h1>
             <Link
-              to={`${ROUTE_CREATE}?type=${library}`}
+              to={`${ROUTE_CREATE}/${library}`}
               aria-label={createLabel}
               title={createLabel}
               className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-accent transition-colors hover:bg-dr-accent-light focus-visible:outline-2 focus-visible:outline-dr-accent'
@@ -379,7 +387,7 @@ export const CoursesView = ({ virtuals = false }) => {
         </div>
       </div>
 
-      <div className='mb-6'><ContentTabs label={virtuals ? "Virtual categories" : "Course visibility"} value={activeTab} onChange={setActiveTab} options={[{ value: "all", label: "All" }, ...(virtuals ? VIRTUAL_MATERIAL_TYPES.map((type) => ({ value: type, label: type[0].toUpperCase() + type.slice(1) })) : []), { value: "shared", label: "Shared" }]} /></div>
+      <div className='mb-6'><ContentTabs label={virtuals ? "Virtual categories" : "Course visibility"} value={activeTab} onChange={setActiveTab} options={[{ value: "all", label: "All", icon: "grid-outline" }, ...(virtuals ? VIRTUAL_MATERIAL_TYPES.map((type) => ({ value: type, label: type[0].toUpperCase() + type.slice(1), icon: VIRTUAL_TAB_ICONS[type] })) : []), { value: "shared", label: "Shared", icon: "people-outline" }]} /></div>
       <div className='mb-4'><ContentFilters label={virtuals ? "Filter virtuals" : "Filter courses"} value={query} onChange={(value) => updateFilter("query", value)} allowSort subjects={subjects} selecting={selection.selecting} onToggleSelecting={selection.toggleSelecting} /></div>
       <FilterSyncStatus error={filterError} retry={retryFilters} />
 

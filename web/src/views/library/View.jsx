@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useMatch, useNavigate, useSearchParams } from "react-router-dom";
 import { ROUTE_CREATE, ROUTE_LIBRARY_BOOKS, ROUTE_LIBRARY_LISTS, ROUTE_LIBRARY_SHELVES, bookPath } from "@constants";
-import { Button, Select } from "@ds";
+import { Button } from "@ds";
 import { CompletionButton, ContentRating, ContentCardBadge, ContentCardLinks, ContentDuration, useContentCardLinks, useContentSelection } from "@components/shared";
 import { GroupForm } from "./GroupForm";
 import { ShelfForm } from "./ShelfForm";
@@ -17,6 +17,8 @@ import { BulkActions } from "../BulkActions";
 import { matchesContentFilters, parseContentFilters, parseContentSorts, sortContentItems } from "../contentFilterUtils";
 
 const empty = { books: [], categories: [], lists: [], shelves: [], icons: [] };
+const cardIconButton = "inline-flex h-9 w-9 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light";
+const cardDeleteButton = "inline-flex h-9 w-9 items-center justify-center rounded-lg text-dr-danger hover:bg-dr-danger/10";
 
 export function LibraryView() {
   const navigate = useNavigate();
@@ -53,9 +55,9 @@ export function LibraryView() {
   const [notice, setNotice] = useState("");
   const { query, sort } = filters;
   const setQuery = (value) => updateFilter("query", value);
-  const setSort = (value) => updateFilter("sort", value);
   const [editor, setEditor] = useState(null);
   const [deleting, setDeleting] = useState(null);
+  const [copying, setCopying] = useState(null);
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [reviewing, setReviewing] = useState(null);
@@ -94,24 +96,37 @@ export function LibraryView() {
     setNotice("Saved to My Library.");
     load();
   };
+  const parsedFilters = useMemo(() => parseContentFilters(query), [query]);
+  const sortClauses = useMemo(() => parseContentSorts(parsedFilters), [parsedFilters]);
+  const filteredByQuery = useMemo(
+    () =>
+      data.books.filter(
+        (book) =>
+          (!shelf || String(book.shelfId) === shelf) &&
+          matchesContentFilters(
+            { ...book, subjectIds: book.categoryIds, started: book.readingStarted },
+            parsedFilters,
+            data.categories,
+            { allowSort: true, shelves: data.shelves },
+          ),
+      ),
+    [data, parsedFilters, shelf],
+  );
   const filtered = useMemo(() => {
-    const parsed = parseContentFilters(query);
-    const sortClauses = parseContentSorts(parsed);
-    const matching = data.books.filter(
-      (book) =>
-        (!list || book.listIds.includes(Number(list))) &&
-        (!shelf || String(book.shelfId) === shelf) &&
-        matchesContentFilters({ ...book, subjectIds: book.categoryIds, started: book.readingStarted }, parsed, data.categories, { allowSort: true }),
-    );
+    const matching = filteredByQuery.filter((book) => !list || book.listIds.includes(Number(list)));
     if (sortClauses.some((clause) => clause.field)) return sortContentItems(matching.map((book) => ({ ...book, name: book.title })), sortClauses);
-    return matching.sort((a, b) =>
+    return [...matching].sort((a, b) =>
       sort === "title"
         ? a.title.localeCompare(b.title)
         : sort === "author"
           ? a.author.localeCompare(b.author)
           : b.id - a.id,
     );
-  }, [data, query, list, shelf, sort]);
+  }, [filteredByQuery, list, sort, sortClauses]);
+  const listCounts = useMemo(
+    () => Object.fromEntries(data.lists.map((item) => [String(item.id), filteredByQuery.filter((book) => book.listIds.includes(item.id)).length])),
+    [data.lists, filteredByQuery],
+  );
 
   const remove = async () => {
     if (busy || !deleting) return;
@@ -149,6 +164,29 @@ export function LibraryView() {
     setDeleting({ kind, item });
   };
 
+  const copyShelf = async (item) => {
+    if (copying) return;
+    setCopying(item.id);
+    try {
+      await libraryRequest("/groups/shelves", {
+        method: "POST",
+        body: JSON.stringify({
+          name: `${item.name} copy`,
+          description: item.description,
+          icon: item.icon,
+          color: item.color,
+          sections: (item.sections || []).map((section) => ({ name: section.name })),
+        }),
+      });
+      setNotice("Shelf copied.");
+      load();
+    } catch (err) {
+      showToast({ type: "danger", message: err.message });
+    } finally {
+      setCopying(null);
+    }
+  };
+
   const approveReview = async () => {
     if (!reviewing || reviewBusy) return;
     setReviewBusy(true);
@@ -174,7 +212,7 @@ export function LibraryView() {
           <div className='flex items-center gap-2'>
             <h1 className='text-3xl font-bold text-dr-text'>My Library</h1>
             <Link
-              to={`${ROUTE_CREATE}?type=books`}
+              to={`${ROUTE_CREATE}/books`}
               aria-label='Add book'
               title='Add book'
               className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light'
@@ -187,10 +225,6 @@ export function LibraryView() {
             </Link>
             {selection.selecting && selection.selected.size > 0 && <BulkActions entity='books' items={data.books.filter((book) => selection.selected.has(String(book.id)))} subjects={data.categories} lists={data.lists} onComplete={() => { selection.finish(); load(); }} />}
           </div>
-          <p className='mt-2 text-sm text-dr-text-muted'>
-            {data.books.length} {data.books.length === 1 ? "book" : "books"}{" "}
-            cataloged · A place for every book, and every book in its place.
-          </p>
         </div>
       </header>
       <FilterSyncStatus error={filterError} retry={retryFilters} />
@@ -231,30 +265,21 @@ export function LibraryView() {
       ) : tab === "books" ? (
         <div>
           <section className='min-w-0 space-y-4'>
-            <ContentTabs label='Book lists' value={list} onChange={setList} options={[{ value: "", label: "All" }, ...data.lists.map((item) => ({ value: String(item.id), label: item.name }))]} />
-            <ContentFilters label='Filter books' value={query} onChange={setQuery} subjects={data.categories} allowSort selecting={selection.selecting} onToggleSelecting={selection.toggleSelecting} />
-            <div className='flex flex-wrap gap-3'>
-              <Select
-                aria-label='Sort books'
-                value={sort}
-                onChange={setSort}
-                options={[
-                  { value: "recent", label: "Recently added" },
-                  { value: "title", label: "Title A–Z" },
-                  { value: "author", label: "Author A–Z" },
-                ]}
-                className='sm:w-40'
-              />
-              {data.shelves.length > 0 && (
-                <Select
-                  aria-label='Filter by shelf'
-                  value={shelf}
-                  onChange={setShelf}
-                  options={[{ value: "", label: "All shelves" }, ...data.shelves.map((item) => ({ value: String(item.id), label: item.name, icon: item.icon }))]}
-                  className='sm:w-48'
-                />
-              )}
-            </div>
+            <ContentTabs
+              label='Book lists'
+              value={list}
+              onChange={setList}
+              options={[
+                { value: "", label: `All (${filteredByQuery.length})`, icon: "library-outline" },
+                ...data.lists.map((item) => ({
+                  value: String(item.id),
+                  label: `${item.name} (${listCounts[String(item.id)] ?? 0})`,
+                  icon: item.icon,
+                  color: item.color || "#2f6bff",
+                })),
+              ]}
+            />
+            <ContentFilters label='Filter books' value={query} onChange={setQuery} subjects={data.categories} shelves={data.shelves} allowSort selecting={selection.selecting} onToggleSelecting={selection.toggleSelecting} />
             <p className='text-xs text-dr-text-muted'>
               {filtered.length} {filtered.length === 1 ? "book" : "books"} shown
             </p>
@@ -359,7 +384,8 @@ export function LibraryView() {
                   <div className='flex items-start gap-3'>
                     <ion-icon
                       name={item.icon}
-                      className='mt-0.5 shrink-0 text-xl text-dr-accent'
+                      style={{ color: item.color || "#2f6bff" }}
+                      className='mt-0.5 shrink-0 text-xl'
                       aria-hidden='true'
                     />
                     <div className='min-w-0 flex-1'>
@@ -372,7 +398,13 @@ export function LibraryView() {
                         {(item.sections || []).length ? (
                           <ul className='mt-1 flex flex-wrap gap-1.5'>
                             {(item.sections || []).map((section) => (
-                              <li key={section.id} className='rounded-full bg-dr-bg px-2.5 py-0.5 text-xs text-dr-text'>{section.name}</li>
+                              <li
+                                key={section.id}
+                                title={section.name}
+                                className='flex h-[30px] w-[30px] items-center justify-center rounded-md bg-dr-bg text-[20px] font-bold uppercase leading-none text-dr-text'
+                              >
+                                {Array.from(section.name.trim()).slice(0, 2).join("").toUpperCase()}
+                              </li>
                             ))}
                           </ul>
                         ) : (
@@ -384,27 +416,42 @@ export function LibraryView() {
                   <footer className='mt-4 flex flex-wrap justify-end gap-2'>
                     <button
                       type='button'
-                      onClick={() => {
-                        navigate(`${ROUTE_LIBRARY_BOOKS}?shelf=${encodeURIComponent(item.id)}`);
-                      }}
-                      className='rounded-lg px-3 py-2 text-sm text-dr-accent'
+                      aria-label={`Copy ${item.name}`}
+                      title='Copy shelf'
+                      disabled={!!copying}
+                      onClick={() => copyShelf(item)}
+                      className={`${cardIconButton} disabled:opacity-40`}
                     >
-                      View books
+                      <ion-icon name={copying === item.id ? "sync-outline" : "copy-outline"} className={copying === item.id ? "animate-spin text-lg" : "text-lg"} aria-hidden='true' />
                     </button>
                     <button
                       type='button'
-                      onClick={() => setEditor({ kind: "shelves", item })}
-                      className='rounded-lg px-3 py-2 text-sm text-dr-accent'
+                      aria-label={`View books in ${item.name}`}
+                      title='View books'
+                      onClick={() => {
+                        navigate(`${ROUTE_LIBRARY_BOOKS}?shelf=${encodeURIComponent(item.id)}`);
+                      }}
+                      className={cardIconButton}
                     >
-                      Edit
+                      <ion-icon name='eye-outline' className='text-lg' aria-hidden='true' />
+                    </button>
+                    <button
+                      type='button'
+                      aria-label={`Edit ${item.name}`}
+                      title='Edit shelf'
+                      onClick={() => setEditor({ kind: "shelves", item })}
+                      className={cardIconButton}
+                    >
+                      <ion-icon name='create-outline' className='text-lg' aria-hidden='true' />
                     </button>
                     <button
                       type='button'
                       aria-label={`Delete ${item.name}`}
+                      title='Delete shelf'
                       onClick={() => askDelete("shelves", item)}
-                      className='rounded-lg p-2 text-dr-text-muted hover:text-dr-danger'
+                      className={cardDeleteButton}
                     >
-                      <ion-icon name='trash-outline' aria-hidden='true' />
+                      <ion-icon name='trash-outline' className='text-lg' aria-hidden='true' />
                     </button>
                   </footer>
                 </article>
@@ -442,7 +489,8 @@ export function LibraryView() {
                   <div className='flex items-start gap-3'>
                     <ion-icon
                       name={item.icon}
-                      className='mt-0.5 shrink-0 text-xl text-dr-accent'
+                      style={{ color: item.color || "#2f6bff" }}
+                      className='mt-0.5 shrink-0 text-xl'
                       aria-hidden='true'
                     />
                     <div className='min-w-0 flex-1'>
@@ -455,27 +503,32 @@ export function LibraryView() {
                   <footer className='mt-4 flex flex-wrap justify-end gap-2'>
                     <button
                       type='button'
+                      aria-label={`View books in ${item.name}`}
+                      title='View books'
                       onClick={() => {
                         navigate(`${ROUTE_LIBRARY_BOOKS}?list=${encodeURIComponent(item.id)}`);
                       }}
-                      className='rounded-lg px-3 py-2 text-sm text-dr-accent'
+                      className={cardIconButton}
                     >
-                      View books
+                      <ion-icon name='eye-outline' className='text-lg' aria-hidden='true' />
                     </button>
                     <button
                       type='button'
+                      aria-label={`Edit ${item.name}`}
+                      title='Edit list'
                       onClick={() => setEditor({ kind: "lists", item })}
-                      className='rounded-lg px-3 py-2 text-sm text-dr-accent'
+                      className={cardIconButton}
                     >
-                      Edit
+                      <ion-icon name='create-outline' className='text-lg' aria-hidden='true' />
                     </button>
                     <button
                       type='button'
                       aria-label={`Delete ${item.name}`}
+                      title='Delete list'
                       onClick={() => askDelete("lists", item)}
-                      className='rounded-lg p-2 text-dr-text-muted hover:text-dr-danger'
+                      className={cardDeleteButton}
                     >
-                      <ion-icon name='trash-outline' aria-hidden='true' />
+                      <ion-icon name='trash-outline' className='text-lg' aria-hidden='true' />
                     </button>
                   </footer>
                 </article>

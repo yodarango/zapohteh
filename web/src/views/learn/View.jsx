@@ -1482,7 +1482,7 @@ export const LearnView = () => {
     return <section className='m-6 space-y-4 rounded-2xl border border-amber-300 bg-dr-surface p-6'>
       <h1 className='text-xl font-bold'>{routeTopic}</h1>
       <p className='text-sm'>Creation had a failed or interrupted step. Review the available content and check the creation queue before unlocking actions.</p>
-      <div className='flex flex-wrap gap-3'><Button primary type='button' disabled={reviewBusy} onClick={markReviewed}>Mark as reviewed</Button><Button secondary type='button' onClick={() => navigate(ROUTE_CREATE)}>Open creation queue</Button></div>
+      <div className='flex flex-wrap gap-3'><Button primary type='button' disabled={reviewBusy} onClick={markReviewed}>Mark as reviewed</Button><Button secondary type='button' onClick={() => navigate(`${ROUTE_CREATE}/courses`)}>Open creation queue</Button></div>
       {content && <div className='research-content' dangerouslySetInnerHTML={{ __html: marked.parse(content) }} />}
     </section>;
   }

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button, Input, Loading, Switch, TextArea } from "@ds";
 import { AuthorInput, CategoryTree } from "@components/shared";
 import {
@@ -11,6 +11,7 @@ import { useGet } from "@utils";
 import { readStoredJSON, removeStoredItem, writeStoredJSON } from "@utils/localStorage";
 import { useAppContext } from "@views/context/appContextProvider";
 import { BookQueueForm } from "@views/library/BookQueueForm";
+import { AudibleCreateForm } from "@views/audibles/AudibleCreateForm";
 import { CreationQueue } from "./CreationQueue";
 
 const FORM_STATE_KEY = "zapohteh-lesson-form";
@@ -39,9 +40,13 @@ const MODES = [
 
 export const IntroSection = () => {
   const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
-  const virtuals = params.get("type") === "virtuals";
-  const books = params.get("type") === "books";
+  const { contentType } = useParams();
+  const [params] = useSearchParams();
+  const requestedType = contentType || params.get("type");
+  const contentKind = ["courses", "virtuals", "books", "audibles"].includes(requestedType) ? requestedType : "courses";
+  const virtuals = contentKind === "virtuals";
+  const books = contentKind === "books";
+  const audibles = contentKind === "audibles";
   const { showToast } = useAppContext();
   const [saved] = useState(() => readStoredJSON(FORM_STATE_KEY) || {});
   const [importMode, setImportMode] = useState(() => saved.mode === "url" ? "url" : "pdf");
@@ -250,25 +255,15 @@ export const IntroSection = () => {
   return (
     <section>
       <h1 className='mb-1 text-2xl font-bold text-dr-text'>
-        {books ? "Add a book" : virtuals ? "Import a Virtual" : "Create a course"}
+        {books ? "Add a book" : audibles ? "Create an audible" : virtuals ? "Import a Virtual" : "Create a course"}
       </h1>
       <p className='mb-6 text-sm text-dr-text-muted'>
-        {books ? "Add a physical book to your library." : virtuals ? "Upload a PDF or import a web article." : "Describe the topic you want to learn about."}
+        {books ? "Add a physical book to your library." : audibles ? "Add an audiobook, article, or blog recording." : virtuals ? "Upload a PDF or import a web article." : "Describe the topic you want to learn about."}
       </p>
 
-      <div role='group' aria-label='Content type' className='mb-4 flex flex-wrap items-center gap-2'>
-        <span className='text-sm font-medium text-dr-text'>Content type:</span>
-        {["courses", "virtuals", "books"].map((type) => (
-          <button key={type} type='button' aria-pressed={type === (books ? "books" : virtuals ? "virtuals" : "courses")} disabled={loading}
-            onClick={() => setParams({ type })}
-            className={`rounded-xl border px-4 py-2 text-sm font-medium ${type === (books ? "books" : virtuals ? "virtuals" : "courses") ? "border-dr-accent bg-dr-accent-light text-dr-accent" : "border-dr-border text-dr-text-muted"}`}>
-            {type === "books" ? "Books" : type === "virtuals" ? "Virtuals" : "Courses"}
-          </button>
-        ))}
-      </div>
       <div className='grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,25rem)]'>
       <div className='lg:rounded-2xl lg:border lg:border-dr-border lg:bg-dr-surface-light lg:p-6'>
-        {books ? <BookQueueForm onQueued={loadJobs} /> : <>
+        {books ? <BookQueueForm onQueued={loadJobs} /> : audibles ? <AudibleCreateForm onQueued={loadJobs} /> : <>
         <form onSubmit={handleSubmit} className='flex flex-col gap-4'>
           <fieldset disabled={loading} className='flex min-w-0 flex-col gap-3'>
             {/* Lesson source selector */}

@@ -1,12 +1,13 @@
 import { descendantIds } from "./library/libraryApi";
 
-export const CONTENT_FILTER_KEYS = ["date created", "date started", "date finished", "subject category", "title", "author", "status"];
+export const CONTENT_FILTER_KEYS = ["created", "started", "finished", "subject", "shelf", "title", "author", "status"];
 
 const keys = {
   "date created": "created", created: "created",
   "date started": "started", started: "started",
   "date finished": "finished", finished: "finished",
   "subject category": "subject", subject: "subject", category: "subject",
+  shelf: "shelf",
   title: "title", author: "author", status: "status", sort: "sort",
 };
 
@@ -26,7 +27,7 @@ export function parseContentFilters(query) {
 const normalized = (value) => String(value || "").trim().toLocaleLowerCase();
 const statusName = (value) => normalized(value).replace(/[-_]+/g, " ").replace(/\s+/g, " ");
 
-export function matchesContentFilters(item, filters, subjects = [], { allowSort = false } = {}) {
+export function matchesContentFilters(item, filters, subjects = [], { allowSort = false, shelves = [] } = {}) {
   return filters.every(({ key, value }) => {
     const wanted = normalized(value);
     if (!wanted) return true;
@@ -35,6 +36,10 @@ export function matchesContentFilters(item, filters, subjects = [], { allowSort 
     if (key === "search") return [item.title, item.author].some((text) => normalized(text).includes(wanted));
     if (key === "title") return normalized(item.title).includes(wanted);
     if (key === "author") return normalized(item.author).includes(wanted);
+    if (key === "shelf") {
+      const matching = shelves.filter((shelf) => normalized(shelf.name).includes(wanted));
+      return matching.some((shelf) => String(item.shelfId) === String(shelf.id)) || normalized(item.shelfName).includes(wanted);
+    }
     if (key === "subject") {
       const all = [...subjects];
       for (const subject of item.subjects || []) if (!all.some((entry) => entry.id === subject.id)) all.push(subject);

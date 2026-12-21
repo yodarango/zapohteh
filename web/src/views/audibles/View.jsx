@@ -7,11 +7,18 @@ import { authHeaders, useGet } from "@utils";
 import { libraryRequest } from "../library/libraryApi";
 import { useContentFilters } from "../useContentFilters";
 import { FilterSyncStatus } from "../FilterSyncStatus";
-import { ContentFilters } from "../ContentFilters";
+import { ContentFilters, ContentTabs } from "../ContentFilters";
 import { BulkActions } from "../BulkActions";
 import { matchesContentFilters, parseContentFilters, parseContentSorts, sortContentItems } from "../contentFilterUtils";
 
 const assetUrl = (path) => path?.startsWith("/data/") ? `${API_BASE.replace(/\/api\/?$/, "")}${path}` : path;
+
+const AUDIBLE_TABS = [
+  { value: "all", label: "All", icon: "grid-outline" },
+  { value: "book", label: "Book", icon: "book-outline" },
+  { value: "article", label: "Article", icon: "newspaper-outline" },
+  { value: "blog", label: "Blog", icon: "globe-outline" },
+];
 
 async function audibleRequest(path = "", options = {}) {
   const response = await fetch(`${API_BASE}/audibles${path}`, { ...options, headers: authHeaders(options.body instanceof FormData ? null : "application/json") });
@@ -30,6 +37,7 @@ export function AudiblesView() {
   const { values: filters, update: updateFilter, ready: filtersReady, error: filterError, retry: retryFilters } = useContentFilters("audibles", { query: "" });
   const selection = useContentSelection();
   const [reload, setReload] = useState(0);
+  const [activeTab, setActiveTab] = useState("all");
   const query = typeof filters.query === "string" ? filters.query : "";
   const { data: subjectsData, error: subjectsError } = useGet({ url: API_GET_SUBJECTS });
   const subjects = Array.isArray(subjectsData) ? subjectsData : [];
@@ -38,7 +46,7 @@ export function AudiblesView() {
   const filteredItems = sortContentItems(
     items
       .map((item) => ({ ...item, name: item.title }))
-      .filter((item) => matchesContentFilters({ ...item, started: item.listeningStarted }, parsed, subjects, { allowSort: true })),
+      .filter((item) => (activeTab === "all" || item.materialType === activeTab) && matchesContentFilters({ ...item, started: item.listeningStarted }, parsed, subjects, { allowSort: true })),
     sortClauses.some((clause) => clause.field) ? sortClauses : [],
   );
 
@@ -70,7 +78,8 @@ export function AudiblesView() {
   if (!filtersReady) return filterError ? <FilterSyncStatus error={filterError} retry={retryFilters} /> : <p role='status' className='py-12 text-center text-dr-text-muted'>Loading saved filters…</p>;
   const selectedAudibles = items.filter((item) => selection.selected.has(String(item.id)));
   return <main className='mx-auto max-w-7xl p-5 sm:p-8'>
-    <header className='mb-6 flex items-center gap-2'><h1 className='text-2xl font-bold text-dr-text'>Audibles</h1><Link to={`${ROUTE_AUDIBLES}/new`} aria-label='Add audible' title='Add audible' className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light'><ion-icon name='add-outline' className='text-2xl' aria-hidden='true' /></Link>{selection.selecting && selection.selected.size > 0 && <BulkActions entity='audibles' items={selectedAudibles} subjects={subjects} onComplete={() => { selection.finish(); setReload((value) => value + 1); }} />}</header>
+    <header className='mb-6 flex items-center gap-2'><h1 className='text-2xl font-bold text-dr-text'>Audibles</h1><Link to={`${ROUTE_CREATE}/audibles`} aria-label='Add audible' title='Add audible' className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light'><ion-icon name='add-outline' className='text-2xl' aria-hidden='true' /></Link>{selection.selecting && selection.selected.size > 0 && <BulkActions entity='audibles' items={selectedAudibles} subjects={subjects} onComplete={() => { selection.finish(); setReload((value) => value + 1); }} />}</header>
+    <div className='mb-4'><ContentTabs label='Audible types' value={activeTab} onChange={setActiveTab} options={AUDIBLE_TABS} /></div>
     <div className='mb-4'><ContentFilters label='Filter audibles' value={query} onChange={(value) => updateFilter("query", value)} subjects={subjects} allowSort selecting={selection.selecting} onToggleSelecting={selection.toggleSelecting} /></div>
     <FilterSyncStatus error={filterError} retry={retryFilters} />
     {subjectsError && <p role='alert' className='mb-4 text-dr-danger'>Could not load subjects: {String(subjectsError)}</p>}
@@ -145,7 +154,7 @@ export function AudibleFormView() {
       navigate(ROUTE_AUDIBLES);
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
-  return <main className='mx-auto max-w-2xl p-5 sm:p-8'><Link to={ROUTE_AUDIBLES} className='text-sm text-dr-accent'>Back to audibles</Link><h1 className='my-5 text-2xl font-bold'>{id ? "Edit audible" : "Create audible"}</h1>{error && <p role='alert' className='mb-4 text-dr-danger'>{error}</p>}{importMessage && <p role='status' className='mb-4 text-dr-text'>{importMessage} {tab === 2 && <Link to={ROUTE_CREATE} className='font-semibold text-dr-accent underline'>Open creation queue</Link>}</p>}{loading ? <p>Loading…</p> : <>
+  return <main className='mx-auto max-w-2xl p-5 sm:p-8'><Link to={ROUTE_AUDIBLES} className='text-sm text-dr-accent'>Back to audibles</Link><h1 className='my-5 text-2xl font-bold'>{id ? "Edit audible" : "Create audible"}</h1>{error && <p role='alert' className='mb-4 text-dr-danger'>{error}</p>}{importMessage && <p role='status' className='mb-4 text-dr-text'>{importMessage} {tab === 2 && <Link to={`${ROUTE_CREATE}/audibles`} className='font-semibold text-dr-accent underline'>Open creation queue</Link>}</p>}{loading ? <p>Loading…</p> : <>
     {!id && <Tabs aria-label='Audible creation method' activeIndex={tab} onChange={(value) => { if (!busy) { setTab(value); setError(""); setImportMessage(""); } }}><TabItem>Manual entry</TabItem><TabItem>From Tanjreen</TabItem><TabItem>From link</TabItem></Tabs>}
     {!id && tab === 1 ? <form onSubmit={submit} className='space-y-5'>
       <p className='text-sm text-dr-text-muted'>Upload a finished Tanjreen ZIP with its audio, text, cover and description. The description and your subjects are sent to the AI provider to select one subject. The audible type will be Book.</p>
