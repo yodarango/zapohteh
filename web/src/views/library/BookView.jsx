@@ -420,6 +420,7 @@ export function LibraryBookView() {
         editor={editor}
         categories={data.categories}
         lists={data.lists}
+        shelves={data.shelves || []}
         onChaptersGenerated={showGeneratedChapters}
         onChapterStatus={setChapterStatus}
         chapterSaving={chapterSaving}

@@ -71,7 +71,7 @@ export function BookBatch({ onPendingChange, autoSubjects, autoChapters }) {
             item.coverId = cover.id;
           }
           stage("Saving book…");
-          const saved = await post("/books", { title: item.metadata.title, author: item.metadata.author, description: item.metadata.description || "", isbn: item.metadata.isbn || "", publicationDate: item.metadata.publicationDate || "", location: "", coverImageId: item.coverId, originalImageId: item.imageId, categoryIds: [], listIds: [], chapters: item.chapters || [], reviewRequired: true, reviewWarning: item.warning || item.metadata.warning || "", batchKey: item.id });
+          const saved = await post("/books", { title: item.metadata.title, author: item.metadata.author, description: item.metadata.description || "", isbn: item.metadata.isbn || "", publicationDate: item.metadata.publicationDate || "", coverImageId: item.coverId, originalImageId: item.imageId, categoryIds: [], listIds: [], chapters: item.chapters || [], reviewRequired: true, reviewWarning: item.warning || item.metadata.warning || "", batchKey: item.id });
           if (item.autoSubjects) {
             stage("Selecting subjects with AI…");
             try { await post(`/books/${saved.id}/auto-subjects`, {}); }

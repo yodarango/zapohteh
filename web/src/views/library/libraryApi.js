@@ -49,6 +49,17 @@ export async function libraryRequest(path = "", options = {}) {
   return result.data;
 }
 
+export function shelfLocationLabel(shelfId, shelfSectionId, shelves = []) {
+  const shelf = shelves.find((item) => item.id === shelfId);
+  if (!shelf) return "";
+  const section = (shelf.sections || []).find((item) => item.id === shelfSectionId);
+  return section ? `${shelf.name} · ${section.name}` : shelf.name;
+}
+
+export function bookLocationLabel(book, shelves = []) {
+  return shelfLocationLabel(book?.shelfId, book?.shelfSectionId, shelves) || book?.location || "";
+}
+
 export function categoryPath(category, categories) {
   const names = [];
   const seen = new Set();

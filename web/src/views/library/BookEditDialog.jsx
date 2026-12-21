@@ -4,7 +4,7 @@ import { BookPageDetails } from "./BookPageDetails";
 import { useBookPageEditor } from "./BookPageEditor";
 import { LibraryDialog } from "./LibraryDialog";
 
-export function BookEditDialog({ book, categories, lists, onClose, onSaved, onDelete }) {
+export function BookEditDialog({ book, categories, lists, shelves = [], onClose, onSaved, onDelete }) {
   const [busy, setBusy] = useState(false);
   const [chapterStatus, setChapterStatus] = useState("");
   const editor = useBookPageEditor(book, onSaved);
@@ -21,6 +21,7 @@ export function BookEditDialog({ book, categories, lists, onClose, onSaved, onDe
       editor={editor}
       categories={categories}
       lists={lists}
+      shelves={shelves}
       modal
       onBusyChange={setBusy}
       onDelete={onDelete}

@@ -4,15 +4,16 @@ import { AuthorInput, CategoryTree, CompletionButton, ContentRating, ContentLink
 import { Button, Checkbox, Input, Switch, TextArea } from "@ds";
 import { LibraryField } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
-import { categoryPath, libraryRequest } from "./libraryApi";
+import { BookLocationSelect } from "./BookLocationSelect";
+import { bookLocationLabel, categoryPath, libraryRequest } from "./libraryApi";
 import { prepareBookCover } from "./prepareBookCover";
 import { notifyLinkedCompletion } from "@components/shared/linkedStatus";
 
-const fields = ["title", "author", "description", "isbn", "publicationDate", "location", "coverImageId", "originalImageId", "categoryIds", "listIds", "chapters"];
-const copyBook = (book) => ({ ...Object.fromEntries(fields.map((field) => [field, book[field]])), chapters: (book.chapters || []).map((chapter) => ({ ...chapter })), categoryIds: [...book.categoryIds], listIds: [...book.listIds], coverKind: book.coverKind, currentPage: String(book.currentPage ?? 0), totalPages: book.totalPages == null ? "" : String(book.totalPages) });
+const fields = ["title", "author", "description", "isbn", "publicationDate", "shelfId", "shelfSectionId", "coverImageId", "originalImageId", "categoryIds", "listIds", "chapters"];
+const copyBook = (book) => ({ ...Object.fromEntries(fields.map((field) => [field, book[field]])), location: book.location, chapters: (book.chapters || []).map((chapter) => ({ ...chapter })), categoryIds: [...book.categoryIds], listIds: [...book.listIds], coverKind: book.coverKind, currentPage: String(book.currentPage ?? 0), totalPages: book.totalPages == null ? "" : String(book.totalPages) });
 const iconButton = "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-dr-text-muted transition-colors hover:bg-dr-surface-light hover:text-dr-text disabled:opacity-40";
 
-export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersGenerated, onChapterStatus, chapterSaving, onDelete, onReview, modal = false, onClose, onBusyChange, ref }) {
+export function BookDetailsPanel({ book, categories, lists, shelves = [], onSaved, onChaptersGenerated, onChapterStatus, chapterSaving, onDelete, onReview, modal = false, onClose, onBusyChange, ref }) {
   const [open, setOpen] = useState(modal || book.reviewRequired);
   const [editing, setEditing] = useState(modal);
   const [draft, setDraft] = useState(() => copyBook(book));
@@ -161,7 +162,7 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersG
           <LibraryField label='Description'><TextArea minRows={4} maxCharacters={15000} value={draft.description} onChange={(event) => update("description", event.target.value)} /></LibraryField>
           <LibraryField label='ISBN'><Input maxLength={20} value={draft.isbn} onChange={(event) => update("isbn", event.target.value)} /></LibraryField>
           <LibraryField label='Publication date' hint='YYYY, YYYY-MM, or YYYY-MM-DD'><Input maxLength={10} value={draft.publicationDate} onChange={(event) => update("publicationDate", event.target.value)} /></LibraryField>
-          <LibraryField label='Location'><Input maxLength={500} value={draft.location} onChange={(event) => update("location", event.target.value)} /></LibraryField>
+          <LibraryField label='Location'><BookLocationSelect shelves={shelves} shelfId={draft.shelfId} shelfSectionId={draft.shelfSectionId} legacyLocation={draft.location} onChange={(location) => setDraft((current) => ({ ...current, ...location }))} disabled={!!busy} /></LibraryField>
           <div className='space-y-2'><h3 className='text-sm font-semibold'>Reading progress</h3><div className='grid grid-cols-2 gap-3'>
             <LibraryField label='Current page'><Input type='number' required min='0' max={draft.totalPages || 1000000} step='1' value={draft.currentPage} onChange={(event) => update("currentPage", event.target.value)} /></LibraryField>
             <LibraryField label='Total pages'><Input type='number' min='1' max='1000000' step='1' value={draft.totalPages} onChange={(event) => update("totalPages", event.target.value)} /></LibraryField>
@@ -180,7 +181,7 @@ export function BookDetailsPanel({ book, categories, lists, onSaved, onChaptersG
         <LibraryImage id={book.coverImageId} alt={`Cover of ${book.title}`} className='mx-auto aspect-[2/3] w-full max-w-48 rounded-lg bg-dr-bg shadow-md' />
         {book.reviewRequired && book.originalImageId && book.originalImageId !== book.coverImageId && <div><h3 className='mb-2 text-sm font-semibold'>Original photo</h3><LibraryImage id={book.originalImageId} alt={`Original photo of ${book.title}`} className='mx-auto max-h-64 w-full max-w-48 rounded-lg bg-dr-bg' /></div>}
         <div><h2 className='text-lg font-bold'>About this book</h2><p className='mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-dr-text-muted'>{book.description || "No description."}</p></div>
-        <dl className='space-y-3 text-sm'>{[["Title", book.title], ["Author", book.author], ["ISBN", book.isbn || "Not recorded"], ["Publication date", book.publicationDate || "Not recorded"], ["Location", book.location || "Not assigned"]].map(([label, value]) => <div key={label}><dt className='font-semibold'>{label}</dt><dd className='break-words text-dr-text-muted'>{value}</dd></div>)}</dl>
+        <dl className='space-y-3 text-sm'>{[["Title", book.title], ["Author", book.author], ["ISBN", book.isbn || "Not recorded"], ["Publication date", book.publicationDate || "Not recorded"], ["Location", bookLocationLabel(book, shelves) || "Not assigned"]].map(([label, value]) => <div key={label}><dt className='font-semibold'>{label}</dt><dd className='break-words text-dr-text-muted'>{value}</dd></div>)}</dl>
         <div><h3 className='text-sm font-semibold'>Lists</h3>{book.listIds.length ? book.listIds.map((id) => { const list = lists.find((item) => item.id === id); return list && <p key={id} className='mt-1 flex items-center gap-2 text-sm text-dr-text-muted'><ion-icon name={list.icon} aria-hidden='true' /><span className='break-words'>{list.name}</span></p>; }) : <p className='text-sm text-dr-text-muted'>None</p>}</div>
         {!book.reviewRequired && <ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} />}
       </div>}

@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"database/sql"
 	_ "embed"
@@ -39,7 +40,10 @@ type libraryBook struct {
 	Description     string               `json:"description"`
 	ISBN            string               `json:"isbn"`
 	PublicationDate string               `json:"publicationDate"`
+	// Location keeps reading legacy free-text values; new assignments use ShelfID/ShelfSectionID.
 	Location        string               `json:"location"`
+	ShelfID         *int64               `json:"shelfId"`
+	ShelfSectionID  *int64               `json:"shelfSectionId"`
 	CoverImageID    string               `json:"coverImageId"`
 	OriginalImageID string               `json:"originalImageId"`
 	CoverKind       string               `json:"coverKind"`
@@ -71,6 +75,32 @@ type libraryGroup struct {
 	Color       string `json:"color"`
 	Icon        string `json:"icon"`
 	ParentID    *int64 `json:"parentId"`
+}
+
+type libraryShelfSection struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Position int    `json:"position"`
+}
+
+type libraryShelf struct {
+	ID          int64                 `json:"id"`
+	Name        string                `json:"name"`
+	Description string                `json:"description"`
+	Icon        string                `json:"icon"`
+	Sections    []libraryShelfSection `json:"sections"`
+}
+
+type libraryShelfInput struct {
+	Name        string                        `json:"name"`
+	Description string                        `json:"description"`
+	Icon        string                        `json:"icon"`
+	Sections    *[]libraryShelfSectionRequest `json:"sections"`
+}
+
+type libraryShelfSectionRequest struct {
+	ID   *int64 `json:"id"`
+	Name string `json:"name"`
 }
 
 var libraryColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
@@ -116,7 +146,7 @@ func LibraryHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	user := libraryUser(r)
 	books := []libraryBook{}
-	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT b.id, b.title, b.author, b.description, b.isbn, b.publication_date, b.location, COALESCE(b.cover_image_id,''), COALESCE(b.original_image_id,''), COALESCE(i.kind,''), b.chapter_summaries, b.review_required, COALESCE(b.review_warning,''), EXISTS(SELECT 1 FROM asset_read_status ars WHERE ars.user_id=b.user_id AND ars.book_id=b.id), b.reading_started, b.current_page, b.total_pages, b.created_at, b.started_at, (SELECT ars.completed_at FROM asset_read_status ars WHERE ars.user_id=b.user_id AND ars.book_id=b.id) FROM books b LEFT JOIN library_images i ON i.id=b.cover_image_id AND i.user_id=b.user_id WHERE b.user_id=? ORDER BY b.created_at DESC, b.id DESC`, user)
+	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT b.id, b.title, b.author, b.description, b.isbn, b.publication_date, b.location, b.shelf_id, b.shelf_section_id, COALESCE(b.cover_image_id,''), COALESCE(b.original_image_id,''), COALESCE(i.kind,''), b.chapter_summaries, b.review_required, COALESCE(b.review_warning,''), EXISTS(SELECT 1 FROM asset_read_status ars WHERE ars.user_id=b.user_id AND ars.book_id=b.id), b.reading_started, b.current_page, b.total_pages, b.created_at, b.started_at, (SELECT ars.completed_at FROM asset_read_status ars WHERE ars.user_id=b.user_id AND ars.book_id=b.id) FROM books b LEFT JOIN library_images i ON i.id=b.cover_image_id AND i.user_id=b.user_id WHERE b.user_id=? ORDER BY b.created_at DESC, b.id DESC`, user)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not load library")
 		return
@@ -124,7 +154,7 @@ func LibraryHandler(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var book libraryBook
 		var chapters sql.NullString
-		if err = rows.Scan(&book.ID, &book.Title, &book.Author, &book.Description, &book.ISBN, &book.PublicationDate, &book.Location, &book.CoverImageID, &book.OriginalImageID, &book.CoverKind, &chapters, &book.ReviewRequired, &book.ReviewWarning, &book.IsRead, &book.ReadingStarted, &book.CurrentPage, &book.TotalPages, &book.CreatedAt, &book.StartedAt, &book.FinishedAt); err != nil {
+		if err = rows.Scan(&book.ID, &book.Title, &book.Author, &book.Description, &book.ISBN, &book.PublicationDate, &book.Location, &book.ShelfID, &book.ShelfSectionID, &book.CoverImageID, &book.OriginalImageID, &book.CoverKind, &chapters, &book.ReviewRequired, &book.ReviewWarning, &book.IsRead, &book.ReadingStarted, &book.CurrentPage, &book.TotalPages, &book.CreatedAt, &book.StartedAt, &book.FinishedAt); err != nil {
 			break
 		}
 		items := []lib.BookChapter{}
@@ -183,7 +213,86 @@ func LibraryHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 500, nil, "Could not load lists")
 		return
 	}
-	sendJobResponse(w, 200, map[string]any{"books": books, "categories": categories, "lists": lists, "icons": libraryIcons}, "")
+	shelves, err := libraryShelves(r)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not load shelves")
+		return
+	}
+	sendJobResponse(w, 200, map[string]any{"books": books, "categories": categories, "lists": lists, "shelves": shelves, "icons": libraryIcons}, "")
+}
+
+func libraryShelves(r *http.Request) ([]libraryShelf, error) {
+	user := libraryUser(r)
+	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT id, name, description, icon FROM book_shelves WHERE user_id=? ORDER BY name, id`, user)
+	if err != nil {
+		return nil, err
+	}
+	shelves := []libraryShelf{}
+	indices := map[int64]int{}
+	for rows.Next() {
+		var shelf libraryShelf
+		if err = rows.Scan(&shelf.ID, &shelf.Name, &shelf.Description, &shelf.Icon); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		shelf.Sections = []libraryShelfSection{}
+		indices[shelf.ID] = len(shelves)
+		shelves = append(shelves, shelf)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	rows, err = RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT id, shelf_id, name, position FROM book_shelf_sections WHERE user_id=? ORDER BY position, id`, user)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var section libraryShelfSection
+		var shelfID int64
+		if err = rows.Scan(&section.ID, &shelfID, &section.Name, &section.Position); err != nil {
+			return nil, err
+		}
+		if i, ok := indices[shelfID]; ok {
+			shelves[i].Sections = append(shelves[i].Sections, section)
+		}
+	}
+	return shelves, rows.Err()
+}
+
+// normalizeBookShelf treats zero/negative IDs as unassigned and rejects a section without its shelf.
+func normalizeBookShelf(book *libraryBook) error {
+	if book.ShelfID != nil && *book.ShelfID <= 0 {
+		book.ShelfID = nil
+	}
+	if book.ShelfSectionID != nil && *book.ShelfSectionID <= 0 {
+		book.ShelfSectionID = nil
+	}
+	if book.ShelfSectionID != nil && book.ShelfID == nil {
+		return fmt.Errorf("Choose a shelf before assigning one of its sections")
+	}
+	return nil
+}
+
+// validateBookShelf ensures the shelf and section exist for the owner and that the section belongs to the shelf.
+func validateBookShelf(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, user uint, shelfID, sectionID *int64) error {
+	if shelfID != nil {
+		var found int64
+		if err := q.QueryRowContext(ctx, `SELECT id FROM book_shelves WHERE id=? AND user_id=?`, *shelfID, user).Scan(&found); err != nil {
+			return fmt.Errorf("Selected shelf is unavailable")
+		}
+	}
+	if sectionID != nil {
+		var found int64
+		if err := q.QueryRowContext(ctx, `SELECT id FROM book_shelf_sections WHERE id=? AND shelf_id=? AND user_id=?`, *sectionID, *shelfID, user).Scan(&found); err != nil {
+			return fmt.Errorf("Selected shelf section is unavailable")
+		}
+	}
+	return nil
 }
 
 func libraryGroups(r *http.Request, kind string) ([]libraryGroup, error) {
@@ -356,15 +465,19 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		book.Title, book.Author = strings.TrimSpace(book.Title), strings.TrimSpace(book.Author)
-		book.Description, book.Location = strings.TrimSpace(book.Description), strings.TrimSpace(book.Location)
+		book.Description = strings.TrimSpace(book.Description)
 		book.PublicationDate = strings.TrimSpace(book.PublicationDate)
 		book.ISBN = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(book.ISBN)))
 		if book.BatchKey != "" && (r.Method != http.MethodPost || !book.ReviewRequired || !regexp.MustCompile(`^[a-f0-9-]{36}$`).MatchString(book.BatchKey)) {
 			sendJobResponse(w, 400, nil, "Invalid batch request")
 			return
 		}
-		if book.Title == "" || book.Author == "" || utf8.RuneCountInString(book.Title) > 500 || utf8.RuneCountInString(book.Author) > 500 || len(book.Description) > 60000 || len(book.ReviewWarning) > 60000 || utf8.RuneCountInString(book.Location) > 500 || len(book.CategoryIDs) > 500 || len(book.ListIDs) > 500 {
-			sendJobResponse(w, 400, nil, "Title and author are required (up to 500 characters); description up to 60 KB and location up to 500 characters")
+		if book.Title == "" || book.Author == "" || utf8.RuneCountInString(book.Title) > 500 || utf8.RuneCountInString(book.Author) > 500 || len(book.Description) > 60000 || len(book.ReviewWarning) > 60000 || len(book.CategoryIDs) > 500 || len(book.ListIDs) > 500 {
+			sendJobResponse(w, 400, nil, "Title and author are required (up to 500 characters); description up to 60 KB")
+			return
+		}
+		if err := normalizeBookShelf(&book); err != nil {
+			sendJobResponse(w, 400, nil, err.Error())
 			return
 		}
 		if !validLibraryDate(book.PublicationDate) {
@@ -467,14 +580,21 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		args := []any{book.Title, book.Author, book.Description, book.ISBN, book.PublicationDate, book.Location, nullableLibraryImage(book.CoverImageID), nullableLibraryImage(book.OriginalImageID)}
+		if err == nil {
+			err = validateBookShelf(r.Context(), tx, user, book.ShelfID, book.ShelfSectionID)
+			if err != nil {
+				sendJobResponse(w, 400, nil, err.Error())
+				return
+			}
+		}
+		args := []any{book.Title, book.Author, book.Description, book.ISBN, book.PublicationDate, book.ShelfID, book.ShelfSectionID, nullableLibraryImage(book.CoverImageID), nullableLibraryImage(book.OriginalImageID)}
 		if id == 0 {
 			var result sql.Result
 			var key any
 			if book.BatchKey != "" {
 				key = book.BatchKey
 			}
-			result, err = tx.ExecContext(r.Context(), `INSERT INTO books(title,author,description,isbn,publication_date,location,cover_image_id,original_image_id,user_id,review_required,batch_key,review_warning) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, append(args, user, book.ReviewRequired, key, book.ReviewWarning)...)
+			result, err = tx.ExecContext(r.Context(), `INSERT INTO books(title,author,description,isbn,publication_date,shelf_id,shelf_section_id,cover_image_id,original_image_id,user_id,review_required,batch_key,review_warning) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, append(args, user, book.ReviewRequired, key, book.ReviewWarning)...)
 			if err == nil {
 				id, err = result.LastInsertId()
 				if err == nil {
@@ -482,7 +602,7 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		} else {
-			_, err = tx.ExecContext(r.Context(), `UPDATE books SET title=?,author=?,description=?,isbn=?,publication_date=?,location=?,cover_image_id=?,original_image_id=? WHERE id=? AND user_id=?`, append(args, id, user)...)
+			_, err = tx.ExecContext(r.Context(), `UPDATE books SET title=?,author=?,description=?,isbn=?,publication_date=?,shelf_id=?,shelf_section_id=?,cover_image_id=?,original_image_id=? WHERE id=? AND user_id=?`, append(args, id, user)...)
 		}
 		if err == nil && book.Progress != nil {
 			progressResult, err = saveBookProgress(r.Context(), tx, user, id, *book.Progress.CurrentPage, book.Progress.TotalPages)
@@ -606,8 +726,160 @@ func nullableLibraryImage(value string) any {
 	return value
 }
 
+func libraryShelfGroupHandler(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if r.Method != http.MethodPost && id <= 0 {
+		sendJobResponse(w, 404, nil, "Shelf not found")
+		return
+	}
+	var input libraryShelfInput
+	if r.Method != http.MethodDelete {
+		if !libraryJSON(w, r, &input) {
+			return
+		}
+		input.Name, input.Description = strings.TrimSpace(input.Name), strings.TrimSpace(input.Description)
+		if input.Name == "" || utf8.RuneCountInString(input.Name) > 255 || len(input.Description) > 60000 {
+			sendJobResponse(w, 400, nil, "Name is required (up to 255 characters); description up to 60 KB")
+			return
+		}
+		if _, valid := libraryIconSet[input.Icon]; !valid {
+			sendJobResponse(w, 400, nil, "Choose a shelf icon")
+			return
+		}
+		if input.Sections != nil {
+			if len(*input.Sections) > 500 {
+				sendJobResponse(w, 400, nil, "A shelf can have at most 500 sections")
+				return
+			}
+			seen := map[string]bool{}
+			for i := range *input.Sections {
+				section := &(*input.Sections)[i]
+				section.Name = strings.TrimSpace(section.Name)
+				if section.Name == "" || utf8.RuneCountInString(section.Name) > 255 {
+					sendJobResponse(w, 400, nil, "Each shelf section needs a name up to 255 characters")
+					return
+				}
+				key := strings.ToLower(section.Name)
+				if seen[key] {
+					sendJobResponse(w, 400, nil, "Section names must be unique within a shelf")
+					return
+				}
+				seen[key] = true
+				if section.ID != nil && *section.ID <= 0 {
+					section.ID = nil
+				}
+			}
+		}
+	}
+	tx, err := libraryTransaction(r)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not save shelf")
+		return
+	}
+	defer tx.Rollback()
+	user := libraryUser(r)
+	if id > 0 {
+		var found int64
+		if tx.QueryRowContext(r.Context(), `SELECT id FROM book_shelves WHERE id=? AND user_id=?`, id, user).Scan(&found) != nil {
+			sendJobResponse(w, 404, nil, "Shelf not found")
+			return
+		}
+	}
+	if r.Method == http.MethodDelete {
+		if _, err = tx.ExecContext(r.Context(), `DELETE FROM book_shelves WHERE id=? AND user_id=?`, id, user); err != nil {
+			sendJobResponse(w, 500, nil, "Could not delete shelf")
+			return
+		}
+		if tx.Commit() != nil {
+			sendJobResponse(w, 500, nil, "Could not delete shelf")
+			return
+		}
+		sendJobResponse(w, 200, map[string]any{"id": id}, "")
+		return
+	}
+	if id == 0 {
+		var result sql.Result
+		result, err = tx.ExecContext(r.Context(), `INSERT INTO book_shelves(name,description,icon,user_id) VALUES(?,?,?,?)`, input.Name, input.Description, input.Icon, user)
+		if err == nil {
+			id, err = result.LastInsertId()
+		}
+	} else {
+		_, err = tx.ExecContext(r.Context(), `UPDATE book_shelves SET name=?,description=?,icon=? WHERE id=? AND user_id=?`, input.Name, input.Description, input.Icon, id, user)
+	}
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not save shelf")
+		return
+	}
+	if input.Sections != nil {
+		existing := map[int64]bool{}
+		rows, queryErr := tx.QueryContext(r.Context(), `SELECT id FROM book_shelf_sections WHERE shelf_id=? AND user_id=?`, id, user)
+		if queryErr != nil {
+			sendJobResponse(w, 500, nil, "Could not save shelf")
+			return
+		}
+		for rows.Next() {
+			var sectionID int64
+			if err = rows.Scan(&sectionID); err != nil {
+				break
+			}
+			existing[sectionID] = true
+		}
+		rowErr := rows.Err()
+		rows.Close()
+		if err != nil || rowErr != nil {
+			sendJobResponse(w, 500, nil, "Could not save shelf")
+			return
+		}
+		keep := map[int64]bool{}
+		for position, section := range *input.Sections {
+			if section.ID != nil {
+				if !existing[*section.ID] {
+					sendJobResponse(w, 400, nil, "A shelf section is unavailable")
+					return
+				}
+				if _, err = tx.ExecContext(r.Context(), `UPDATE book_shelf_sections SET name=?,position=? WHERE id=? AND shelf_id=? AND user_id=?`, section.Name, position, *section.ID, id, user); err != nil {
+					break
+				}
+				keep[*section.ID] = true
+				continue
+			}
+			var result sql.Result
+			result, err = tx.ExecContext(r.Context(), `INSERT INTO book_shelf_sections(user_id,shelf_id,name,position) VALUES(?,?,?,?)`, user, id, section.Name, position)
+			if err != nil {
+				break
+			}
+			if newID, idErr := result.LastInsertId(); idErr == nil {
+				keep[newID] = true
+			}
+		}
+		if err == nil {
+			for existingID := range existing {
+				if keep[existingID] {
+					continue
+				}
+				if _, err = tx.ExecContext(r.Context(), `DELETE FROM book_shelf_sections WHERE id=? AND shelf_id=? AND user_id=?`, existingID, id, user); err != nil {
+					break
+				}
+			}
+		}
+		if err != nil {
+			sendJobResponse(w, 500, nil, "Could not save shelf")
+			return
+		}
+	}
+	if tx.Commit() != nil {
+		sendJobResponse(w, 500, nil, "Could not save shelf")
+		return
+	}
+	sendJobResponse(w, 200, map[string]any{"id": id}, "")
+}
+
 func LibraryGroupHandler(w http.ResponseWriter, r *http.Request) {
 	kind := r.PathValue("kind")
+	if kind == "shelves" {
+		libraryShelfGroupHandler(w, r)
+		return
+	}
 	if kind != "lists" {
 		sendJobResponse(w, 404, nil, "Collection not found")
 		return

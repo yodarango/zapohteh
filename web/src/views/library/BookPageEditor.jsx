@@ -4,7 +4,7 @@ import { Checkbox } from "@ds";
 import { libraryRequest } from "./libraryApi";
 import { notifyLinkedCompletion } from "@components/shared/linkedStatus";
 
-const fields = ["title", "author", "description", "isbn", "publicationDate", "location", "coverImageId", "originalImageId", "categoryIds", "listIds"];
+const fields = ["title", "author", "description", "isbn", "publicationDate", "shelfId", "shelfSectionId", "coverImageId", "originalImageId", "categoryIds", "listIds"];
 export const iconButton = "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-dr-text-muted hover:bg-dr-surface-light hover:text-dr-text disabled:opacity-40";
 
 // The metadata endpoint replaces the entire record, so page edits must share a queue.

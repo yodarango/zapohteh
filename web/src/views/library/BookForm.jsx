@@ -4,6 +4,7 @@ import { Button, Checkbox, Input, Switch, TextArea } from "@ds";
 import { AuthorInput, CategoryTree } from "@components/shared";
 import { LibraryDialog, LibraryField } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
+import { BookLocationSelect } from "./BookLocationSelect";
 import { BookBatch } from "./BookBatch";
 import { ReferenceBatch } from "./ReferenceBatch";
 import { libraryRequest } from "./libraryApi";
@@ -12,10 +13,10 @@ import { useAppContext } from "@views/context/appContextProvider";
 import { API_BASE } from "@constants";
 import { authHeaders } from "@utils";
 
-const blank = { title: "", author: "", description: "", isbn: "", publicationDate: "", location: "", coverImageId: "", originalImageId: "", categoryIds: [], listIds: [], chapters: [] };
+const blank = { title: "", author: "", description: "", isbn: "", publicationDate: "", shelfId: null, shelfSectionId: null, coverImageId: "", originalImageId: "", categoryIds: [], listIds: [], chapters: [] };
 const kindLabels = { photo: "Original photograph / uploaded thumbnail", reconstructed: "AI reconstruction — verify edition details", artistic: "Original AI artwork — not a historical cover" };
 
-export function BookForm({ book, categories, lists, onClose, onSaved, inline = false, queueManual = false, onQueued }) {
+export function BookForm({ book, categories, lists, shelves = [], onClose, onSaved, inline = false, queueManual = false, onQueued }) {
   const { showToast } = useAppContext();
   const [form, setForm] = useState(() => ({ ...blank, ...book }));
   const [tab, setTab] = useState(book || queueManual ? "manual" : "ai");
@@ -266,7 +267,7 @@ export function BookForm({ book, categories, lists, onClose, onSaved, inline = f
                 <LibraryField label='ISBN (optional)'><Input maxLength={20} value={form.isbn} onChange={(event) => update("isbn", event.target.value)} /></LibraryField>
                 <LibraryField label='Publication date (optional)' hint='YYYY, YYYY-MM, or YYYY-MM-DD'><Input maxLength={10} placeholder='e.g. 1892' value={form.publicationDate} onChange={(event) => update("publicationDate", event.target.value)} /></LibraryField>
               </div>
-              <LibraryField label='Physical location (optional)' hint='Leave blank for books you plan to buy.'><Input maxLength={500} placeholder='Study · bookcase B · shelf 3' value={form.location} onChange={(event) => update("location", event.target.value)} /></LibraryField>
+              <LibraryField label='Physical location (optional)' hint='Choose a shelf set up in My Library → Shelves. Leave unassigned for books you plan to buy.'><BookLocationSelect shelves={shelves} shelfId={form.shelfId} shelfSectionId={form.shelfSectionId} legacyLocation={form.location} onChange={(location) => setForm((current) => ({ ...current, ...location }))} disabled={!!busy} /></LibraryField>
             </div>
           </fieldset>
           <fieldset disabled={!!busy} className='space-y-3'>

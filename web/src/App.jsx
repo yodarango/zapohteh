@@ -44,6 +44,7 @@ import {
   ROUTE_LIBRARY,
   ROUTE_LIBRARY_BOOKS,
   ROUTE_LIBRARY_LISTS,
+  ROUTE_LIBRARY_SHELVES,
 } from "@constants";
 
 const router = createBrowserRouter(
@@ -62,6 +63,7 @@ const router = createBrowserRouter(
           <Route path={ROUTE_LIBRARY} element={<Navigate to={ROUTE_LIBRARY_BOOKS} replace />} />
           <Route path={ROUTE_LIBRARY_BOOKS} element={<LibraryView />} />
           <Route path={ROUTE_LIBRARY_LISTS} element={<LibraryView />} />
+          <Route path={ROUTE_LIBRARY_SHELVES} element={<LibraryView />} />
           <Route path={`${ROUTE_LIBRARY}/:bookName`} element={<LibraryBookView />} />
           <Route path={ROUTE_CREATE} element={<IndexView />} />
           <Route path={ROUTE_NOTIFICATIONS} element={<NotificationsView />} />

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useMatch, useNavigate, useSearchParams } from "react-router-dom";
-import { ROUTE_CREATE, ROUTE_LIBRARY_BOOKS, ROUTE_LIBRARY_LISTS, bookPath } from "@constants";
+import { ROUTE_CREATE, ROUTE_LIBRARY_BOOKS, ROUTE_LIBRARY_LISTS, ROUTE_LIBRARY_SHELVES, bookPath } from "@constants";
 import { Button, Select } from "@ds";
 import { CompletionButton, ContentRating, ContentCardBadge, ContentCardLinks, ContentDuration, useContentCardLinks, useContentSelection } from "@components/shared";
 import { GroupForm } from "./GroupForm";
+import { ShelfForm } from "./ShelfForm";
 import { BookEditDialog } from "./BookEditDialog";
 import { LibraryDialog } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
-import { libraryRequest } from "./libraryApi";
+import { bookLocationLabel, libraryRequest } from "./libraryApi";
 import { useAppContext } from "@views/context/appContextProvider";
 import { useContentFilters } from "../useContentFilters";
 import { FilterSyncStatus } from "../FilterSyncStatus";
@@ -15,14 +16,16 @@ import { ContentFilters, ContentTabs } from "../ContentFilters";
 import { BulkActions } from "../BulkActions";
 import { matchesContentFilters, parseContentFilters, parseContentSorts, sortContentItems } from "../contentFilterUtils";
 
-const empty = { books: [], categories: [], lists: [], icons: [] };
+const empty = { books: [], categories: [], lists: [], shelves: [], icons: [] };
 
 export function LibraryView() {
   const navigate = useNavigate();
   const { showToast } = useAppContext();
   const linkGroups = useContentCardLinks();
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = useMatch(ROUTE_LIBRARY_LISTS) ? "lists" : "books";
+  const listsMatch = useMatch(ROUTE_LIBRARY_LISTS);
+  const shelvesMatch = useMatch(ROUTE_LIBRARY_SHELVES);
+  const tab = listsMatch ? "lists" : shelvesMatch ? "shelves" : "books";
   const { values: filters, update: updateFilter, ready: filtersReady, error: filterError, retry: retryFilters } = useContentFilters("books", { query: "", sort: "recent" });
   const selection = useContentSelection();
   const listParam = searchParams.get("list");
@@ -31,6 +34,16 @@ export function LibraryView() {
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
       next.set("list", value);
+      return next;
+    });
+  };
+  const shelfParam = searchParams.get("shelf");
+  const shelf = shelfParam ?? "";
+  const setShelf = (value) => {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value) next.set("shelf", value);
+      else next.delete("shelf");
       return next;
     });
   };
@@ -87,6 +100,7 @@ export function LibraryView() {
     const matching = data.books.filter(
       (book) =>
         (!list || book.listIds.includes(Number(list))) &&
+        (!shelf || String(book.shelfId) === shelf) &&
         matchesContentFilters({ ...book, subjectIds: book.categoryIds, started: book.readingStarted }, parsed, data.categories, { allowSort: true }),
     );
     if (sortClauses.some((clause) => clause.field)) return sortContentItems(matching.map((book) => ({ ...book, name: book.title })), sortClauses);
@@ -97,7 +111,7 @@ export function LibraryView() {
           ? a.author.localeCompare(b.author)
           : b.id - a.id,
     );
-  }, [data, query, list, sort]);
+  }, [data, query, list, shelf, sort]);
 
   const remove = async () => {
     if (busy || !deleting) return;
@@ -112,8 +126,16 @@ export function LibraryView() {
       );
       if (deleting.kind === "lists" && list === String(deleting.item.id))
         setList("");
+      if (deleting.kind === "shelves" && shelf === String(deleting.item.id))
+        setShelf("");
       setDeleting(null);
-      setNotice(deleting.kind === "books" ? "Book deleted." : "Deleted. Books are preserved when a list is removed.");
+      setNotice(
+        deleting.kind === "books"
+          ? "Book deleted."
+          : deleting.kind === "shelves"
+            ? "Shelf deleted. Books are preserved; their shelf assignment is cleared."
+            : "Deleted. Books are preserved when a list is removed.",
+      );
       load();
     } catch (err) {
       setDeleteError(err.message);
@@ -223,6 +245,15 @@ export function LibraryView() {
                 ]}
                 className='sm:w-40'
               />
+              {data.shelves.length > 0 && (
+                <Select
+                  aria-label='Filter by shelf'
+                  value={shelf}
+                  onChange={setShelf}
+                  options={[{ value: "", label: "All shelves" }, ...data.shelves.map((item) => ({ value: String(item.id), label: item.name, icon: item.icon }))]}
+                  className='sm:w-48'
+                />
+              )}
             </div>
             <p className='text-xs text-dr-text-muted'>
               {filtered.length} {filtered.length === 1 ? "book" : "books"} shown
@@ -261,6 +292,12 @@ export function LibraryView() {
                       {book.author}
                     </p>
                   </Link>
+                  {bookLocationLabel(book, data.shelves) && (
+                    <p title={bookLocationLabel(book, data.shelves)} className='mt-1 flex min-w-0 items-center gap-1 text-xs text-dr-text-muted'>
+                      <ion-icon name='location-outline' className='shrink-0' aria-hidden='true' />
+                      <span className='truncate'>{bookLocationLabel(book, data.shelves)}</span>
+                    </p>
+                  )}
                   {!book.reviewRequired && (
                     <div className='mt-2'>
                       <ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} />
@@ -295,6 +332,90 @@ export function LibraryView() {
             )}
           </section>
         </div>
+      ) : tab === "shelves" ? (
+        <section className='space-y-4'>
+          <header className='flex items-center justify-between gap-4'>
+            <p className='max-w-xl text-sm text-dr-text-muted'>
+              Create physical shelves with an icon, description, and as many
+              sections as you need. Each book can be assigned one fixed shelf
+              location.
+            </p>
+            <Button
+              secondary
+              type='button'
+              onClick={() => setEditor({ kind: "shelves" })}
+            >
+              New shelf
+            </Button>
+          </header>
+          <div className='grid gap-4 md:grid-cols-2'>
+            {[...data.shelves]
+              .sort((a, b) => a.name.localeCompare(b.name))
+              .map((item) => (
+                <article
+                  key={item.id}
+                  className='rounded-2xl border border-dr-border bg-dr-surface p-5'
+                >
+                  <div className='flex items-start gap-3'>
+                    <ion-icon
+                      name={item.icon}
+                      className='mt-0.5 shrink-0 text-xl text-dr-accent'
+                      aria-hidden='true'
+                    />
+                    <div className='min-w-0 flex-1'>
+                      <h2 className='break-words font-semibold'>{item.name}</h2>
+                      <p className='mt-2 whitespace-pre-wrap break-words text-sm text-dr-text-muted'>
+                        {item.description || "No description yet."}
+                      </p>
+                      <div className='mt-3'>
+                        <h3 className='text-xs font-semibold uppercase tracking-wide text-dr-text-muted'>Sections</h3>
+                        {(item.sections || []).length ? (
+                          <ul className='mt-1 flex flex-wrap gap-1.5'>
+                            {(item.sections || []).map((section) => (
+                              <li key={section.id} className='rounded-full bg-dr-bg px-2.5 py-0.5 text-xs text-dr-text'>{section.name}</li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className='mt-1 text-xs text-dr-text-muted'>No sections yet.</p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <footer className='mt-4 flex flex-wrap justify-end gap-2'>
+                    <button
+                      type='button'
+                      onClick={() => {
+                        navigate(`${ROUTE_LIBRARY_BOOKS}?shelf=${encodeURIComponent(item.id)}`);
+                      }}
+                      className='rounded-lg px-3 py-2 text-sm text-dr-accent'
+                    >
+                      View books
+                    </button>
+                    <button
+                      type='button'
+                      onClick={() => setEditor({ kind: "shelves", item })}
+                      className='rounded-lg px-3 py-2 text-sm text-dr-accent'
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type='button'
+                      aria-label={`Delete ${item.name}`}
+                      onClick={() => askDelete("shelves", item)}
+                      className='rounded-lg p-2 text-dr-text-muted hover:text-dr-danger'
+                    >
+                      <ion-icon name='trash-outline' aria-hidden='true' />
+                    </button>
+                  </footer>
+                </article>
+              ))}
+          </div>
+          {!data.shelves.length && (
+            <p className='rounded-2xl border border-dashed border-dr-border py-16 text-center text-dr-text-muted'>
+              No shelves yet. Create your first one above.
+            </p>
+          )}
+        </section>
       ) : (
         <section className='space-y-4'>
           <header className='flex items-center justify-between gap-4'>
@@ -384,12 +505,21 @@ export function LibraryView() {
           book={data.books.find((item) => item.id === editor.item.id) || editor.item}
           categories={data.categories}
           lists={data.lists}
+          shelves={data.shelves}
           onClose={() => setEditor(null)}
           onSaved={(updated) => setData((current) => ({ ...current, books: current.books.map((item) => item.id === updated.id ? updated : item) }))}
           onDelete={() => { setEditor(null); askDelete("books", editor.item); }}
         />
       )}
-      {editor && editor.kind !== "books" && (
+      {editor?.kind === "shelves" && (
+        <ShelfForm
+          shelf={editor.item}
+          icons={data.icons}
+          onClose={() => setEditor(null)}
+          onSaved={saved}
+        />
+      )}
+      {editor && editor.kind !== "books" && editor.kind !== "shelves" && (
         <GroupForm
           kind={editor.kind}
           group={editor.item}
@@ -401,7 +531,7 @@ export function LibraryView() {
       )}
       {deleting && (
         <LibraryDialog
-          title={`Delete ${deleting.kind === "books" ? "book" : "list"}?`}
+          title={`Delete ${deleting.kind === "books" ? "book" : deleting.kind === "shelves" ? "shelf" : "list"}?`}
           busy={busy}
           onClose={() => setDeleting(null)}
         >
@@ -409,7 +539,9 @@ export function LibraryView() {
             Delete “{deleting.item.title || deleting.item.name}”?{" "}
             {deleting.kind === "books"
               ? deleting.item.reviewRequired ? "This permanently removes its catalog record and stored images." : "This removes the catalog record, not your physical book."
-              : "Books will remain in your library."}
+              : deleting.kind === "shelves"
+                ? "Books will remain in your library and their shelf assignment will be cleared."
+                : "Books will remain in your library."}
           </p>
           {deleteError && (
             <p role='alert' className='mt-4 text-sm text-dr-danger'>

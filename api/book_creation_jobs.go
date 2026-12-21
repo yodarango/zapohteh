@@ -284,8 +284,16 @@ func BookCreationJobsHandler(w http.ResponseWriter, r *http.Request) {
 			b.Title, b.Author = strings.TrimSpace(b.Title), strings.TrimSpace(b.Author)
 			b.ISBN = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(b.ISBN)))
 			b.PublicationDate = strings.TrimSpace(b.PublicationDate)
-			if b.Title == "" || b.Author == "" || utf8.RuneCountInString(b.Title) > 500 || utf8.RuneCountInString(b.Author) > 500 || len(b.Description) > 60000 || utf8.RuneCountInString(b.Location) > 500 || len(b.CategoryIDs) > 500 || len(b.ListIDs) > 500 || !validLibraryISBN(b.ISBN) || !validLibraryDate(b.PublicationDate) || (b.Chapters != nil && validateBookChapters(*b.Chapters) != nil) {
+			if b.Title == "" || b.Author == "" || utf8.RuneCountInString(b.Title) > 500 || utf8.RuneCountInString(b.Author) > 500 || len(b.Description) > 60000 || len(b.CategoryIDs) > 500 || len(b.ListIDs) > 500 || !validLibraryISBN(b.ISBN) || !validLibraryDate(b.PublicationDate) || (b.Chapters != nil && validateBookChapters(*b.Chapters) != nil) {
 				sendJobResponse(w, 400, nil, "Invalid book details")
+				return
+			}
+			if shelfErr := normalizeBookShelf(b); shelfErr != nil {
+				sendJobResponse(w, 400, nil, shelfErr.Error())
+				return
+			}
+			if shelfErr := validateBookShelf(r.Context(), RouterConfig.DB.Conn, user, b.ShelfID, b.ShelfSectionID); shelfErr != nil {
+				sendJobResponse(w, 400, nil, shelfErr.Error())
 				return
 			}
 			for _, imageID := range []string{b.CoverImageID, b.OriginalImageID} {
@@ -636,11 +644,13 @@ func runBookCreationJob(id int64, user uint, payload, uploadPath string) (jobErr
 		err = tx.QueryRowContext(ctx, `SELECT id FROM books WHERE user_id=? AND batch_key=?`, user, input.RequestKey).Scan(&existing)
 		if err == sql.ErrNoRows {
 			var result sql.Result
-			location, coverID, review := "", cp.OriginalID, true
+			coverID, review := cp.OriginalID, true
+			var shelfID, shelfSectionID *int64
 			if input.Book != nil {
-				location, coverID = input.Book.Location, cp.CoverID
+				coverID = cp.CoverID
+				shelfID, shelfSectionID = input.Book.ShelfID, input.Book.ShelfSectionID
 			}
-			result, err = tx.ExecContext(ctx, `INSERT INTO books(user_id,title,author,description,isbn,publication_date,location,cover_image_id,original_image_id,review_required,batch_key,review_warning,chapter_summaries) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, user, m.Title, m.Author, m.Description, m.ISBN, m.PublicationDate, location, nullableLibraryImage(coverID), nullableLibraryImage(cp.OriginalID), review, input.RequestKey, cp.Warning, string(chapters))
+			result, err = tx.ExecContext(ctx, `INSERT INTO books(user_id,title,author,description,isbn,publication_date,shelf_id,shelf_section_id,cover_image_id,original_image_id,review_required,batch_key,review_warning,chapter_summaries) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, user, m.Title, m.Author, m.Description, m.ISBN, m.PublicationDate, shelfID, shelfSectionID, nullableLibraryImage(coverID), nullableLibraryImage(cp.OriginalID), review, input.RequestKey, cp.Warning, string(chapters))
 			if err == nil {
 				existing, err = result.LastInsertId()
 				if err == nil {

@@ -24,12 +24,23 @@ server-side jobs.
 My Library catalogs physical books independently of courses and
 virtuals. Books have a required title and author, description, optional ISBN,
 optional publication date (year, year/month, or full date), optional cover, and
-optional free-text shelf location. Books share the subjects used by courses and
-Virtuals and may belong to multiple nested subjects and multiple flat lists.
-Manage subject hierarchy in Organization. Parent filters include descendants.
-List icons use the searchable Ionicons 7.1.0 catalog; subjects have colors and optional parents.
-The My Library navigation expands to Books (`/my-library/books`) and Lists
-(`/my-library/lists`); older `/my-library` links redirect to Books.
+an optional fixed shelf location. Shelves represent physical shelves or
+bookcases and are managed under My Library → Shelves; each shelf has a label,
+searchable Ionicons icon, description, and any number of ordered sections.
+A book's location is chosen from the custom shelf/section selector and points at
+one shelf plus an optional section of that shelf. Deleting a shelf or section
+never deletes books; their location assignment is cleared. Migration
+`0042_book_shelves.sql` (run `go run ./cmd/migrate` before restarting) adds
+`book_shelves`, `book_shelf_sections`, and nullable `books.shelf_id` /
+`books.shelf_section_id`. Legacy free-text `books.location` values are retained
+read-only and still shown when no shelf is assigned. Books share the subjects
+used by courses and Virtuals and may belong to multiple nested subjects and
+multiple flat lists. Manage subject hierarchy in Organization. Parent filters
+include descendants. List and shelf icons use the searchable Ionicons 7.1.0
+catalog; subjects have colors and optional parents.
+The My Library navigation expands to Books (`/my-library/books`), Lists
+(`/my-library/lists`), and Shelves (`/my-library/shelves`); older `/my-library`
+links redirect to Books.
 Each book opens on its own `/my-library/{id}-{title}` page, with chapter summaries
 and a details panel. Book URLs use the ID for lookup, so duplicate or renamed titles
 do not collide. Chapter summaries can be edited or added manually; no chapter reading
@@ -201,13 +212,14 @@ keep the dialog open until processing finishes. Manual creation never requires A
 
 All routes are authenticated and owner-scoped:
 
-- `GET /api/library`: books, shared subjects (in `categories`), memberships, lists, allowed list icons.
+- `GET /api/library`: books, shared subjects (in `categories`), memberships, lists, shelves (with nested `sections`), allowed list/shelf icons.
 - `POST /api/library/books`; `PUT`/`DELETE /api/library/books/{id}`.
 - `POST /api/library/books/{id}/web-cover` and `POST /api/library/books/{id}/reconstructed-cover` attach a catalog cover and its reconstruction to a book awaiting review.
 - `PUT /api/library/books/{id}/chapters`: replace only that book's chapter summaries.
 - `GET`/`POST /api/library/books/{id}/excerpts`; `PUT`/`DELETE /api/library/books/{id}/excerpts/{excerptId}`. POST accepts JSON for manual entries or multipart `file`, `content`, and `pageReference` for a photo-backed entry.
 - `POST /api/library/books/{id}/excerpts/ocr`: multipart `file`, returns editable OCR text without saving an excerpt.
 - `POST /api/library/groups/lists` and `PUT`/`DELETE /api/library/groups/lists/{id}`.
+- `POST /api/library/groups/shelves` and `PUT`/`DELETE /api/library/groups/shelves/{id}`. Shelf saves accept `name`, `description`, `icon`, and `sections` (`{ id, name }` entries; omitted IDs create sections, missing IDs are removed while books keep their shelf).
 - `POST /api/library/images`: multipart `file`; `GET /api/library/images/{id}`.
 - `POST /api/library/ai/identify`: JSON `{ "imageId": "..." }`.
 - `POST /api/library/ai/reference`: JSON `{ "reference": "..." }` (up to 10,000 characters).

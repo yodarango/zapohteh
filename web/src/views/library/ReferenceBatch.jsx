@@ -55,7 +55,7 @@ export function ReferenceBatch({ autoSubjects, autoChapters, onPendingChange }) 
           if (!item.bookId) {
             stage("Saving book for review…");
             const metadata = item.metadata;
-            const saved = await post("/books", { title: metadata.title, author: metadata.author, description: metadata.description || "", isbn: metadata.isbn || "", publicationDate: metadata.publicationDate || "", location: "", coverImageId: "", originalImageId: "", categoryIds: [], listIds: [], chapters: item.chapters || [], reviewRequired: true, reviewWarning: [metadata.warning, item.chapterWarning].filter(Boolean).join(" "), batchKey: item.id });
+            const saved = await post("/books", { title: metadata.title, author: metadata.author, description: metadata.description || "", isbn: metadata.isbn || "", publicationDate: metadata.publicationDate || "", coverImageId: "", originalImageId: "", categoryIds: [], listIds: [], chapters: item.chapters || [], reviewRequired: true, reviewWarning: [metadata.warning, item.chapterWarning].filter(Boolean).join(" "), batchKey: item.id });
             item.bookId = saved.id;
           }
           if (item.autoSubjects && !item.subjectsDone) {

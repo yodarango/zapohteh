@@ -9,6 +9,7 @@ import {
   ROUTE_LIBRARY,
   ROUTE_LIBRARY_BOOKS,
   ROUTE_LIBRARY_LISTS,
+  ROUTE_LIBRARY_SHELVES,
   ROUTE_VIRTUAL_READER,
   ROUTE_SUBJECTS,
   ROUTE_HIGHLIGHTS,
@@ -29,6 +30,7 @@ const GENERAL = [
   { label: "My Library", icon: "library-outline", children: [
     { label: "Books", icon: "book-outline", to: ROUTE_LIBRARY_BOOKS },
     { label: "Lists", icon: "list-outline", to: ROUTE_LIBRARY_LISTS },
+    { label: "Shelves", icon: "layers-outline", to: ROUTE_LIBRARY_SHELVES },
   ] },
   { label: "Create", icon: "add-circle-outline", to: ROUTE_CREATE },
   { label: "Organization", icon: "albums-outline", to: ROUTE_SUBJECTS },
