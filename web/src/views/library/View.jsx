@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useMatch, useNavigate, useSearchParams } from "react-router-dom";
 import { ROUTE_CREATE, ROUTE_LIBRARY_BOOKS, ROUTE_LIBRARY_LISTS, bookPath } from "@constants";
 import { Button, Select } from "@ds";
-import { CompletionButton, ContentRating, ContentCardBadge, ContentCardLinks, ContentDuration, useContentCardLinks } from "@components/shared";
+import { CompletionButton, ContentRating, ContentCardBadge, ContentCardLinks, ContentDuration, useContentCardLinks, useContentSelection } from "@components/shared";
 import { GroupForm } from "./GroupForm";
 import { BookEditDialog } from "./BookEditDialog";
 import { LibraryDialog } from "./LibraryDialog";
@@ -12,7 +12,8 @@ import { useAppContext } from "@views/context/appContextProvider";
 import { useContentFilters } from "../useContentFilters";
 import { FilterSyncStatus } from "../FilterSyncStatus";
 import { ContentFilters, ContentTabs } from "../ContentFilters";
-import { matchesContentFilters, parseContentFilters } from "../contentFilterUtils";
+import { BulkActions } from "../BulkActions";
+import { matchesContentFilters, parseContentFilters, parseContentSorts, sortContentItems } from "../contentFilterUtils";
 
 const empty = { books: [], categories: [], lists: [], icons: [] };
 
@@ -23,6 +24,7 @@ export function LibraryView() {
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = useMatch(ROUTE_LIBRARY_LISTS) ? "lists" : "books";
   const { values: filters, update: updateFilter, ready: filtersReady, error: filterError, retry: retryFilters } = useContentFilters("books", { query: "", sort: "recent" });
+  const selection = useContentSelection();
   const listParam = searchParams.get("list");
   const list = listParam ?? "";
   const setList = (value) => {
@@ -81,19 +83,20 @@ export function LibraryView() {
   };
   const filtered = useMemo(() => {
     const parsed = parseContentFilters(query);
-    return data.books
-      .filter(
-        (book) =>
-          (!list || book.listIds.includes(Number(list))) &&
-          matchesContentFilters({ ...book, subjectIds: book.categoryIds, started: book.readingStarted }, parsed, data.categories),
-      )
-      .sort((a, b) =>
-        sort === "title"
-          ? a.title.localeCompare(b.title)
-          : sort === "author"
-            ? a.author.localeCompare(b.author)
-            : b.id - a.id,
-      );
+    const sortClauses = parseContentSorts(parsed);
+    const matching = data.books.filter(
+      (book) =>
+        (!list || book.listIds.includes(Number(list))) &&
+        matchesContentFilters({ ...book, subjectIds: book.categoryIds, started: book.readingStarted }, parsed, data.categories, { allowSort: true }),
+    );
+    if (sortClauses.some((clause) => clause.field)) return sortContentItems(matching.map((book) => ({ ...book, name: book.title })), sortClauses);
+    return matching.sort((a, b) =>
+      sort === "title"
+        ? a.title.localeCompare(b.title)
+        : sort === "author"
+          ? a.author.localeCompare(b.author)
+          : b.id - a.id,
+    );
   }, [data, query, list, sort]);
 
   const remove = async () => {
@@ -148,6 +151,7 @@ export function LibraryView() {
         <div>
           <div className='flex items-center gap-2'>
             <h1 className='text-3xl font-bold text-dr-text'>My Library</h1>
+            {selection.selecting && selection.selected.size > 0 && <BulkActions entity='books' items={data.books.filter((book) => selection.selected.has(String(book.id)))} subjects={data.categories} lists={data.lists} onComplete={() => { selection.finish(); load(); }} />}
             <Link
               to={`${ROUTE_CREATE}?type=books`}
               aria-label='Add book'
@@ -206,7 +210,7 @@ export function LibraryView() {
         <div>
           <section className='min-w-0 space-y-4'>
             <ContentTabs label='Book lists' value={list} onChange={setList} options={[{ value: "", label: "All" }, ...data.lists.map((item) => ({ value: String(item.id), label: item.name }))]} />
-            <ContentFilters label='Filter books' value={query} onChange={setQuery} />
+            <ContentFilters label='Filter books' value={query} onChange={setQuery} subjects={data.categories} allowSort selecting={selection.selecting} onToggleSelecting={selection.toggleSelecting} />
             <div className='flex flex-wrap gap-3'>
               <Select
                 aria-label='Sort books'
@@ -223,9 +227,9 @@ export function LibraryView() {
             <p className='text-xs text-dr-text-muted'>
               {filtered.length} {filtered.length === 1 ? "book" : "books"} shown
             </p>
-            <div className='grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6'>
+            <div className='grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6' onClickCapture={selection.selectCapture}>
               {filtered.map((book) => (
-                <article key={book.id} className='flex min-w-0 flex-col'>
+                <article key={book.id} data-select-id={book.id} className={selection.cardClass(book.id, "flex min-w-0 flex-col rounded-xl")}>
                   <div className='relative'>
                     <Link
                       to={bookPath(book)}

@@ -4,6 +4,7 @@ import { authHeaders } from "@utils";
 
 const statuses = {
   queued: ["Waiting", "time-outline", "text-dr-text-muted"],
+  paused: ["Needs confirmation", "help-circle-outline", "text-dr-warning"],
   running: ["In progress", "sync-outline", "text-dr-accent"],
   succeeded: ["Finished", "checkmark-circle-outline", "text-dr-success"],
   failed: ["Failed", "alert-circle-outline", "text-dr-danger"],
@@ -51,6 +52,12 @@ export function CreationQueue({ jobs, error, navigate, onRefresh }) {
           {!Object.keys(job.steps || {}).length && Object.entries(job.stepErrors || {}).map(([step, message]) => <p key={step} className='mt-2 text-xs text-dr-danger'><span className='capitalize'>{step}</span> failed: {message}</p>)}
           {job.status === "failed" && job.phase && <p className='mt-2 text-xs text-dr-text-muted'>Last active step: {job.phase}</p>}
           {job.error && <p className='mt-2 text-xs text-dr-danger'>{job.error}</p>}
+          {job.status === "paused" && job.duplicate && <div className='mt-2 rounded-lg border border-dr-warning/40 bg-dr-warning/10 p-2 text-xs text-dr-text'>
+            <p className='font-semibold'>Possible duplicate</p>
+            <p className='mt-1'>Matches {job.duplicate.id ? "your library book" : "another queued book"}: <span className='font-semibold'>{job.duplicate.title}</span>{job.duplicate.author ? ` by ${job.duplicate.author}` : ""}{job.duplicate.publicationDate ? ` (${job.duplicate.publicationDate})` : ""}</p>
+            {job.duplicate.matchedOn?.length > 0 && <p className='mt-1 text-dr-text-muted'>Same {job.duplicate.matchedOn.join(" and ")}</p>}
+            {job.duplicate.id && <button type='button' className='mt-1 font-semibold text-dr-accent' onClick={() => navigate(bookPath({ id: job.duplicate.id, title: job.duplicate.title || "book" }))}>View existing book</button>}
+          </div>}
           <div className='mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs font-semibold'>
             {job.bookId && <button type='button' className='text-dr-accent' onClick={() => navigate(bookPath({ id: job.bookId, title: job.title || "book" }))}>View book</button>}
             {job.source !== "book" && job.courseTitle && <button type='button' className='text-dr-accent' onClick={() => navigate(lessonPath(job.courseTitle, job.source))}>Open {kind.toLowerCase()}</button>}
@@ -58,7 +65,8 @@ export function CreationQueue({ jobs, error, navigate, onRefresh }) {
             {!narration && !audibleLink && ["failed", "interrupted"].includes(job.status) && <button type='button' disabled={busy} className='text-dr-accent' onClick={() => action(job, "retry")}>Retry failed steps</button>}
             {narration && job.status === "failed" && <span className='text-dr-text-muted'>Open the Virtual to narrate again.</span>}
             {audibleLink && job.status === "failed" && <span className='text-dr-text-muted'>Submit the link again to retry.</span>}
-            {job.status === "queued" && <button type='button' disabled={busy} className='text-dr-danger' onClick={() => action(job, "cancel")}>Cancel</button>}
+            {job.status === "paused" && <button type='button' disabled={busy} className='text-dr-accent' onClick={() => action(job, "proceed")}>Proceed anyway</button>}
+            {["queued", "paused"].includes(job.status) && <button type='button' disabled={busy} className='text-dr-danger' onClick={() => action(job, "cancel")}>Cancel</button>}
             {terminal && <button type='button' disabled={busy} className='text-dr-text-muted' onClick={() => action(job, "dismiss")}>Dismiss</button>}
           </div>
         </li>;

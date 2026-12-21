@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { ContentRating, CompletionButton, ContentCardBadge, ContentCardLinks, ContentDuration, useContentCardLinks, SubjectTagMarquee } from "@components/shared";
+import { ContentRating, CompletionButton, ContentCardBadge, ContentCardLinks, ContentDuration, useContentCardLinks, SubjectTagMarquee, useContentSelection } from "@components/shared";
 import { Link } from "react-router-dom";
 import {
   Loading,
@@ -24,6 +24,7 @@ import { useAppContext } from "@views/context/appContextProvider";
 import { useContentFilters } from "../useContentFilters";
 import { FilterSyncStatus } from "../FilterSyncStatus";
 import { ContentFilters, ContentTabs } from "../ContentFilters";
+import { BulkActions } from "../BulkActions";
 import { matchesContentFilters, parseContentFilters, parseContentSorts, sortContentItems } from "../contentFilterUtils";
 
 // Soft background tints rotated across the course cards to echo the reference
@@ -79,11 +80,12 @@ const ReadingProgress = ({ course, completed }) => {
  * own shared courses carry a small people marker.
  * *************************************************************************************************
  */
-const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, linkGroups }) => {
+const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, linkGroups, selection }) => {
   const [completed, setCompleted] = useState(course.isRead ?? false);
+  const selectId = String(course.databaseId || course.id);
   // eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape.
   const deleteLabel = `Delete ${course.name}`;
-  if (course.reviewRequired) return <div className='flex flex-col gap-3 rounded-2xl border border-amber-300 bg-dr-surface p-4'>
+  if (course.reviewRequired) return <div data-select-id={selectId} className={selection.cardClass(selectId, "flex flex-col gap-3 rounded-2xl border border-amber-300 bg-dr-surface p-4")}>
     <span className='self-start rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900'>Review required</span>
     <Link to={lessonPath(course.id, course.source)} className='font-semibold text-dr-text'>{course.name}</Link>
     <p className='text-sm text-dr-text-muted'>Creation needs attention. Open this item to review it or retry failed steps from the creation queue.</p>
@@ -91,7 +93,7 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, linkGroups
     <div className='mt-auto flex'><ContentDuration minutes={course.wordCount / 238} estimated /></div>
   </div>;
   return (
-  <div className='group relative flex flex-col gap-3 rounded-2xl border border-dr-border bg-dr-surface p-4 transition-colors hover:border-dr-accent'>
+  <div data-select-id={selectId} className={selection.cardClass(selectId, "group relative flex flex-col gap-3 rounded-2xl border border-dr-border bg-dr-surface p-4 transition-colors hover:border-dr-accent")}>
     {course.authorReviewRequired && course.role !== "collaborator" && <Link to={lessonPath(course.id, course.source)} state={{ openEdit: true }} className='self-start rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900'>To review: add author</Link>}
     <CompletionButton kind={isVirtualSource(course.source) ? "virtual" : "course"} id={course.databaseId || course.id} byTitle={!course.databaseId} onStatusChange={setCompleted} className='absolute right-6 top-6 z-10' />
     {course.role !== "collaborator" && <Link to={lessonPath(course.id, course.source)} state={{ openEdit: true }} aria-label={`Edit ${course.name}`} title={isVirtualSource(course.source) ? "Edit Virtual" : "Edit course"} className='absolute right-18 top-6 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white text-dr-accent shadow-sm transition-colors hover:bg-dr-accent-light focus-visible:outline-2 focus-visible:outline-dr-accent'><ion-icon name='create-outline' className='text-xl' aria-hidden='true' /></Link>}
@@ -219,6 +221,7 @@ export const CoursesView = ({ virtuals = false }) => {
   const library = virtuals ? "virtuals" : "courses";
   const createLabel = virtuals ? "Import a Virtual" : "Create a course";
   const { values: filters, update: updateFilter, ready: filtersReady, error: filterError, retry: retryFilters } = useContentFilters(library, { query: "", sortBy: virtuals ? "created" : "lastRead" });
+  const selection = useContentSelection();
   const query = typeof filters.query === "string" ? filters.query : "";
 
   const { data: subjectsData } = useGet({ url: API_GET_SUBJECTS });
@@ -352,12 +355,15 @@ export const CoursesView = ({ virtuals = false }) => {
 
   if (!filtersReady) return filterError ? <FilterSyncStatus error={filterError} retry={retryFilters} /> : <p role='status' className='py-12 text-center text-dr-text-muted'>Loading saved filters…</p>;
 
+  const selectedCourses = (activeTab === "shared" ? filteredShared : sortedCourses).filter((course) => selection.selected.has(String(course.databaseId || course.id)));
+
   return (
     <section>
       <div className='mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between'>
         <div>
           <div className='mb-1 flex items-center gap-2'>
             <h1 className='text-2xl font-bold text-dr-text'>{virtuals ? "Virtuals" : "Courses"}</h1>
+            {selection.selecting && selection.selected.size > 0 && <BulkActions entity='courses' items={selectedCourses} subjects={subjects} onComplete={() => { selection.finish(); refetchCourses(); if (activeTab === "shared") refetchShared(); }} />}
             <Link
               to={`${ROUTE_CREATE}?type=${library}`}
               aria-label={createLabel}
@@ -374,7 +380,7 @@ export const CoursesView = ({ virtuals = false }) => {
       </div>
 
       <div className='mb-6'><ContentTabs label={virtuals ? "Virtual categories" : "Course visibility"} value={activeTab} onChange={setActiveTab} options={[{ value: "all", label: "All" }, ...(virtuals ? VIRTUAL_MATERIAL_TYPES.map((type) => ({ value: type, label: type[0].toUpperCase() + type.slice(1) })) : []), { value: "shared", label: "Shared" }]} /></div>
-      <div className='mb-4'><ContentFilters label={virtuals ? "Filter virtuals" : "Filter courses"} value={query} onChange={(value) => updateFilter("query", value)} allowSort /></div>
+      <div className='mb-4'><ContentFilters label={virtuals ? "Filter virtuals" : "Filter courses"} value={query} onChange={(value) => updateFilter("query", value)} allowSort subjects={subjects} selecting={selection.selecting} onToggleSelecting={selection.toggleSelecting} /></div>
       <FilterSyncStatus error={filterError} retry={retryFilters} />
 
       {activeTab === "shared" && (
@@ -392,13 +398,14 @@ export const CoursesView = ({ virtuals = false }) => {
           )}
 
           {!sharedLoading && filteredShared.length > 0 && (
-            <div className='grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4'>
+            <div className='grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4' onClickCapture={selection.selectCapture}>
               {filteredShared.map((course, index) => (
                 <CourseCard
                   key={`${course.role || "owner"}-${course.id}`}
                   course={course}
                   index={index}
                   linkGroups={linkGroups}
+                  selection={selection}
                   sharedMarker={course.role === "owner"}
                   onDelete={
                     course.role === "owner"
@@ -430,13 +437,14 @@ export const CoursesView = ({ virtuals = false }) => {
       )}
 
       {!loading && sortedCourses.length > 0 && (
-        <div className='grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4'>
+        <div className='grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4' onClickCapture={selection.selectCapture}>
           {sortedCourses.map((course, index) => (
             <CourseCard
               key={course.id}
               course={course}
               index={index}
               linkGroups={linkGroups}
+              selection={selection}
               onDelete={(c) => setCourseToDelete(c)}
             />
           ))}

@@ -10,6 +10,10 @@ const keys = {
   title: "title", author: "author", status: "status", sort: "sort",
 };
 
+export function contentFilterKey(name) {
+  return keys[String(name || "").trim().toLocaleLowerCase()] || "invalid";
+}
+
 export function parseContentFilters(query) {
   return (query || "").split(",").map((part) => part.trim()).filter(Boolean).map((text, index) => {
     const colon = text.indexOf(":");

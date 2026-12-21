@@ -42,6 +42,13 @@ uploads are retained until the job is dismissed. Jobs created by older versions 
 lack enough checkpoints to resume safely. If extraction fails before any content is
 reserved, only the queue entry is available for retry; there is no item to review.
 
+Book jobs are paused in the queue when the identified book matches an earlier
+library book (or another active, paused, failed, or interrupted book job) of the
+same user on ISBN, or on title, author, and publication year. The paused entry
+shows the possible duplicate and waits for the user to choose Proceed anyway or
+Cancel; book jobs are not otherwise deduplicated by title. Retrying a job that
+was paused after proceeding reuses the saved confirmation.
+
 Private cover uploads use the persistent `JOB_UPLOAD_DIR`, outside `CONTENT_DIR`,
 and are retained for failed or interrupted book jobs until dismissal. Users may
 retain up to 50 queued or failed cover uploads, each at most 10 MiB. Canceled,

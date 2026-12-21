@@ -816,7 +816,7 @@ func storeLibraryImage(r *http.Request, data []byte, kind string) (string, error
 	defer tx.Rollback()
 	user := libraryUser(r)
 	// Unattached previews expire after a day; remove files only after commit.
-	rows, err := tx.QueryContext(r.Context(), `SELECT i.id FROM library_images i LEFT JOIN books b ON b.user_id=i.user_id AND (b.cover_image_id=i.id OR b.original_image_id=i.id) WHERE i.user_id=? AND b.id IS NULL AND i.created_at < NOW() - INTERVAL 1 DAY AND NOT EXISTS (SELECT 1 FROM course_jobs j WHERE j.user_id=i.user_id AND j.source='book' AND j.dismissed=0 AND j.status IN ('queued','running','failed','interrupted') AND JSON_VALID(j.checkpoint_json) AND (JSON_UNQUOTE(JSON_EXTRACT(j.checkpoint_json,'$.originalId'))=i.id OR JSON_UNQUOTE(JSON_EXTRACT(j.checkpoint_json,'$.coverId'))=i.id OR (JSON_VALID(j.input_json) AND (JSON_UNQUOTE(JSON_EXTRACT(j.input_json,'$.book.coverImageId'))=i.id OR JSON_UNQUOTE(JSON_EXTRACT(j.input_json,'$.book.originalImageId'))=i.id))))`, user)
+	rows, err := tx.QueryContext(r.Context(), `SELECT i.id FROM library_images i LEFT JOIN books b ON b.user_id=i.user_id AND (b.cover_image_id=i.id OR b.original_image_id=i.id) WHERE i.user_id=? AND b.id IS NULL AND i.created_at < NOW() - INTERVAL 1 DAY AND NOT EXISTS (SELECT 1 FROM course_jobs j WHERE j.user_id=i.user_id AND j.source='book' AND j.dismissed=0 AND j.status IN ('queued','running','paused','failed','interrupted') AND JSON_VALID(j.checkpoint_json) AND (JSON_UNQUOTE(JSON_EXTRACT(j.checkpoint_json,'$.originalId'))=i.id OR JSON_UNQUOTE(JSON_EXTRACT(j.checkpoint_json,'$.coverId'))=i.id OR (JSON_VALID(j.input_json) AND (JSON_UNQUOTE(JSON_EXTRACT(j.input_json,'$.book.coverImageId'))=i.id OR JSON_UNQUOTE(JSON_EXTRACT(j.input_json,'$.book.originalImageId'))=i.id))))`, user)
 	if err != nil {
 		return "", err
 	}
@@ -834,7 +834,7 @@ func storeLibraryImage(r *http.Request, data []byte, kind string) (string, error
 		return "", err
 	}
 	rows.Close()
-	_, err = tx.ExecContext(r.Context(), `DELETE i FROM library_images i LEFT JOIN books b ON b.user_id=i.user_id AND (b.cover_image_id=i.id OR b.original_image_id=i.id) WHERE i.user_id=? AND b.id IS NULL AND i.created_at < NOW() - INTERVAL 1 DAY AND NOT EXISTS (SELECT 1 FROM course_jobs j WHERE j.user_id=i.user_id AND j.source='book' AND j.dismissed=0 AND j.status IN ('queued','running','failed','interrupted') AND JSON_VALID(j.checkpoint_json) AND (JSON_UNQUOTE(JSON_EXTRACT(j.checkpoint_json,'$.originalId'))=i.id OR JSON_UNQUOTE(JSON_EXTRACT(j.checkpoint_json,'$.coverId'))=i.id OR (JSON_VALID(j.input_json) AND (JSON_UNQUOTE(JSON_EXTRACT(j.input_json,'$.book.coverImageId'))=i.id OR JSON_UNQUOTE(JSON_EXTRACT(j.input_json,'$.book.originalImageId'))=i.id))))`, user)
+	_, err = tx.ExecContext(r.Context(), `DELETE i FROM library_images i LEFT JOIN books b ON b.user_id=i.user_id AND (b.cover_image_id=i.id OR b.original_image_id=i.id) WHERE i.user_id=? AND b.id IS NULL AND i.created_at < NOW() - INTERVAL 1 DAY AND NOT EXISTS (SELECT 1 FROM course_jobs j WHERE j.user_id=i.user_id AND j.source='book' AND j.dismissed=0 AND j.status IN ('queued','running','paused','failed','interrupted') AND JSON_VALID(j.checkpoint_json) AND (JSON_UNQUOTE(JSON_EXTRACT(j.checkpoint_json,'$.originalId'))=i.id OR JSON_UNQUOTE(JSON_EXTRACT(j.checkpoint_json,'$.coverId'))=i.id OR (JSON_VALID(j.input_json) AND (JSON_UNQUOTE(JSON_EXTRACT(j.input_json,'$.book.coverImageId'))=i.id OR JSON_UNQUOTE(JSON_EXTRACT(j.input_json,'$.book.originalImageId'))=i.id))))`, user)
 	if err != nil {
 		return "", err
 	}

@@ -8,3 +8,4 @@ export { ContentCardLinks, useContentCardLinks } from "./ContentCardLinks";
 export { ContentCardBadge } from "./ContentCardBadge";
 export { SubjectTagMarquee } from "./SubjectTagMarquee";
 export { ContentDuration, AudibleDuration } from "./ContentDuration";
+export { useContentSelection } from "./ContentSelection";

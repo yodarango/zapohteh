@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -34,20 +35,147 @@ type bookCreationInput struct {
 }
 
 type bookCreationCheckpoint struct {
-	Metadata     *lib.BookIdentification `json:"metadata,omitempty"`
-	Chapters     []lib.BookChapter       `json:"chapters,omitempty"`
-	ChaptersDone bool                    `json:"chaptersDone"`
-	OriginalID   string                  `json:"originalId,omitempty"`
-	CoverID      string                  `json:"coverId,omitempty"`
-	BookID       int64                   `json:"bookId,omitempty"`
-	SubjectsDone bool                    `json:"subjectsDone"`
-	Warning      string                  `json:"warning,omitempty"`
-	StepErrors   map[string]string       `json:"stepErrors,omitempty"`
-	Steps        map[string]creationStep `json:"steps,omitempty"`
-	NeedsReview  bool                    `json:"needsReview,omitempty"`
+	Metadata           *lib.BookIdentification `json:"metadata,omitempty"`
+	Chapters           []lib.BookChapter       `json:"chapters,omitempty"`
+	ChaptersDone       bool                    `json:"chaptersDone"`
+	OriginalID         string                  `json:"originalId,omitempty"`
+	CoverID            string                  `json:"coverId,omitempty"`
+	BookID             int64                   `json:"bookId,omitempty"`
+	SubjectsDone       bool                    `json:"subjectsDone"`
+	Warning            string                  `json:"warning,omitempty"`
+	StepErrors         map[string]string       `json:"stepErrors,omitempty"`
+	Steps              map[string]creationStep `json:"steps,omitempty"`
+	NeedsReview        bool                    `json:"needsReview,omitempty"`
+	Duplicate          *bookDuplicate          `json:"duplicate,omitempty"`
+	DuplicateConfirmed bool                    `json:"duplicateConfirmed,omitempty"`
 }
 
+// bookDuplicate describes an earlier book (in the library or another active
+// book job) that a newly identified book appears to match.
+type bookDuplicate struct {
+	ID              int64    `json:"id,omitempty"`
+	JobID           int64    `json:"jobId,omitempty"`
+	Title           string   `json:"title"`
+	Author          string   `json:"author"`
+	PublicationDate string   `json:"publicationDate,omitempty"`
+	ISBN            string   `json:"isbn,omitempty"`
+	MatchedOn       []string `json:"matchedOn,omitempty"`
+}
+
+// errBookCreationPaused signals that a book job stopped to wait for the user
+// to confirm a possible duplicate. It is not a failure.
+var errBookCreationPaused = errors.New("book creation paused for duplicate confirmation")
+
 var bookRequestKey = regexp.MustCompile(`^[a-f0-9-]{36}$`)
+
+func normalizeBookMatchText(value string) string {
+	return strings.ToLower(strings.Join(strings.Fields(value), " "))
+}
+
+func normalizeBookMatchISBN(value string) string {
+	return strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(value)))
+}
+
+func bookPublicationYear(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) < 4 {
+		return ""
+	}
+	year := value[:4]
+	for _, ch := range year {
+		if ch < '0' || ch > '9' {
+			return ""
+		}
+	}
+	return year
+}
+
+// bookDuplicateReasons returns which identity fields match. A book matches when
+// its ISBN matches, or when title, author and publication year all match.
+func bookDuplicateReasons(m lib.BookIdentification, title, author, isbn, publicationDate string) []string {
+	var reasons []string
+	incomingISBN, otherISBN := normalizeBookMatchISBN(m.ISBN), normalizeBookMatchISBN(isbn)
+	if incomingISBN != "" && incomingISBN == otherISBN {
+		reasons = append(reasons, "ISBN")
+	}
+	incomingYear, otherYear := bookPublicationYear(m.PublicationDate), bookPublicationYear(publicationDate)
+	if normalizeBookMatchText(m.Title) != "" && incomingYear != "" &&
+		normalizeBookMatchText(m.Title) == normalizeBookMatchText(title) &&
+		normalizeBookMatchText(m.Author) == normalizeBookMatchText(author) &&
+		incomingYear == otherYear {
+		reasons = append(reasons, "title, author and year")
+	}
+	return reasons
+}
+
+func bookDuplicateDetail(d *bookDuplicate) string {
+	label := fmt.Sprintf("\"%s\"", d.Title)
+	if strings.TrimSpace(d.Author) != "" {
+		label += " by " + d.Author
+	}
+	if d.PublicationDate != "" {
+		label += " (" + d.PublicationDate + ")"
+	}
+	detail := "Possible duplicate of " + label
+	if len(d.MatchedOn) > 0 {
+		detail += " — matches on " + strings.Join(d.MatchedOn, " and ")
+	}
+	return detail
+}
+
+// findBookDuplicate looks for an earlier book of the same user: first among
+// saved library books (excluding this job's own book), then among other book
+// jobs that are still active, paused, failed or interrupted.
+func findBookDuplicate(user uint, jobID int64, requestKey string, m lib.BookIdentification) (*bookDuplicate, error) {
+	db := RouterConfig.DB.Conn
+	title, isbn := normalizeBookMatchText(m.Title), normalizeBookMatchISBN(m.ISBN)
+	rows, err := db.Query(`SELECT id,title,author,isbn,publication_date FROM books WHERE user_id=? AND (batch_key IS NULL OR batch_key<>?) AND ((?<>'' AND UPPER(REPLACE(REPLACE(isbn,'-',''),' ',''))=?) OR LOWER(TRIM(title))=?) ORDER BY id LIMIT 200`, user, requestKey, isbn, isbn, title)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id int64
+		var otherTitle, otherAuthor, otherISBN, otherDate string
+		if err := rows.Scan(&id, &otherTitle, &otherAuthor, &otherISBN, &otherDate); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if reasons := bookDuplicateReasons(m, otherTitle, otherAuthor, otherISBN, otherDate); len(reasons) > 0 {
+			rows.Close()
+			return &bookDuplicate{ID: id, Title: otherTitle, Author: otherAuthor, PublicationDate: otherDate, ISBN: otherISBN, MatchedOn: reasons}, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	rows, err = db.Query(`SELECT id,input_json,checkpoint_json FROM course_jobs WHERE user_id=? AND source='book' AND id<>? AND dismissed=0 AND status IN ('queued','running','paused','failed','interrupted') ORDER BY id LIMIT 200`, user, jobID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var inputJSON, checkpointJSON string
+		if err := rows.Scan(&id, &inputJSON, &checkpointJSON); err != nil {
+			return nil, err
+		}
+		var other bookCreationCheckpoint
+		if json.Unmarshal([]byte(checkpointJSON), &other) != nil || other.Metadata == nil {
+			var otherInput bookCreationInput
+			if json.Unmarshal([]byte(inputJSON), &otherInput) != nil || otherInput.Book == nil {
+				continue
+			}
+			other.Metadata = &lib.BookIdentification{Title: otherInput.Book.Title, Author: otherInput.Book.Author, ISBN: otherInput.Book.ISBN, PublicationDate: otherInput.Book.PublicationDate}
+		}
+		om := other.Metadata
+		if reasons := bookDuplicateReasons(m, om.Title, om.Author, om.ISBN, om.PublicationDate); len(reasons) > 0 {
+			return &bookDuplicate{JobID: id, Title: om.Title, Author: om.Author, PublicationDate: om.PublicationDate, ISBN: om.ISBN, MatchedOn: reasons}, nil
+		}
+	}
+	return nil, rows.Err()
+}
 
 // BookCreationJobsHandler accepts one source per job. Files are durably stored
 // before acknowledging the request; callers may submit as many jobs as needed.
@@ -93,7 +221,7 @@ func BookCreationJobsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var uploadCount int
-		if err := RouterConfig.DB.Conn.QueryRow(`SELECT COUNT(*) FROM course_jobs WHERE user_id=? AND source='book' AND upload_path<>'' AND status IN ('queued','running','failed','interrupted') AND dismissed=0`, user).Scan(&uploadCount); err != nil || uploadCount >= 50 {
+		if err := RouterConfig.DB.Conn.QueryRow(`SELECT COUNT(*) FROM course_jobs WHERE user_id=? AND source='book' AND upload_path<>'' AND status IN ('queued','running','paused','failed','interrupted') AND dismissed=0`, user).Scan(&uploadCount); err != nil || uploadCount >= 50 {
 			sendJobResponse(w, 429, nil, "The queue already has 50 retained cover uploads; finish or dismiss jobs first")
 			return
 		}
@@ -238,8 +366,10 @@ func CreationJobActionHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		result, err = RouterConfig.DB.Conn.Exec(`UPDATE course_jobs SET status='queued',phase='queued',detail=?,error='',updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='failed' AND dismissed=0 AND (source<>'book' OR result_book_id IS NULL OR EXISTS (SELECT 1 FROM books WHERE id=course_jobs.result_book_id AND user_id=course_jobs.user_id AND review_required=1)) AND (source='book' OR NOT EXISTS (SELECT 1 FROM courses WHERE creation_job_id=course_jobs.id AND review_required=0))`, input.Step, id, user)
+	case "proceed":
+		result, err = RouterConfig.DB.Conn.Exec(`UPDATE course_jobs SET checkpoint_json=JSON_SET(checkpoint_json,'$.duplicateConfirmed',true),status='queued',phase='queued',detail='',error='',updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND source='book' AND dismissed=0 AND status='paused'`, id, user)
 	case "cancel":
-		result, err = RouterConfig.DB.Conn.Exec(`UPDATE course_jobs SET status='canceled',phase='canceled',detail='',updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='queued'`, id, user)
+		result, err = RouterConfig.DB.Conn.Exec(`UPDATE course_jobs SET status='canceled',phase='canceled',detail='',updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status IN ('queued','paused')`, id, user)
 	case "dismiss":
 		result, err = RouterConfig.DB.Conn.Exec(`UPDATE course_jobs SET dismissed=1 WHERE id=? AND user_id=? AND status IN ('succeeded','failed','interrupted','canceled')`, id, user)
 	default:
@@ -349,7 +479,7 @@ func runBookCreationJob(id int64, user uint, payload, uploadPath string) (jobErr
 		return err
 	}
 	defer func() {
-		if jobErr == nil {
+		if jobErr == nil || errors.Is(jobErr, errBookCreationPaused) {
 			return
 		}
 		var phase string
@@ -441,6 +571,33 @@ func runBookCreationJob(id int64, user uint, payload, uploadPath string) (jobErr
 		}
 	}
 	m := cp.Metadata
+	if cp.BookID == 0 && !cp.DuplicateConfirmed {
+		duplicate, err := findBookDuplicate(user, id, input.RequestKey, *m)
+		if err != nil {
+			return err
+		}
+		if duplicate != nil {
+			cp.Duplicate = duplicate
+			if cp.Metadata != nil {
+				cp.Steps["identify"] = creationStep{Status: "succeeded"}
+			}
+			if cp.OriginalID != "" && uploadPath != "" {
+				cp.Steps["upload"] = creationStep{Status: "succeeded"}
+			}
+			data, err := json.Marshal(cp)
+			if err != nil {
+				return err
+			}
+			result, err := RouterConfig.DB.Conn.ExecContext(ctx, `UPDATE course_jobs SET status='paused',phase='duplicate',detail=?,checkpoint_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='running'`, bookDuplicateDetail(duplicate), string(data), id, user)
+			if err != nil {
+				return err
+			}
+			if count, _ := result.RowsAffected(); count != 1 {
+				return fmt.Errorf("could not pause job for duplicate confirmation")
+			}
+			return errBookCreationPaused
+		}
+	}
 	if input.AutoChapters && !cp.ChaptersDone && (selectedStep == "" || selectedStep == "chapters" || cp.StepErrors["chapters"] == "") {
 		if err := progress("chapters", "Researching chapter summaries"); err != nil {
 			return err

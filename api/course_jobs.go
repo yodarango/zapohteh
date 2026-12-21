@@ -66,6 +66,7 @@ type courseJob struct {
 	BookID             *int64                  `json:"bookId,omitempty"`
 	StepErrors         map[string]string       `json:"stepErrors,omitempty"`
 	Steps              map[string]creationStep `json:"steps,omitempty"`
+	Duplicate          *bookDuplicate          `json:"duplicate,omitempty"`
 }
 
 const jobColumns = `j.id, j.source, j.title, j.status, j.phase, j.detail, j.chapters_json, j.completed_json, j.warning, j.error, j.course_title, j.notify_email, COALESCE(n.status, ''), DATE_FORMAT(j.created_at, '%Y-%m-%d %H:%i:%s.%f'), j.input_json, j.result_book_id, j.checkpoint_json`
@@ -123,6 +124,7 @@ func scanCourseJob(row interface{ Scan(...interface{}) error }) (courseJob, erro
 		}
 		j.StepErrors = checkpoint.StepErrors
 		j.Steps = checkpoint.Steps
+		j.Duplicate = checkpoint.Duplicate
 	} else {
 		var checkpoint courseCreationCheckpoint
 		if err := json.Unmarshal([]byte(checkpointJSON), &checkpoint); err != nil {
@@ -167,7 +169,7 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 	user := r.Context().Value(constants.USER_CONTEXT_AUTH_KEY).(*models.AuthUser)
 	db := RouterConfig.DB.Conn
 	if r.Method == http.MethodGet {
-		rows, err := db.Query(`SELECT `+jobColumns+` FROM course_jobs j LEFT JOIN course_job_notifications n ON n.job_id=j.id WHERE j.user_id=? AND j.dismissed=0 ORDER BY CASE WHEN j.status IN ('queued','running') THEN 0 ELSE 1 END, CASE WHEN j.status IN ('queued','running') THEN j.id END ASC, j.id DESC`, user.Id)
+		rows, err := db.Query(`SELECT `+jobColumns+` FROM course_jobs j LEFT JOIN course_job_notifications n ON n.job_id=j.id WHERE j.user_id=? AND j.dismissed=0 ORDER BY CASE WHEN j.status IN ('queued','running','paused') THEN 0 ELSE 1 END, CASE WHEN j.status IN ('queued','running','paused') THEN j.id END ASC, j.id DESC`, user.Id)
 		if err != nil {
 			sendJobResponse(w, 500, nil, "Could not load creation jobs")
 			return
@@ -185,7 +187,7 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 				sendJobResponse(w, 500, nil, "Could not load creation jobs")
 				return
 			}
-			jobs = append(jobs, queueEntry{j, j.CreatedAt, j.Status == "running" || j.Status == "queued"})
+			jobs = append(jobs, queueEntry{j, j.CreatedAt, j.Status == "running" || j.Status == "queued" || j.Status == "paused"})
 		}
 		if rows.Err() != nil {
 			rows.Close()
@@ -576,6 +578,9 @@ func processCourseJob() error {
 		if err == nil {
 			err = runCourseJob(id, userID, input, uploadPath)
 		}
+	}
+	if err != nil && errors.Is(err, errBookCreationPaused) {
+		return nil
 	}
 	if err != nil {
 		log.Printf("course job %d failed: %v", id, err)
