@@ -1,9 +1,10 @@
-import { USER_STATUS_ACTIVE, USER_STATUS_PENDING, API_NOTIFICATIONS, API_PRESENCE } from "@constants";
+import { USER_STATUS_ACTIVE, USER_STATUS_PENDING, API_NOTIFICATIONS, API_PRESENCE, API_BASE } from "@constants";
 import { initialAppData, AppContext } from "./appContext";
 import { useContext, useEffect, useState, useCallback, useRef } from "react";
 import update from "immutability-helper";
 import { Toast } from "@ds";
 import { playNotificationSound } from "@utils";
+import { refreshGardenTags } from "../../utils/gardenCatalog";
 
 export const AppContextProvider = (props) => {
   const { children } = props;
@@ -11,6 +12,8 @@ export const AppContextProvider = (props) => {
   const [state, setState] = useState(initialAppData.state);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const notificationCursor = useRef({ token: null, latestId: null, request: 0, applied: 0 });
+
+  useEffect(() => { if (!state.isLoading) refreshGardenTags(state.isAuthenticated ? localStorage.getItem("auth") : "", API_BASE); }, [state.isLoading, state.isAuthenticated, state.user.id]);
 
   const refreshNotifications = useCallback(async () => {
     if (!state.isAuthenticated) return;

@@ -60,7 +60,7 @@ export function GardenBacklinks({ type, nativeId }) {
       {status === "ready" && !items.length && <p>No references yet.</p>}
       {items.map((item, i) => <div key={`${item.id}-${item.field}-${item.target_part}-${i}`} className='break-words'>
         {item.destination ? <button type='button' onClick={() => openSource(item.destination)} className='font-semibold text-dr-accent underline'>{item.label}</button> : <span title='Exact navigation is unavailable'>{item.label}</span>}
-        {` · ${item.type.replaceAll("_", " ")} · ${item.field.replaceAll("_", " ")} → ${item.target_part}`}
+        {` · ${item.type.replaceAll("_", " ")} · ${item.field.replaceAll("_", " ")} → ${item.target_part_label || "reference"}`}
       </div>)}
       {cursor && status === "ready" && <button type='button' className='text-dr-accent underline' onClick={() => load(true)}>More references</button>}
     </div>}

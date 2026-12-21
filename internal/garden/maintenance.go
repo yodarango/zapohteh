@@ -20,6 +20,7 @@ var maintenanceSpecs = map[string][]scanSpec{
 		{"book", `SELECT id,user_id FROM books WHERE id>? ORDER BY id LIMIT 500`, nil},
 		{"lesson", `SELECT id,user_id FROM courses WHERE id>? ORDER BY id LIMIT 500`, nil},
 		{"audible", `SELECT id,user_id FROM audibles WHERE id>? ORDER BY id LIMIT 500`, nil},
+		{"author", `SELECT id,user_id FROM authors WHERE id>? ORDER BY id LIMIT 500`, nil},
 		{"lesson_note", `SELECT id,user_id,body,comment_text FROM notes WHERE id>? ORDER BY id LIMIT 500`, []string{"body", "comment_text"}},
 		{"book_note", `SELECT id,user_id,body,comment_text FROM book_notes WHERE id>? ORDER BY id LIMIT 500`, []string{"body", "comment_text"}},
 		{"lesson_highlight", `SELECT id,user_id,COALESCE(note,'') FROM course_highlights WHERE id>? ORDER BY id LIMIT 500`, []string{"note"}},
@@ -89,6 +90,106 @@ func PreflightSources(ctx context.Context, db *sql.DB, app string, output io.Wri
 		return errors.New("Garden marker collisions require a different encoding")
 	}
 	return nil
+}
+
+// ResetLegacyLinks performs the explicitly authorized pre-migration reset. It
+// must run with all graph writers frozen and only after a verified backup. The
+// fixed field allowlist comes from the registry; native rows are never deleted.
+// A preview performs the same scans without committing changes.
+func ResetLegacyLinks(ctx context.Context, db *sql.DB, apply bool, output io.Writer) error {
+	if db == nil || output == nil {
+		return ErrUnavailable
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var edgeCount int64
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM garden_synapses`).Scan(&edgeCount); err != nil {
+		return err
+	}
+	type origin struct {
+		table  string
+		fields []string
+	}
+	origins := []origin{{"notes", []string{"body", "comment_text"}}, {"book_notes", []string{"body", "comment_text"}}, {"course_highlights", []string{"note"}}, {"book_excerpts", []string{"comment_text"}}, {"bennana_notes", []string{"note"}}, {"pineapple_notes", []string{"body"}}}
+	var removed, escaped, changed int64
+	for _, origin := range origins {
+		var present int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?`, origin.table).Scan(&present); err != nil {
+			return err
+		}
+		if present == 0 {
+			if origin.table == "pineapple_notes" {
+				continue
+			}
+			return fmt.Errorf("missing source table %s", origin.table)
+		}
+		for _, field := range origin.fields {
+			query := fmt.Sprintf("SELECT id,user_id,COALESCE(`%s`,'') FROM `%s` ORDER BY id", field, origin.table)
+			rows, err := tx.QueryContext(ctx, query)
+			if err != nil {
+				return err
+			}
+			type update struct {
+				id, owner int64
+				text      string
+			}
+			var updates []update
+			var count, legacy, numeric int64
+			for rows.Next() {
+				var id, owner int64
+				var text string
+				if err := rows.Scan(&id, &owner, &text); err != nil {
+					rows.Close()
+					return err
+				}
+				count++
+				reset := PrepareNumericMarkerReset(text)
+				legacy += int64(reset.RemovedLegacy)
+				numeric += int64(reset.EscapedNumeric)
+				if reset.Text != text {
+					updates = append(updates, update{id, owner, reset.Text})
+				}
+			}
+			if err := rows.Err(); err != nil {
+				rows.Close()
+				return err
+			}
+			if err := rows.Close(); err != nil {
+				return err
+			}
+			fmt.Fprintf(output, "%s.%s: rows=%d legacy_removed=%d numeric_escaped=%d changed=%d\n", origin.table, field, count, legacy, numeric, len(updates))
+			removed += legacy
+			escaped += numeric
+			changed += int64(len(updates))
+			if apply {
+				statement := fmt.Sprintf("UPDATE `%s` SET `%s`=? WHERE id=? AND user_id=?", origin.table, field)
+				if origin.table == "pineapple_notes" {
+					statement = "UPDATE `pineapple_notes` SET `body`=?,revision=revision+1,updated_at=UTC_TIMESTAMP(6) WHERE id=? AND user_id=?"
+				}
+				for _, update := range updates {
+					result, err := tx.ExecContext(ctx, statement, update.text, update.id, update.owner)
+					if err != nil {
+						return err
+					}
+					n, err := result.RowsAffected()
+					if err != nil || n != 1 {
+						return errors.New("source changed during Garden reset")
+					}
+				}
+			}
+		}
+	}
+	fmt.Fprintf(output, "total: edges=%d legacy_removed=%d numeric_escaped=%d changed_fields=%d apply=%t\n", edgeCount, removed, escaped, changed, apply)
+	if !apply {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM garden_synapses`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Maintenance performs an explicit operator check, registration or audit. The
@@ -237,7 +338,7 @@ func maintenance(ctx context.Context, db *sql.DB, app, mode string, output io.Wr
 					if mode != "verify" || missing {
 						continue
 					}
-					stored, err := tx.QueryContext(ctx, `SELECT target_id,target_part FROM garden_synapses WHERE user_id=? AND source_id=? AND source_field=?`, row.owner, graphID, spec.fields[i])
+					stored, err := tx.QueryContext(ctx, `SELECT target_id,target_key_id FROM garden_synapses WHERE user_id=? AND source_id=? AND source_field=?`, row.owner, graphID, spec.fields[i])
 					if err != nil {
 						tx.Rollback()
 						return err
@@ -317,6 +418,7 @@ func maintenance(ctx context.Context, db *sql.DB, app, mode string, output io.Wr
 				{"book", `SELECT COUNT(*) FROM garden_neurons g LEFT JOIN books n ON n.user_id=g.user_id AND CAST(n.id AS CHAR)=g.source_key WHERE g.app='zapohteh' AND g.source_type='book' AND g.deleted_at IS NULL AND n.id IS NULL`},
 				{"lesson", `SELECT COUNT(*) FROM garden_neurons g LEFT JOIN courses n ON n.user_id=g.user_id AND CAST(n.id AS CHAR)=g.source_key WHERE g.app='zapohteh' AND g.source_type='lesson' AND g.deleted_at IS NULL AND n.id IS NULL`},
 				{"audible", `SELECT COUNT(*) FROM garden_neurons g LEFT JOIN audibles n ON n.user_id=g.user_id AND CAST(n.id AS CHAR)=g.source_key WHERE g.app='zapohteh' AND g.source_type='audible' AND g.deleted_at IS NULL AND n.id IS NULL`},
+				{"author", `SELECT COUNT(*) FROM garden_neurons g LEFT JOIN authors n ON n.user_id=g.user_id AND CAST(n.id AS CHAR)=g.source_key WHERE g.app='zapohteh' AND g.source_type='author' AND g.deleted_at IS NULL AND n.id IS NULL`},
 				{"lesson_note", `SELECT COUNT(*) FROM garden_neurons g LEFT JOIN notes n ON n.user_id=g.user_id AND CAST(n.id AS CHAR)=g.source_key WHERE g.app='zapohteh' AND g.source_type='lesson_note' AND g.deleted_at IS NULL AND n.id IS NULL`},
 				{"book_note", `SELECT COUNT(*) FROM garden_neurons g LEFT JOIN book_notes n ON n.user_id=g.user_id AND CAST(n.id AS CHAR)=g.source_key WHERE g.app='zapohteh' AND g.source_type='book_note' AND g.deleted_at IS NULL AND n.id IS NULL`},
 				{"lesson_highlight", `SELECT COUNT(*) FROM garden_neurons g LEFT JOIN course_highlights n ON n.user_id=g.user_id AND CAST(n.id AS CHAR)=g.source_key WHERE g.app='zapohteh' AND g.source_type='lesson_highlight' AND g.deleted_at IS NULL AND n.id IS NULL`},
@@ -334,7 +436,30 @@ func maintenance(ctx context.Context, db *sql.DB, app, mode string, output io.Wr
 				return fmt.Errorf("Garden audit found %d extra %s identities", extra, check.kind)
 			}
 		}
-		rows, err := conn.QueryContext(ctx, `SELECT g.user_id,g.source_type,g.source_key,s.source_field,s.target_part FROM garden_neurons g LEFT JOIN garden_synapses s ON s.user_id=g.user_id AND s.source_id=g.id WHERE g.app=?`, app)
+		if app == "bennana" {
+			rows, err := conn.QueryContext(ctx, `SELECT source_key FROM garden_neurons WHERE app='bennana' AND source_type='passage' AND deleted_at IS NULL`)
+			if err != nil {
+				return err
+			}
+			var unavailable int64
+			for rows.Next() {
+				var key string
+				if err := rows.Scan(&key); err != nil {
+					rows.Close()
+					return err
+				}
+				if !validPassageKey(key) {
+					unavailable++
+				}
+			}
+			if err := rows.Err(); err != nil {
+				rows.Close()
+				return err
+			}
+			rows.Close()
+			fmt.Fprintf(output, "historical_out_of_bounds_passages=%d\n", unavailable)
+		}
+		rows, err := conn.QueryContext(ctx, `SELECT g.user_id,g.source_type,g.source_key,s.source_field,s.target_key_id FROM garden_neurons g LEFT JOIN garden_synapses s ON s.user_id=g.user_id AND s.source_id=g.id WHERE g.app=?`, app)
 		if err != nil {
 			return err
 		}
@@ -361,7 +486,7 @@ func maintenance(ctx context.Context, db *sql.DB, app, mode string, output io.Wr
 		}
 		// Incoming references to retired targets or to parts that were cleared
 		// are retained by design. Report them separately from integrity errors.
-		broken, err := conn.QueryContext(ctx, `SELECT s.user_id,s.target_id,s.target_part FROM garden_synapses s JOIN garden_neurons source ON source.user_id=s.user_id AND source.id=s.source_id WHERE source.app=? AND source.deleted_at IS NULL ORDER BY s.user_id,s.target_id,s.target_part`, app)
+		broken, err := conn.QueryContext(ctx, `SELECT s.user_id,s.target_id,s.target_key_id FROM garden_synapses s JOIN garden_neurons source ON source.user_id=s.user_id AND source.id=s.source_id WHERE source.app=? AND source.deleted_at IS NULL ORDER BY s.user_id,s.target_id,s.target_key_id`, app)
 		if err != nil {
 			return err
 		}
@@ -427,12 +552,8 @@ func maintenance(ctx context.Context, db *sql.DB, app, mode string, output io.Wr
 }
 
 func allowedPart(part string) bool {
-	switch part {
-	case "whole", "body", "quote", "commentary":
-		return true
-	default:
-		return false
-	}
+	id, err := strconv.ParseInt(part, 10, 64)
+	return err == nil && id > 0 && strconv.FormatInt(id, 10) == part
 }
 
 func maintenancePreflight(ctx context.Context, conn *sql.Conn, app string, specs []scanSpec) error {
@@ -487,7 +608,7 @@ func maintenancePreflight(ctx context.Context, conn *sql.Conn, app string, specs
 					if missing {
 						continue
 					}
-					stored, err := conn.QueryContext(ctx, `SELECT target_id,target_part FROM garden_synapses WHERE user_id=? AND source_id=? AND source_field=?`, row.owner, graphID, spec.fields[i])
+					stored, err := conn.QueryContext(ctx, `SELECT target_id,target_key_id FROM garden_synapses WHERE user_id=? AND source_id=? AND source_field=?`, row.owner, graphID, spec.fields[i])
 					if err != nil {
 						return err
 					}

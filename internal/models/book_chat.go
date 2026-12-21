@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"zapohteh/internal/garden"
 	"zapohteh/internal/lib"
 )
 
@@ -84,6 +85,9 @@ func bookChatPrompt(ctx context.Context, userID uint, bookID int64, conversation
 	if err != nil {
 		return "", err
 	}
+	for i := range messages {
+		messages[i].Content = garden.RedactMentions(messages[i].Content)
+	}
 	history, err := json.Marshal(messages)
 	if err != nil {
 		return "", err
@@ -100,7 +104,7 @@ func BookChatTokenCount(ctx context.Context, userID uint, bookID int64, question
 	if err := service.ValidateModel(ctx, model); err != nil {
 		return nil, err
 	}
-	count, err := service.CountInputTokensContext(ctx, model, system, question)
+	count, err := service.CountInputTokensContext(ctx, model, system, garden.RedactMentions(question))
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +125,7 @@ func AskBookChat(ctx context.Context, userID uint, bookID int64, question, conve
 		return nil, err
 	}
 	service.Model = model
-	answer, tokens, err := service.AskWithUsage(ctx, system, question)
+	answer, tokens, err := service.AskWithUsage(ctx, system, garden.RedactMentions(question))
 	if err != nil {
 		return nil, fmt.Errorf("AI request failed: %w", err)
 	}

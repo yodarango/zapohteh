@@ -23,7 +23,6 @@ export function GardenNoteInput({ value = "", onChange, textareaRef, onBlur, onK
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [active, setActive] = useState(0);
-  const [choosing, setChoosing] = useState(null);
   const [retry, setRetry] = useState(0);
   const [position, setPosition] = useState(null);
   const [rawMode, setRawMode] = useState(false);
@@ -58,7 +57,7 @@ export function GardenNoteInput({ value = "", onChange, textareaRef, onBlur, onK
     const token = localStorage.getItem("auth");
     const changed = (draftChanged && (!!candidate || !!trigger)) || JSON.stringify(candidate) !== JSON.stringify(trigger) || token !== searchOwner.current;
     searchOwner.current = token;
-    if (changed) { serial.current++; setSearchGeneration((n) => n + 1); setTrigger(candidate); setChoosing(null); }
+    if (changed) { serial.current++; setSearchGeneration((n) => n + 1); setTrigger(candidate); }
     if (next) updatePosition();
   };
 
@@ -81,7 +80,7 @@ export function GardenNoteInput({ value = "", onChange, textareaRef, onBlur, onK
         const response = await fetch(`${API_BASE}/garden/search`, { method: "POST", headers: authHeaders(), signal: controller.signal, body: JSON.stringify({ query: triggerQuery, kind: triggerKind, cursor: null, limit: 20 }) });
         const result = await response.json();
         if (!response.ok || !result.success || !Array.isArray(result.data?.items)) throw new Error();
-        if (serial.current === request) { setItems(showResults(result.data.items, triggerKind)); setCursor(result.data.next_cursor); setResultKey(key); setActive(0); }
+        if (serial.current === request) { setItems(showResults(result.data.items)); setCursor(result.data.next_cursor); setResultKey(key); setActive(0); }
       } catch (err) { if (err.name !== "AbortError" && serial.current === request) setError("Could not search references."); }
       finally { if (serial.current === request) setLoading(false); }
     }, 250);
@@ -90,7 +89,7 @@ export function GardenNoteInput({ value = "", onChange, textareaRef, onBlur, onK
 
   const insert = (item, part) => {
     const el = input.current;
-    if (!el?.isConnected || !trigger || searchOwner.current !== localStorage.getItem("auth") || !isGardenId(item.id) || !item.parts.includes(part) || currentValue.current.slice(trigger.start, trigger.end) !== trigger.typed || el.selectionStart !== trigger.end || el.selectionEnd !== trigger.end) { setTrigger(null); setChoosing(null); return; }
+    if (!el?.isConnected || !trigger || searchOwner.current !== localStorage.getItem("auth") || !isGardenId(item.id) || !item.parts.includes(part) || currentValue.current.slice(trigger.start, trigger.end) !== trigger.typed || el.selectionStart !== trigger.end || el.selectionEnd !== trigger.end) { setTrigger(null); return; }
     const marker = `@[${item.id}|${part}]`;
     const next = currentValue.current.slice(0, trigger.start) + marker + " " + currentValue.current.slice(trigger.end);
     if (maxLength && next.length > maxLength) { setError("The reference would exceed the character limit."); return; }
@@ -106,21 +105,14 @@ export function GardenNoteInput({ value = "", onChange, textareaRef, onBlur, onK
     finally { inserting.current = false; }
     currentValue.current = next;
     if (!inserted) onChange(next);
-    serial.current++; setTrigger(null); setChoosing(null);
+    serial.current++; setTrigger(null);
     requestAnimationFrame(() => { el.focus(); el.setSelectionRange(caret, caret); });
   };
-  const showResults = (matches, kind) => matches.filter((item) => {
+  const showResults = (matches) => matches.filter((item) => {
     if (!item || typeof item !== "object") return false;
-    if (item.type === "passage_candidate") return kind === "verse";
+    if (item.type === "passage_candidate" || item.type === "bible_book_candidate") return true;
     if (!isGardenId(item.id) || !Array.isArray(item.parts)) return false;
-    if (kind === "highlight") return item.parts.includes("quote");
-    if (kind === "note" && ["annotation", "lesson_highlight", "book_excerpt"].includes(item.type)) return item.parts.includes("commentary");
     return true;
-  }).map((item) => {
-    if (item.type === "passage_candidate") return item;
-    if (kind === "highlight") return { ...item, parts: ["quote"] };
-    if (kind === "note" && ["annotation", "lesson_highlight", "book_excerpt"].includes(item.type)) return { ...item, parts: ["commentary"] };
-    return item;
   });
   const protectReferences = (event) => {
     if (rawMode || inserting.current || event.isComposing || composing.current || event.inputType === "historyUndo" || event.inputType === "historyRedo") return;
@@ -147,23 +139,22 @@ export function GardenNoteInput({ value = "", onChange, textareaRef, onBlur, onK
     if (start !== el.selectionStart || end !== el.selectionEnd) el.setSelectionRange(start, end);
   };
   const choose = async (item) => {
-    if (item.type === "passage_candidate") {
+    if (item.type === "passage_candidate" || item.type === "bible_book_candidate") {
       if (ensureBusy.current) return;
       ensureBusy.current = true;
       const request = serial.current;
       setLoading(true); setError("");
       try {
-        const response = await fetch(`${API_BASE}/garden/passages/ensure`, { method: "POST", headers: authHeaders(), body: JSON.stringify({ book: item.book, chapter: item.chapter, verse: item.verse, end_verse: item.end_verse }) });
+        const response = await fetch(`${API_BASE}/garden/passages/ensure`, { method: "POST", headers: authHeaders(), body: JSON.stringify({ book: item.book, chapter: item.chapter || 0, verse: item.verse || 0, end_verse: 0 }) });
         const result = await response.json();
-        if (!response.ok || !result.success || !isGardenId(result.data?.id) || result.data.part !== "whole") throw new Error();
-        if (serial.current === request) insert({ ...item, id: result.data.id, parts: ["whole"] }, "whole");
+        if (!response.ok || !result.success || !isGardenId(result.data?.id) || result.data.part !== "1") throw new Error();
+        if (serial.current === request) insert({ ...item, id: result.data.id, parts: ["1"] }, "1");
       } catch { if (serial.current === request) setError("Could not create this passage reference."); }
       finally { ensureBusy.current = false; if (serial.current === request) setLoading(false); }
       return;
     }
-    if (!isGardenId(item.id) || !Array.isArray(item.parts) || !item.parts.length) return;
-    if (item.parts.length === 1) insert(item, item.parts[0]);
-    else { setChoosing(item); setActive(0); }
+    if (!isGardenId(item.id) || !Array.isArray(item.parts) || item.parts.length !== 1) { setError("This reference cannot be selected. Refresh and try again."); return; }
+    insert(item, item.parts[0]);
   };
   const more = async () => {
     if (!cursor || loading || !trigger) return;
@@ -173,11 +164,11 @@ export function GardenNoteInput({ value = "", onChange, textareaRef, onBlur, onK
       const response = await fetch(`${API_BASE}/garden/search`, { method: "POST", headers: authHeaders(), body: JSON.stringify({ query: trigger.query, kind: trigger.kind, cursor, limit: 20 }) });
       const result = await response.json();
       if (!response.ok || !result.success || !Array.isArray(result.data?.items)) throw new Error();
-      if (serial.current === request) { setItems((old) => [...old, ...showResults(result.data.items, trigger.kind)]); setCursor(result.data.next_cursor); }
+      if (serial.current === request) { setItems((old) => [...old, ...showResults(result.data.items)]); setCursor(result.data.next_cursor); }
     } catch { if (serial.current === request) setError("Could not load more references."); }
     finally { if (serial.current === request) setLoading(false); }
   };
-  const options = resultKey !== key || searchOwner.current !== localStorage.getItem("auth") ? [] : choosing ? choosing.parts : items;
+  const options = resultKey !== key || searchOwner.current !== localStorage.getItem("auth") ? [] : items;
   return <div className='min-w-0 w-full'>
     <textarea {...props} ref={focusRef} value={value} maxLength={maxLength} rows={minRows || props.rows || 2} className={className} style={{ ...props.style, minHeight, maxHeight }}
       role='combobox' aria-multiline='true' aria-autocomplete='list' aria-expanded={!!trigger} aria-controls={trigger ? listId : undefined} aria-activedescendant={trigger && options.length ? `${listId}-${active}` : undefined}
@@ -195,24 +186,23 @@ export function GardenNoteInput({ value = "", onChange, textareaRef, onBlur, onK
       onCut={(event) => { props.onCut?.(event); if (!event.defaultPrevented) protectReferences({ inputType: "deleteByCut" }); }}
       onKeyDown={(event) => {
         if (trigger && !event.nativeEvent.isComposing) {
-          if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); serial.current++; setTrigger(null); setChoosing(null); return; }
+          if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); serial.current++; setTrigger(null); return; }
           if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setActive((index) => options.length ? (index + (event.key === "ArrowDown" ? 1 : options.length - 1)) % options.length : 0); return; }
-          if (event.key === "Enter" && options[active]) { event.preventDefault(); if (choosing) insert(choosing, options[active]); else choose(options[active]); return; }
-          if (event.key === "PageDown" && cursor && !choosing) { event.preventDefault(); more(); return; }
+          if (event.key === "Enter" && options[active]) { event.preventDefault(); choose(options[active]); return; }
+          if (event.key === "PageDown" && cursor) { event.preventDefault(); more(); return; }
           if (event.key === "r" && event.altKey && error) { event.preventDefault(); setRetry((n) => n + 1); return; }
         }
         onKeyDown?.(event);
       }} />
     {parseGardenReferences(value).length > 0 && <div data-garden-preview className='mt-2 rounded-lg border border-dr-border bg-dr-surface p-2 text-xs' onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== input.current) onBlur?.(event); }} onPointerDown={() => { interaction.current = true; }} onPointerUp={() => { interaction.current = false; }} onPointerCancel={() => { interaction.current = false; }}><span className='font-semibold'>Reference preview: </span><GardenText text={value} owner interactive={false} /><div><button type='button' onPointerDown={(event) => event.preventDefault()} onClick={() => { setRawMode((mode) => !mode); input.current?.focus(); }} aria-pressed={rawMode} className='mt-1 text-dr-accent underline'>{rawMode ? "Protect references" : "Edit raw markers"}</button></div></div>}
     {trigger && position && createPortal(<div className='fixed z-[3000] overflow-auto rounded-xl border border-dr-border bg-dr-surface p-2 text-dr-text shadow-xl' style={position} onPointerDown={(event) => { interaction.current = true; event.preventDefault(); }} onPointerUp={() => { interaction.current = false; }} onPointerCancel={() => { interaction.current = false; }} onMouseDown={(event) => event.preventDefault()}>
-      <div className='px-2 py-1 text-sm font-semibold'>{choosing ? `Choose part of ${choosing.label}` : "Your references"}</div>
+      <div className='px-2 py-1 text-sm font-semibold'>Your references</div>
       <div role='status' aria-live='polite' className='px-2 text-xs text-dr-text-muted'>{loading ? "Searching…" : error || (!options.length ? "No matches" : `${options.length} results`)}</div>
-      <div role='listbox' id={listId} aria-label={choosing ? "Reference part" : "References"}>{options.map((option, index) => <button type='button' tabIndex={-1} role='option' aria-selected={index === active} id={`${listId}-${index}`} key={choosing ? option : option.id || `passage-${option.book}-${option.chapter}`} className={`flex min-h-10 w-full flex-col rounded-md px-2 py-1 text-left text-sm ${index === active ? "bg-dr-accent-light" : "hover:bg-dr-surface-light"}`} onMouseEnter={() => setActive(index)} onClick={() => choosing ? insert(choosing, option) : choose(option)}>{choosing ? option : <><strong>{option.label}</strong><small>{option.type === "passage_candidate" ? "Create chapter reference" : [option.context, option.type?.replaceAll("_", " ")].filter(Boolean).join(" · ")}</small></>}</button>)}</div>
-      {trigger.kind === "verse" && !choosing && <p className='px-2 py-1 text-xs text-dr-text-muted'>Search saved verses or enter a book and chapter, for example Romans 13.</p>}
-      {cursor && !choosing && <p className='px-2 text-xs text-dr-text-muted'>Press Page Down for more results.</p>}
+      <div role='listbox' id={listId} aria-label='References'>{options.map((option, index) => <button type='button' tabIndex={-1} role='option' aria-selected={index === active} id={`${listId}-${index}`} key={option.id || `passage-${option.book}-${option.chapter}-${option.verse}`} className={`flex min-h-10 w-full flex-col rounded-md px-2 py-1 text-left text-sm ${index === active ? "bg-dr-accent-light" : "hover:bg-dr-surface-light"}`} onMouseEnter={() => setActive(index)} onClick={() => choose(option)}><strong>{option.label}</strong>{option.content && <span className='whitespace-pre-wrap break-words'>{option.content}</span>}<small>{[option.context, option.type?.replaceAll("_", " ")].filter(Boolean).join(" · ")}</small></button>)}</div>
+      {trigger.kind === "verse" && <p className='px-2 py-1 text-xs text-dr-text-muted'>Search saved verses or enter a book and chapter, for example Romans 13.</p>}
+      {cursor && <p className='px-2 text-xs text-dr-text-muted'>Press Page Down for more results.</p>}
       {error && <p className='px-2 text-xs text-dr-text-muted'>Press Alt+R to retry.</p>}
-      {choosing && <button type='button' className='p-2 text-sm text-dr-accent' onClick={() => setChoosing(null)}>Back to results</button>}
-      {!choosing && cursor && <button type='button' className='p-2 text-sm text-dr-accent' onClick={more}>More results</button>}
+      {cursor && <button type='button' className='p-2 text-sm text-dr-accent' onClick={more}>More results</button>}
       {error && <button type='button' className='p-2 text-sm text-dr-accent' onClick={() => setRetry((n) => n + 1)}>Retry</button>}
     </div>, document.body)}
   </div>;

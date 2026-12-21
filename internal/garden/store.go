@@ -82,7 +82,7 @@ func SyncField(ctx context.Context, tx *sql.Tx, userID, sourceID int64, field, t
 	if !ok || !spec.fields[field] {
 		return ErrUnavailable
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT target_id, target_part FROM garden_synapses WHERE user_id=? AND source_id=? AND source_field=?`, userID, sourceID, field)
+	rows, err := tx.QueryContext(ctx, `SELECT target_id, target_key_id FROM garden_synapses WHERE user_id=? AND source_id=? AND source_field=?`, userID, sourceID, field)
 	if err != nil {
 		return err
 	}
@@ -121,13 +121,13 @@ func SyncField(ctx context.Context, tx *sql.Tx, userID, sourceID int64, field, t
 	}
 	for target := range old {
 		if !now[target] {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM garden_synapses WHERE user_id=? AND source_id=? AND source_field=? AND target_id=? AND target_part=?`, userID, sourceID, field, target.ID, target.Part); err != nil {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM garden_synapses WHERE user_id=? AND source_id=? AND source_field=? AND target_id=? AND target_key_id=?`, userID, sourceID, field, target.ID, target.Part); err != nil {
 				return err
 			}
 		}
 	}
 	for _, target := range added {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO garden_synapses(user_id, source_id, source_field, target_id, target_part) VALUES (?, ?, ?, ?, ?)`, userID, sourceID, field, target.ID, target.Part); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO garden_synapses(user_id, source_id, source_field, target_id, target_key_id) VALUES (?, ?, ?, ?, ?)`, userID, sourceID, field, target.ID, target.Part); err != nil {
 			return err
 		}
 	}
@@ -148,6 +148,7 @@ var nativeQueries = map[string]string{
 	"zapohteh/book":             `SELECT id, '', '' FROM books WHERE user_id=? AND id IN (%s)`,
 	"zapohteh/lesson":           `SELECT id, '', '' FROM courses WHERE user_id=? AND id IN (%s)`,
 	"zapohteh/audible":          `SELECT id, '', '' FROM audibles WHERE user_id=? AND id IN (%s)`,
+	"zapohteh/author":           `SELECT id, '', '' FROM authors WHERE user_id=? AND id IN (%s)`,
 	"zapohteh/book_note":        `SELECT n.id, n.body, n.comment_text FROM book_notes n JOIN books b ON b.id=n.book_id AND b.user_id=n.user_id WHERE n.user_id=? AND b.review_required=0 AND n.id IN (%s)`,
 	"zapohteh/book_excerpt":     `SELECT n.id, n.content, n.comment_text FROM book_excerpts n JOIN books b ON b.id=n.book_id AND b.user_id=n.user_id WHERE n.user_id=? AND b.review_required=0 AND n.id IN (%s)`,
 	"zapohteh/lesson_note":      `SELECT n.id, n.body, n.comment_text FROM notes n JOIN courses c ON c.id=n.course_id WHERE n.user_id=? AND c.review_required=0 AND (c.user_id=n.user_id OR EXISTS (SELECT 1 FROM course_collaborators cc WHERE cc.course_id=c.id AND cc.user_id=n.user_id AND cc.status='accepted')) AND n.id IN (%s)`,
@@ -177,7 +178,10 @@ func EnsureSource(ctx context.Context, tx *sql.Tx, identity Identity) (int64, er
 		return 0, ErrUnavailable
 	}
 	kind := identity.App + "/" + identity.SourceType
-	if kind != "bennana/passage" {
+	if kind == "bennana/passage" && !validPassageKey(identity.SourceKey) {
+		return 0, ErrUnavailable
+	}
+	if kind != "bennana/passage" && kind != "bennana/bible_book" {
 		query := nativeQueries[kind]
 		if query == "" {
 			return 0, ErrUnavailable
@@ -293,6 +297,38 @@ func retireRows(ctx context.Context, tx *sql.Tx, query, sourceType string, args 
 
 func placeholders(n int) string { return strings.TrimSuffix(strings.Repeat("?,", n), ",") }
 
+// RenameKey changes display metadata only. The key's ID, links and markers
+// remain unchanged. The caller commits the transaction.
+func RenameKey(ctx context.Context, tx *sql.Tx, id int64, label string) error {
+	if tx == nil || id <= 0 || label == "" || len(label) > 64 || strings.Contains(label, ",") || strings.TrimSpace(label) != label {
+		return ErrUnavailable
+	}
+	for _, c := range label {
+		if c < 0x20 || c > 0x7e {
+			return ErrUnavailable
+		}
+	}
+	var old, previous string
+	if err := tx.QueryRowContext(ctx, `SELECT label,previous_labels FROM garden_synapse_keys WHERE id=? FOR UPDATE`, id).Scan(&old, &previous); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrUnavailable
+		}
+		return err
+	}
+	if old == label {
+		return nil
+	}
+	if previous != "" {
+		previous += ","
+	}
+	previous += old
+	if len(previous) > 65535 {
+		return errors.New("Garden key label history is full")
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE garden_synapse_keys SET label=?,previous_labels=?,updated_at=UTC_TIMESTAMP(6) WHERE id=?`, label, previous, id)
+	return err
+}
+
 func validateTargets(ctx context.Context, tx *sql.Tx, userID int64, targets []Target) (map[Target]bool, error) {
 	ids := make([]int64, 0, len(targets))
 	for _, target := range targets {
@@ -335,8 +371,11 @@ func validateTargets(ctx context.Context, tx *sql.Tx, userID int64, targets []Ta
 			continue
 		}
 		kind := identity.app + "/" + identity.sourceType
-		if kind == "bennana/passage" {
-			available[id] = map[string]bool{"whole": true}
+		if kind == "bennana/passage" && !validPassageKey(identity.key) {
+			continue
+		}
+		if kind == "bennana/passage" || kind == "bennana/bible_book" {
+			available[id] = map[string]bool{KeyWhole: true}
 			continue
 		}
 		nativeID, err := strconv.ParseInt(identity.key, 10, 64)
@@ -374,13 +413,13 @@ func validateTargets(ctx context.Context, tx *sql.Tx, userID int64, targets []Ta
 					rows.Close()
 					return nil, err
 				}
-				parts := map[string]bool{"whole": true}
+				parts := map[string]bool{KeyWhole: true}
 				if hasContent(first) {
-					parts["body"] = true
-					parts["quote"] = true
+					parts[KeyBody] = true
+					parts[KeyQuote] = true
 				}
 				if hasContent(second) {
-					parts["commentary"] = true
+					parts[KeyCommentary] = true
 				}
 				available[graphByNative[id]] = parts
 			}
@@ -433,7 +472,7 @@ type Reference struct {
 	SourceID  int64
 	Field     string
 	TargetID  int64
-	Part      string
+	Part      KeyID
 	Available bool
 }
 
@@ -455,7 +494,7 @@ func readReferences(ctx context.Context, tx *sql.Tx, userID, id int64, offset, l
 	if tx == nil || userID <= 0 || id <= 0 || offset < 0 || limit <= 0 || limit > 500 {
 		return nil, ErrUnavailable
 	}
-	anchor := []Target{{ID: id, Part: "whole"}}
+	anchor := []Target{{ID: id, Part: KeyWhole}}
 	valid, err := validateTargets(ctx, tx, userID, anchor)
 	if err != nil {
 		return nil, err
@@ -469,9 +508,9 @@ func readReferences(ctx context.Context, tx *sql.Tx, userID, id int64, offset, l
 		// an endpoint whose original access can no longer be established.
 		return nil, ErrUnavailable
 	}
-	query := `SELECT e.source_id, e.source_field, e.target_id, e.target_part FROM garden_synapses e JOIN garden_neurons n ON n.user_id=e.user_id AND n.id=e.source_id AND n.deleted_at IS NULL WHERE e.user_id=? AND e.source_id=? ORDER BY e.source_field,e.target_id,e.target_part LIMIT ? OFFSET ?`
+	query := `SELECT e.source_id, e.source_field, e.target_id, e.target_key_id FROM garden_synapses e JOIN garden_neurons n ON n.user_id=e.user_id AND n.id=e.source_id AND n.deleted_at IS NULL WHERE e.user_id=? AND e.source_id=? ORDER BY e.source_field,e.target_id,e.target_key_id LIMIT ? OFFSET ?`
 	if incoming {
-		query = `SELECT e.source_id, e.source_field, e.target_id, e.target_part FROM garden_synapses e JOIN garden_neurons n ON n.user_id=e.user_id AND n.id=e.source_id AND n.deleted_at IS NULL WHERE e.user_id=? AND e.target_id=? ORDER BY e.source_id,e.source_field,e.target_part LIMIT ? OFFSET ?`
+		query = `SELECT e.source_id, e.source_field, e.target_id, e.target_key_id FROM garden_synapses e JOIN garden_neurons n ON n.user_id=e.user_id AND n.id=e.source_id AND n.deleted_at IS NULL WHERE e.user_id=? AND e.target_id=? ORDER BY e.source_id,e.source_field,e.target_key_id LIMIT ? OFFSET ?`
 	}
 	result := make([]Reference, 0, limit)
 	// Offset counts only visible edges. Fetch further chunks when revoked source
@@ -499,7 +538,7 @@ func readReferences(ctx context.Context, tx *sql.Tx, userID, id int64, offset, l
 		}
 		var sources, targets []Target
 		for _, edge := range edges {
-			sources = append(sources, Target{ID: edge.SourceID, Part: "whole"})
+			sources = append(sources, Target{ID: edge.SourceID, Part: KeyWhole})
 			targets = append(targets, Target{ID: edge.TargetID, Part: edge.Part})
 		}
 		sort.Slice(sources, func(i, j int) bool { return sources[i].ID < sources[j].ID })
@@ -513,7 +552,7 @@ func readReferences(ctx context.Context, tx *sql.Tx, userID, id int64, offset, l
 			return nil, err
 		}
 		for _, edge := range edges {
-			if !validSources[Target{ID: edge.SourceID, Part: "whole"}] {
+			if !validSources[Target{ID: edge.SourceID, Part: KeyWhole}] {
 				continue
 			}
 			if skipped < offset {
@@ -555,8 +594,19 @@ func CheckSchema(ctx context.Context, db *sql.DB) error {
 		{"garden_synapses", "source_id", "bigint", "bigint", "NO", 0},
 		{"garden_synapses", "source_field", "varchar", "varchar(64)", "NO", 64},
 		{"garden_synapses", "target_id", "bigint", "bigint", "NO", 0},
-		{"garden_synapses", "target_part", "varchar", "varchar(64)", "NO", 64},
+		{"garden_synapses", "target_key_id", "bigint", "bigint", "NO", 0},
 		{"garden_synapses", "created_at", "datetime", "datetime(6)", "NO", 0},
+		{"garden_synapse_keys", "id", "bigint", "bigint", "NO", 0},
+		{"garden_synapse_keys", "label", "varchar", "varchar(64)", "NO", 64},
+		{"garden_synapse_keys", "previous_labels", "text", "text", "NO", 65535},
+		{"garden_synapse_keys", "created_at", "datetime", "datetime(6)", "NO", 0},
+		{"garden_synapse_keys", "updated_at", "datetime", "datetime(6)", "NO", 0},
+		{"garden_verse_texts", "owner_id", "bigint", "bigint", "NO", 0},
+		{"garden_verse_texts", "book", "varchar", "varchar(64)", "NO", 64},
+		{"garden_verse_texts", "chapter", "int", "int", "NO", 0},
+		{"garden_verse_texts", "verse", "int", "int", "NO", 0},
+		{"garden_verse_texts", "language", "varchar", "varchar(16)", "NO", 16},
+		{"garden_verse_texts", "body", "longtext", "longtext", "NO", 4294967295},
 	}
 	for _, expected := range want {
 		var dataType, columnType, nullable, collation string
@@ -572,8 +622,10 @@ func CheckSchema(ctx context.Context, db *sql.DB) error {
 	}
 	indexes := []index{
 		{"garden_neurons", "PRIMARY", "id", 0}, {"garden_neurons", "garden_source", "user_id,app,source_type,source_key", 0},
-		{"garden_neurons", "garden_owner_id", "user_id,id", 0}, {"garden_synapses", "PRIMARY", "user_id,source_id,source_field,target_id,target_part", 0},
+		{"garden_neurons", "garden_owner_id", "user_id,id", 0}, {"garden_synapses", "PRIMARY", "user_id,source_id,source_field,target_id,target_key_id", 0},
 		{"garden_synapses", "garden_incoming", "user_id,target_id,source_id", 1},
+		{"garden_synapse_keys", "PRIMARY", "id", 0}, {"garden_synapse_keys", "garden_key_label", "label", 0},
+		{"garden_verse_texts", "PRIMARY", "owner_id,book,chapter,verse,language", 0},
 	}
 	for _, expected := range indexes {
 		var columns sql.NullString
@@ -593,6 +645,15 @@ func CheckSchema(ctx context.Context, db *sql.DB) error {
 		if err != nil || !parent.Valid || parent.String != fk.parent || !cols.Valid || cols.String != fk.columns || !refs.Valid || refs.String != fk.referenced || !rule.Valid || rule.String != "CASCADE" {
 			return errors.New("Garden schema foreign keys are missing or incompatible; run the reviewed migration")
 		}
+	}
+	var keyFK int
+	err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='garden_synapses' AND CONSTRAINT_NAME='garden_key_fk' AND COLUMN_NAME='target_key_id' AND REFERENCED_TABLE_NAME='garden_synapse_keys' AND REFERENCED_COLUMN_NAME='id'`).Scan(&keyFK)
+	if err != nil || keyFK != 1 {
+		return errors.New("Garden key foreign key is missing or incompatible")
+	}
+	var keyCount int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM garden_synapse_keys WHERE id IN (1,2,3,4)`).Scan(&keyCount); err != nil || keyCount != 4 {
+		return errors.New("Garden stable keys are missing")
 	}
 	return nil
 }
