@@ -14,6 +14,12 @@ finished, including linked content. Moving progress back before the last page
 returns it to in progress and clears linked finished status. The library filter
 can show not-started, in-progress, or finished books separately.
 
+Migration `0044_content_status.sql` adds a stored `status` column to `books`,
+`courses` (which also stores Virtuals), and `audibles` with the values
+`awaiting review`, `not started`, `in progress`, and `complete`. Existing rows are
+backfilled from their current state, and triggers keep the column synchronized with
+review gates, reading/listening progress, and `asset_read_status` completion.
+
 # My Library
 
 For the current create-page queue and deployment instructions, see
