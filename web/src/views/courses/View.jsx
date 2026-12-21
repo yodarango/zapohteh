@@ -363,7 +363,6 @@ export const CoursesView = ({ virtuals = false }) => {
         <div>
           <div className='mb-1 flex items-center gap-2'>
             <h1 className='text-2xl font-bold text-dr-text'>{virtuals ? "Virtuals" : "Courses"}</h1>
-            {selection.selecting && selection.selected.size > 0 && <BulkActions entity='courses' items={selectedCourses} subjects={subjects} onComplete={() => { selection.finish(); refetchCourses(); if (activeTab === "shared") refetchShared(); }} />}
             <Link
               to={`${ROUTE_CREATE}?type=${library}`}
               aria-label={createLabel}
@@ -372,6 +371,7 @@ export const CoursesView = ({ virtuals = false }) => {
             >
               <ion-icon name='add-outline' className='text-2xl' aria-hidden='true' />
             </Link>
+            {selection.selecting && selection.selected.size > 0 && <BulkActions entity='courses' items={selectedCourses} subjects={subjects} onComplete={() => { selection.finish(); refetchCourses(); if (activeTab === "shared") refetchShared(); }} />}
           </div>
           <p className='text-sm text-dr-text-muted'>
             {virtuals ? "Read and annotate your imported PDFs and web articles." : "Your AI-generated lessons."}

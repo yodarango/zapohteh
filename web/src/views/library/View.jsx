@@ -151,7 +151,6 @@ export function LibraryView() {
         <div>
           <div className='flex items-center gap-2'>
             <h1 className='text-3xl font-bold text-dr-text'>My Library</h1>
-            {selection.selecting && selection.selected.size > 0 && <BulkActions entity='books' items={data.books.filter((book) => selection.selected.has(String(book.id)))} subjects={data.categories} lists={data.lists} onComplete={() => { selection.finish(); load(); }} />}
             <Link
               to={`${ROUTE_CREATE}?type=books`}
               aria-label='Add book'
@@ -164,6 +163,7 @@ export function LibraryView() {
                 aria-hidden='true'
               />
             </Link>
+            {selection.selecting && selection.selected.size > 0 && <BulkActions entity='books' items={data.books.filter((book) => selection.selected.has(String(book.id)))} subjects={data.categories} lists={data.lists} onComplete={() => { selection.finish(); load(); }} />}
           </div>
           <p className='mt-2 text-sm text-dr-text-muted'>
             {data.books.length} {data.books.length === 1 ? "book" : "books"}{" "}
