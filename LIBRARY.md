@@ -219,7 +219,7 @@ All routes are authenticated and owner-scoped:
 - `GET`/`POST /api/library/books/{id}/excerpts`; `PUT`/`DELETE /api/library/books/{id}/excerpts/{excerptId}`. POST accepts JSON for manual entries or multipart `file`, `content`, and `pageReference` for a photo-backed entry.
 - `POST /api/library/books/{id}/excerpts/ocr`: multipart `file`, returns editable OCR text without saving an excerpt.
 - `POST /api/library/groups/lists` and `PUT`/`DELETE /api/library/groups/lists/{id}`.
-- `POST /api/library/groups/shelves` and `PUT`/`DELETE /api/library/groups/shelves/{id}`. Shelf saves accept `name`, `description`, `icon`, and `sections` (`{ id, name }` entries; omitted IDs create sections, missing IDs are removed while books keep their shelf).
+- `POST /api/library/groups/shelves` and `PUT`/`DELETE /api/library/groups/shelves/{id}`. Shelf saves accept `name`, `description`, `icon`, and `sections` (`{ id, name }` entries; omitted IDs create sections, missing IDs are removed while books keep their shelf) and return the saved shelf with its current sections. In the shelf form, new sections are appended from a single input (Enter or the + button) and saved immediately with a success or error toast, so closing the dialog keeps them.
 - `POST /api/library/images`: multipart `file`; `GET /api/library/images/{id}`.
 - `POST /api/library/ai/identify`: JSON `{ "imageId": "..." }`.
 - `POST /api/library/ai/reference`: JSON `{ "reference": "..." }` (up to 10,000 characters).

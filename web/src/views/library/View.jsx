@@ -517,6 +517,7 @@ export function LibraryView() {
           icons={data.icons}
           onClose={() => setEditor(null)}
           onSaved={saved}
+          onChanged={load}
         />
       )}
       {editor && editor.kind !== "books" && editor.kind !== "shelves" && (

@@ -867,11 +867,30 @@ func libraryShelfGroupHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	sections := []libraryShelfSection{}
+	rows, queryErr := tx.QueryContext(r.Context(), `SELECT id, name, position FROM book_shelf_sections WHERE shelf_id=? AND user_id=? ORDER BY position, id`, id, user)
+	if queryErr != nil {
+		sendJobResponse(w, 500, nil, "Could not save shelf")
+		return
+	}
+	for rows.Next() {
+		var section libraryShelfSection
+		if err = rows.Scan(&section.ID, &section.Name, &section.Position); err != nil {
+			break
+		}
+		sections = append(sections, section)
+	}
+	rowErr := rows.Err()
+	rows.Close()
+	if err != nil || rowErr != nil {
+		sendJobResponse(w, 500, nil, "Could not save shelf")
+		return
+	}
 	if tx.Commit() != nil {
 		sendJobResponse(w, 500, nil, "Could not save shelf")
 		return
 	}
-	sendJobResponse(w, 200, map[string]any{"id": id}, "")
+	sendJobResponse(w, 200, map[string]any{"id": id, "name": input.Name, "description": input.Description, "icon": input.Icon, "sections": sections}, "")
 }
 
 func LibraryGroupHandler(w http.ResponseWriter, r *http.Request) {
