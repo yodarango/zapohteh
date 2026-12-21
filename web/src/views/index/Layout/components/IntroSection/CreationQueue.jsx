@@ -1,6 +1,15 @@
 import { useState } from "react";
 import { API_BASE, ROUTE_AUDIBLES, bookPath, isVirtualSource, lessonPath } from "@constants";
 import { authHeaders } from "@utils";
+import { ContentTabs } from "@views/ContentFilters";
+
+// Group job statuses so the queue can be viewed by outcome.
+const QUEUE_TABS = {
+  all: { label: "All", icon: "grid-outline", match: () => true },
+  active: { label: "In progress", icon: "sync-outline", match: (status) => ["queued", "paused", "running"].includes(status) },
+  succeeded: { label: "Succeeded", icon: "checkmark-circle-outline", match: (status) => status === "succeeded" },
+  failed: { label: "Failed", icon: "alert-circle-outline", match: (status) => ["failed", "interrupted", "canceled"].includes(status) },
+};
 
 const statuses = {
   queued: ["Waiting", "time-outline", "text-dr-text-muted"],
@@ -16,6 +25,14 @@ const statuses = {
 export function CreationQueue({ jobs, error, navigate, onRefresh }) {
   const [actionError, setActionError] = useState("");
   const [acting, setActing] = useState(null);
+  const [tab, setTab] = useState("all");
+  const activeTab = QUEUE_TABS[tab] ? tab : "all";
+  const tabOptions = Object.entries(QUEUE_TABS).map(([value, option]) => ({
+    value,
+    label: `${option.label} (${jobs.filter((job) => option.match(job.status)).length})`,
+    icon: option.icon,
+  }));
+  const visibleJobs = jobs.filter((job) => QUEUE_TABS[activeTab].match(job.status));
   const action = async (job, name, step) => {
     const key = `${job.type || "creation"}:${job.id}`;
     setActing(key); setActionError("");
@@ -31,9 +48,11 @@ export function CreationQueue({ jobs, error, navigate, onRefresh }) {
   return <aside className='rounded-2xl border border-dr-border bg-dr-surface-light p-4 lg:sticky lg:top-4 lg:self-start' aria-label='Creation queue'>
     <div className='flex items-center justify-between gap-2'><div><h2 className='text-lg font-semibold text-dr-text'>Creation queue</h2><p className='text-xs text-dr-text-muted'>Your jobs across all devices</p></div><button type='button' aria-label='Refresh queue' onClick={onRefresh} className='rounded-lg p-2 text-dr-text-muted hover:text-dr-accent'><ion-icon name='refresh-outline' className='text-xl' /></button></div>
     {(error || actionError) && <p role='alert' className='mt-3 text-sm text-dr-danger'>{actionError || error}</p>}
+    <div className='mt-3'><ContentTabs label='Creation queue status' value={activeTab} onChange={setTab} options={tabOptions} /></div>
     {!error && !jobs.length && <p className='mt-4 text-sm text-dr-text-muted'>No creation jobs yet.</p>}
-    <ol className='mt-3 max-h-[70vh] space-y-3 overflow-y-auto' aria-label='Creation jobs'>
-      {jobs.map((job) => {
+    {!error && jobs.length > 0 && !visibleJobs.length && <p className='mt-4 text-sm text-dr-text-muted'>No {QUEUE_TABS[activeTab].label.toLowerCase()} jobs.</p>}
+    {visibleJobs.length > 0 && <ol className='mt-3 max-h-[70vh] space-y-3 overflow-y-auto' aria-label='Creation jobs'>
+      {visibleJobs.map((job) => {
         const [label, icon, color] = statuses[job.status] || [job.status, "help-circle-outline", "text-dr-text-muted"];
         const narration = job.type === "narration";
         const audibleLink = job.type === "audible-link";
@@ -71,6 +90,6 @@ export function CreationQueue({ jobs, error, navigate, onRefresh }) {
           </div>
         </li>;
       })}
-    </ol>
+    </ol>}
   </aside>;
 }
