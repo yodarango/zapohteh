@@ -53,7 +53,7 @@ export function GardenText({ text = "", owner = false, markdown = false, interac
     mentions.forEach((mention, index) => {
       nodes.push(value.slice(previous, mention.start));
       const target = visibleResolved[`${mention.id}|${mention.part}`];
-      nodes.push(target ? badge(target, mention.part, `${key}-${index}`) : value.slice(mention.start, mention.end));
+      nodes.push(target ? badge(target, target.part_label || "reference", `${key}-${index}`) : <span key={`${key}-${index}`}>Reference unavailable</span>);
       previous = mention.end;
     });
     nodes.push(value.slice(previous));
@@ -77,7 +77,7 @@ export function GardenText({ text = "", owner = false, markdown = false, interac
       if (!reference) continue;
       nodes.push(value.slice(previous, match.index));
       const target = visibleResolved[`${reference.id}|${reference.part}`];
-      nodes.push(target ? badge(target, reference.part, `${key}-${match.index}`, interactive) : text.slice(reference.start, reference.end));
+      nodes.push(target ? badge(target, target.part_label || "reference", `${key}-${match.index}`, interactive) : <span key={`${key}-${match.index}`}>Reference unavailable</span>);
       previous = match.index + match[0].length;
     }
     nodes.push(value.slice(previous));

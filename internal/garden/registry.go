@@ -13,22 +13,36 @@ var ErrUnavailable = errors.New("reference unavailable")
 
 var ErrRetired = errors.New("source identity is retired")
 
+// KeyID is a decimal string so APIs never round signed BIGINT values in JS.
+type KeyID = string
+
+// These decimal IDs are stable protocol identities; database labels may be
+// renamed independently and are never used for dispatch.
+const (
+	KeyWhole      = "1"
+	KeyBody       = "2"
+	KeyQuote      = "3"
+	KeyCommentary = "4"
+)
+
 type sourceSpec struct {
 	fields map[string]bool
 	parts  map[string]bool
 }
 
 var sourceRegistry = map[string]sourceSpec{
-	"zapohteh/book":             {parts: map[string]bool{"whole": true}},
-	"zapohteh/lesson":           {parts: map[string]bool{"whole": true}},
-	"zapohteh/audible":          {parts: map[string]bool{"whole": true}},
-	"zapohteh/lesson_note":      {fields: map[string]bool{"body": true, "comment_text": true}, parts: map[string]bool{"whole": true, "body": true, "commentary": true}},
-	"zapohteh/book_note":        {fields: map[string]bool{"body": true, "comment_text": true}, parts: map[string]bool{"whole": true, "body": true, "commentary": true}},
-	"zapohteh/lesson_highlight": {fields: map[string]bool{"note": true}, parts: map[string]bool{"whole": true, "quote": true, "commentary": true}},
-	"zapohteh/book_excerpt":     {fields: map[string]bool{"comment_text": true}, parts: map[string]bool{"whole": true, "quote": true, "commentary": true}},
-	"bennana/annotation":        {fields: map[string]bool{"note": true}, parts: map[string]bool{"whole": true, "quote": true, "commentary": true}},
-	"bennana/passage":           {parts: map[string]bool{"whole": true}},
-	"pineapple/note":            {fields: map[string]bool{"body": true}, parts: map[string]bool{"whole": true, "body": true}},
+	"zapohteh/book":             {parts: map[string]bool{KeyWhole: true}},
+	"zapohteh/lesson":           {parts: map[string]bool{KeyWhole: true}},
+	"zapohteh/audible":          {parts: map[string]bool{KeyWhole: true}},
+	"zapohteh/lesson_note":      {fields: map[string]bool{"body": true, "comment_text": true}, parts: map[string]bool{KeyWhole: true, KeyBody: true, KeyCommentary: true}},
+	"zapohteh/book_note":        {fields: map[string]bool{"body": true, "comment_text": true}, parts: map[string]bool{KeyWhole: true, KeyBody: true, KeyCommentary: true}},
+	"zapohteh/lesson_highlight": {fields: map[string]bool{"note": true}, parts: map[string]bool{KeyWhole: true, KeyQuote: true, KeyCommentary: true}},
+	"zapohteh/book_excerpt":     {fields: map[string]bool{"comment_text": true}, parts: map[string]bool{KeyWhole: true, KeyQuote: true, KeyCommentary: true}},
+	"bennana/annotation":        {fields: map[string]bool{"note": true}, parts: map[string]bool{KeyWhole: true, KeyQuote: true, KeyCommentary: true}},
+	"bennana/passage":           {parts: map[string]bool{KeyWhole: true}},
+	"bennana/bible_book":        {parts: map[string]bool{KeyWhole: true}},
+	"zapohteh/author":           {parts: map[string]bool{KeyWhole: true}},
+	"pineapple/note":            {fields: map[string]bool{"body": true}, parts: map[string]bool{KeyWhole: true, KeyBody: true}},
 }
 
 // Identity is an app-owned, stable native record key. Callers must first verify
@@ -51,7 +65,10 @@ func (identity Identity) valid() bool {
 		return false
 	}
 	if identity.App == "bennana" && identity.SourceType == "passage" {
-		return validPassageKey(identity.SourceKey)
+		return validLegacyPassageKey(identity.SourceKey)
+	}
+	if identity.App == "bennana" && identity.SourceType == "bible_book" {
+		return canonicalBooks[identity.SourceKey]
 	}
 	id, err := strconv.ParseInt(identity.SourceKey, 10, 64)
 	return err == nil && id > 0 && strconv.FormatInt(id, 10) == identity.SourceKey
@@ -68,10 +85,19 @@ var canonicalBooks = func() map[string]bool {
 
 // PassageKey constructs an address from a verified canonical book ID. Verse 0
 // denotes chapter context. A range must be ordered and within one chapter.
-// The caller verifies the book's chapter and verse bounds using Bennana's
-// existing reference data; this function does not infer them from file content.
+// Coordinates are checked against the fixed canonical KJV count reference.
 func PassageKey(book string, chapter, verse, endVerse int) (string, error) {
 	if !canonicalBooks[book] || chapter <= 0 || verse < 0 || endVerse < 0 || (verse == 0 && endVerse != 0) || (endVerse != 0 && endVerse <= verse) {
+		return "", ErrUnavailable
+	}
+	var count int
+	for _, candidate := range BibleBooks {
+		if candidate.ID == book && chapter <= len(candidate.Verses) {
+			count = candidate.Verses[chapter-1]
+			break
+		}
+	}
+	if count == 0 || verse > count || endVerse > count {
 		return "", ErrUnavailable
 	}
 	selector := "chapter"
@@ -85,6 +111,14 @@ func PassageKey(book string, chapter, verse, endVerse int) (string, error) {
 }
 
 func validPassageKey(key string) bool {
+	return validPassageKeyWithBounds(key, true)
+}
+
+// Existing historical passages can contain coordinates that were accepted by
+// earlier releases. Preserve their identity but do not offer them as targets.
+func validLegacyPassageKey(key string) bool { return validPassageKeyWithBounds(key, false) }
+
+func validPassageKeyWithBounds(key string, bounds bool) bool {
 	parts := strings.Split(key, "/")
 	if len(parts) != 4 || parts[0] != "v1" {
 		return false
@@ -114,6 +148,12 @@ func validPassageKey(key string) bool {
 			}
 		}
 	}
-	canonical, err := PassageKey(book, chapter, verse, end)
-	return err == nil && canonical == key
+	if bounds {
+		canonical, err := PassageKey(book, chapter, verse, end)
+		return err == nil && canonical == key
+	}
+	if !canonicalBooks[book] || (verse == 0 && end != 0) || (end != 0 && end <= verse) {
+		return false
+	}
+	return true
 }

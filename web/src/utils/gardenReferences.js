@@ -1,8 +1,7 @@
 // Garden IDs are decimal strings: converting them to JavaScript numbers loses
 // precision for valid BIGINT values. Positions in this module are UTF-16 offsets.
 const MAX_ID = "9223372036854775807";
-const PARTS = new Set(["whole", "body", "quote", "commentary"]);
-const KINDS = new Set(["book", "course", "virtual", "audible", "note", "highlight", "verse"]);
+import { gardenTags } from "./gardenCatalog.js";
 const MAX_QUERY_LENGTH = 200;
 
 export function isGardenId(id) {
@@ -20,10 +19,10 @@ function escapedAt(text, position) {
 // UTF-8 byte positions. Never alter or normalize the original text.
 export function parseGardenReferences(text) {
   const references = [];
-  const marker = /@\[([1-9][0-9]{0,18})\|([a-z]{1,10})\]/g;
+  const marker = /@\[([1-9][0-9]{0,18})\|([1-9][0-9]{0,18})\]/g;
   let match;
   while ((match = marker.exec(text)) !== null) {
-    if (!escapedAt(text, match.index) && isGardenId(match[1]) && PARTS.has(match[2])) {
+    if (!escapedAt(text, match.index) && isGardenId(match[1]) && isGardenId(match[2])) {
       references.push({ id: match[1], part: match[2], start: match.index, end: marker.lastIndex });
     }
   }
@@ -57,9 +56,9 @@ export function gardenTriggerAtCaret(text, start, end = start) {
   if (parseGardenReferences(text).some((reference) => at >= reference.start && start <= reference.end)) return null;
   const value = text.slice(at + 1, start);
   if (value.length > MAX_QUERY_LENGTH || /[\r\n@[\]()]/u.test(value)) return null;
-  const command = /^([a-z]+)(?:\s+([\s\S]*))?$/iu.exec(value);
+  const command = /^([a-z0-9]+)(?:\s+([\s\S]*))?$/iu.exec(value);
   const commandKind = command?.[1].toLowerCase();
-  const kind = KINDS.has(commandKind) ? commandKind : "all";
+  const kind = gardenTags().some(tag => tag.name === `@${commandKind}`) ? commandKind : "all";
   const query = kind === "all" ? value : command[2] || "";
   return { start: at, end: start, kind, query };
 }

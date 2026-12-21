@@ -23,11 +23,21 @@ import (
 func Router() http.Handler {
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/garden/search", models.Authenticate(GardenSearch))
-	mux.HandleFunc("POST /api/garden/resolve", models.Authenticate(GardenResolve))
-	mux.HandleFunc("POST /api/garden/identities/lookup", models.Authenticate(GardenIdentityLookup))
-	mux.HandleFunc("POST /api/garden/backlinks", models.Authenticate(GardenBacklinks))
-	mux.HandleFunc("POST /api/garden/passages/ensure", models.Authenticate(GardenEnsurePassage))
+	mux.HandleFunc("GET /api/garden/tags", gardenAuthenticate(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		labels, err := garden.KeyLabels(r.Context(), RouterConfig.DB.Conn)
+		if err != nil {
+			gardenError(w, 500, "Catalog unavailable")
+			return
+		}
+		gardenSuccess(w, map[string]any{"tags": garden.Tags(), "keys": labels})
+	}))
+	mux.HandleFunc("POST /api/garden/search", gardenAuthenticate(GardenSearch))
+	mux.HandleFunc("POST /api/garden/resolve", gardenAuthenticate(GardenResolve))
+	mux.HandleFunc("POST /api/garden/identities/lookup", gardenAuthenticate(GardenIdentityLookup))
+	mux.HandleFunc("POST /api/garden/backlinks", gardenAuthenticate(GardenBacklinks))
+	mux.HandleFunc("POST /api/garden/passages/ensure", gardenAuthenticate(GardenEnsurePassage))
 	mux.HandleFunc("GET /api/authors", models.Authenticate(SearchAuthors))
 	mux.HandleFunc("GET /api/users", models.Authenticate(ListUsers))
 	mux.HandleFunc("GET /api/content-filters/{kind}", models.Authenticate(ContentFiltersHandler))

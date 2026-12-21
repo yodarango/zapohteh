@@ -23,6 +23,21 @@ import (
 
 var gardenChapterReference = regexp.MustCompile(`^(.+?)\s+([1-9][0-9]{0,2})$`)
 
+func gardenAuthenticate(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		header := r.Header.Get("Authorization")
+		if !strings.HasPrefix(header, "Bearer ") || strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")) == "" {
+			gardenError(w, http.StatusUnauthorized, "Authentication required")
+			return
+		}
+		if _, err := models.VerifyToken(strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))); err != nil {
+			gardenError(w, http.StatusUnauthorized, "Authentication required")
+			return
+		}
+		models.Authenticate(next)(w, r)
+	}
+}
+
 func gardenBook(raw string) *gardenBibleBook {
 	normalize := func(value string) string {
 		return strings.Join(strings.Fields(strings.ToLower(strings.ReplaceAll(value, ".", ""))), " ")
@@ -199,9 +214,7 @@ func GardenSearch(w http.ResponseWriter, r *http.Request) {
 	if body.Limit == 0 {
 		body.Limit = 20
 	}
-	switch body.Kind {
-	case "all", "book", "course", "virtual", "audible", "note", "highlight", "verse":
-	default:
+	if !garden.ValidSearchKind(body.Kind) {
 		gardenError(w, 400, "Invalid search")
 		return
 	}
@@ -240,40 +253,17 @@ func GardenSearch(w http.ResponseWriter, r *http.Request) {
 	var next *string
 	if len(items) > body.Limit {
 		items = items[:body.Limit]
-		cursor := gardenCursor(user, body.Query, body.Kind, items[len(items)-1].ID)
+		cursor := gardenCursor(user, body.Query, body.Kind, strconv.FormatInt(before+int64(len(items)), 10))
 		next = &cursor
 	}
 	output := make([]any, 0, len(items)+1)
-	if body.Kind == "verse" && (body.Cursor == nil || *body.Cursor == "") {
-		candidate, key := gardenChapterCandidate(body.Query)
-		if candidate != nil {
-			var existing int64
-			err := RouterConfig.DB.Conn.QueryRowContext(r.Context(), `SELECT id FROM garden_neurons WHERE user_id=? AND app='bennana' AND source_type='passage' AND source_key=?`, user, []byte(key)).Scan(&existing)
-			if errors.Is(err, sql.ErrNoRows) {
-				output = append(output, candidate)
-			} else if err != nil {
-				gardenError(w, 500, "Could not search references")
-				return
-			}
-		}
-	}
-	if len(output) > 0 && len(items) >= body.Limit {
-		items = items[:body.Limit-1]
-		last := "0"
-		if len(items) > 0 {
-			last = items[len(items)-1].ID
-		}
-		cursor := gardenCursor(user, body.Query, body.Kind, last)
-		next = &cursor
-	}
 	for _, item := range items {
 		output = append(output, item)
 	}
 	gardenSuccess(w, map[string]any{"items": output, "next_cursor": next})
 }
 
-// Only chapter coordinates are currently supported: no reliable verse-bound
-// table is available in the shared deployment, so verse requests fail closed.
+// Garden validates canonical coordinates before an identity is registered.
 func GardenEnsurePassage(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Book     string `json:"book"`
@@ -286,14 +276,19 @@ func GardenEnsurePassage(w http.ResponseWriter, r *http.Request) {
 	}
 	owner := libraryUser(r)
 	book := gardenBook(body.Book)
-	if len(body.Book) > 100 || book == nil || body.Chapter < 1 || body.Chapter > book.Chapters || body.Verse != 0 || body.EndVerse != 0 {
+	if len(body.Book) > 100 || book == nil || body.EndVerse != 0 || (body.Chapter == 0 && body.Verse != 0) {
 		gardenError(w, 400, "Passage is unavailable or not supported")
 		return
 	}
-	key, err := garden.PassageKey(book.ID, body.Chapter, 0, 0)
-	if err != nil {
-		gardenError(w, 400, "Passage is unavailable or not supported")
-		return
+	kind, key := "bible_book", book.ID
+	if body.Chapter != 0 {
+		kind = "passage"
+		var err error
+		key, err = garden.PassageKey(book.ID, body.Chapter, body.Verse, 0)
+		if err != nil {
+			gardenError(w, 400, "Passage is unavailable or not supported")
+			return
+		}
 	}
 	tx, err := RouterConfig.DB.Conn.BeginTx(r.Context(), nil)
 	if err != nil {
@@ -301,7 +296,7 @@ func GardenEnsurePassage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	id, err := garden.EnsureSource(r.Context(), tx, garden.Identity{UserID: int64(owner), App: "bennana", SourceType: "passage", SourceKey: key})
+	id, err := garden.EnsureSource(r.Context(), tx, garden.Identity{UserID: int64(owner), App: "bennana", SourceType: kind, SourceKey: key})
 	if errors.Is(err, garden.ErrRetired) || errors.Is(err, garden.ErrUnavailable) {
 		gardenError(w, 404, "Reference unavailable")
 		return
@@ -314,7 +309,14 @@ func GardenEnsurePassage(w http.ResponseWriter, r *http.Request) {
 		gardenError(w, 500, "Could not save reference")
 		return
 	}
-	gardenSuccess(w, map[string]string{"id": strconv.FormatInt(id, 10), "part": "whole", "label": fmt.Sprintf("%s %d", book.Name, body.Chapter)})
+	label := book.Name
+	if body.Chapter > 0 {
+		label += fmt.Sprintf(" %d", body.Chapter)
+	}
+	if body.Verse > 0 {
+		label += fmt.Sprintf(":%d", body.Verse)
+	}
+	gardenSuccess(w, map[string]string{"id": strconv.FormatInt(id, 10), "part": garden.KeyWhole, "label": label})
 }
 
 func GardenResolve(w http.ResponseWriter, r *http.Request) {
@@ -336,11 +338,8 @@ func GardenResolve(w http.ResponseWriter, r *http.Request) {
 	seen := make(map[int64]bool)
 	for _, target := range body.Targets {
 		id, valid := gardenID(target.ID)
-		switch target.Part {
-		case "whole", "body", "quote", "commentary":
-		default:
-			valid = false
-		}
+		_, validPart := gardenID(target.Part)
+		valid = valid && validPart
 		if !valid {
 			gardenError(w, 400, "Invalid reference")
 			return
@@ -352,6 +351,11 @@ func GardenResolve(w http.ResponseWriter, r *http.Request) {
 	}
 	userDB := gardenPickerConn{DB: RouterConfig.DB.Conn, UserID: user}
 	items, err := userDB.ResolveGarden(r.Context(), ids)
+	if err != nil {
+		gardenError(w, 500, "Could not resolve references")
+		return
+	}
+	labels, err := garden.KeyLabels(r.Context(), RouterConfig.DB.Conn)
 	if err != nil {
 		gardenError(w, 500, "Could not resolve references")
 		return
@@ -369,6 +373,7 @@ func GardenResolve(w http.ResponseWriter, r *http.Request) {
 		}
 		entry := map[string]any{"id": target.ID, "part": target.Part, "available": exists && available}
 		if exists && available {
+			entry["part_label"] = labels[target.Part]
 			entry["label"] = item.Label
 			entry["app"] = item.App
 			entry["type"] = item.Type
@@ -419,8 +424,9 @@ func GardenIdentityLookup(w http.ResponseWriter, r *http.Request) {
 		if found, ok := lookedUp[lookupKey]; ok {
 			ids[i] = found
 		} else {
-			err := RouterConfig.DB.Conn.QueryRowContext(r.Context(), `SELECT id FROM garden_neurons WHERE user_id=? AND app=? AND source_type=? AND source_key=? AND deleted_at IS NULL`, owner, item.App, item.Type, []byte(item.Key)).Scan(&ids[i])
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			id, err := garden.LookupIdentity(r.Context(), RouterConfig.DB.Conn, garden.Identity{UserID: int64(owner), App: item.App, SourceType: item.Type, SourceKey: item.Key})
+			ids[i] = id
+			if err != nil && !errors.Is(err, garden.ErrUnavailable) {
 				gardenError(w, 500, "Could not look up references")
 				return
 			}
@@ -521,12 +527,17 @@ func GardenBacklinks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := make([]map[string]any, 0, len(edges))
+	labels, err := garden.KeyLabels(r.Context(), RouterConfig.DB.Conn)
+	if err != nil {
+		gardenError(w, 500, "Could not load references")
+		return
+	}
 	for _, edge := range edges {
 		item, ok := items[edge.SourceID]
 		if !ok {
 			continue
 		}
-		entry := map[string]any{"id": item.ID, "app": item.App, "type": item.Type, "label": item.Label, "field": edge.Field, "target_part": edge.Part}
+		entry := map[string]any{"id": item.ID, "app": item.App, "type": item.Type, "label": item.Label, "field": edge.Field, "target_part": edge.Part, "target_part_label": labels[edge.Part]}
 		destination, err := gardenDestination(r.Context(), owner, item)
 		if err != nil {
 			gardenError(w, 500, "Could not load references")

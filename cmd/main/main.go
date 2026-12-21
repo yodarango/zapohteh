@@ -92,6 +92,17 @@ func gardenCommand(args []string) error {
 		return fmt.Errorf("usage: server garden check|verify|register --apply")
 	}
 	mode := args[1]
+	if mode == "reset-preview" || mode == "reset-apply" {
+		if len(args) != 2 {
+			return fmt.Errorf("invalid reset command")
+		}
+		conn, err := db.DBConnection()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		return garden.ResetLegacyLinks(context.Background(), conn, mode == "reset-apply", os.Stdout)
+	}
 	if mode == "register" {
 		if len(args) != 3 || args[2] != "--apply" {
 			return fmt.Errorf("registration requires --apply")
