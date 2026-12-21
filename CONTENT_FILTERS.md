@@ -6,7 +6,8 @@ Examples: `status: in progress, author: a`, `subject: science`, and
 `YYYY`, `YYYY-MM`, or `YYYY-MM-DD` format, in the viewer's local timezone.
 Author and title filters match text within their respective fields. Subject filters include
 subsubjects. Supported statuses include `not started`, `in progress`, `complete`,
-and `incomplete`. Unqualified text searches titles and authors.
+and `incomplete`; Books also accept `review` for books that still need review.
+Unqualified text searches titles and authors.
 Filter keys are suggested as you type; select one with the mouse or with the
 arrow keys and Enter or Tab. Filter values remain free-form.
 

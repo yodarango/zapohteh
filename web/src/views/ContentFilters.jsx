@@ -3,14 +3,12 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Button, Input, Modal } from "@ds";
 import { CategoryTree } from "@components/shared/CategoryTree";
 
-import { CONTENT_FILTER_KEYS, contentFilterKey, parseContentFilters, parseContentSorts } from "./contentFilterUtils";
-
-const STATUS_OPTIONS = ["Complete", "In progress", "Not started", "Incomplete"];
+import { CONTENT_FILTER_KEYS, STATUS_OPTIONS, contentFilterKey, parseContentFilters, parseContentSorts } from "./contentFilterUtils";
 const SORT_FIELDS = ["created", "started", "finished", "last read", "name", "author"];
 const SORT_DIRECTIONS = [{ value: "asc", label: "Ascending" }, { value: "desc", label: "Descending" }];
 const normalized = (text) => String(text || "").trim().toLocaleLowerCase();
 
-export function ContentFilters({ value, onChange, label = "Filter content", allowSort = false, subjects = [], shelves = [], selecting = false, onToggleSelecting }) {
+export function ContentFilters({ value, onChange, label = "Filter content", allowSort = false, subjects = [], shelves = [], statusOptions = STATUS_OPTIONS, selecting = false, onToggleSelecting }) {
   const inputRef = useRef(null);
   const selectionRef = useRef(null);
   const subjectRangeRef = useRef(null);
@@ -55,8 +53,8 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
   const valueOptions = [];
   if (!inKey && !subjectOpen) {
     if (activeKey === "status") {
-      const matching = STATUS_OPTIONS.filter((option) => !valueFragment || normalized(option).includes(valueFragment));
-      for (const option of matching.length ? matching : STATUS_OPTIONS) {
+      const matching = statusOptions.filter((option) => !valueFragment || normalized(option).includes(valueFragment));
+      for (const option of matching.length ? matching : statusOptions) {
         valueOptions.push({ id: `status-${option}`, label: option, selected: valueFragment === normalized(option), onSelect: () => applySegmentValue(option, false) });
       }
     } else if (activeKey === "sort" && allowSort && chosenSortField) {

@@ -1,6 +1,7 @@
 import { descendantIds } from "./library/libraryApi";
 
 export const CONTENT_FILTER_KEYS = ["created", "started", "finished", "subject", "shelf", "title", "author", "status"];
+export const STATUS_OPTIONS = ["Complete", "In progress", "Not started", "Incomplete"];
 
 const keys = {
   "date created": "created", created: "created",
@@ -52,6 +53,7 @@ export function matchesContentFilters(item, filters, subjects = [], { allowSort 
       if (["in progress", "started"].includes(status)) return !item.isRead && !!item.started;
       if (["not started", "unstarted"].includes(status)) return !item.isRead && !item.started;
       if (["incomplete", "not complete", "unread"].includes(status)) return !item.isRead;
+      if (["review", "needs review", "review required", "to review"].includes(status)) return !!item.reviewRequired;
       return false;
     }
     const date = { created: item.createdAt, started: item.startedAt, finished: item.finishedAt }[key];

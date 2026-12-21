@@ -14,9 +14,10 @@ import { useContentFilters } from "../useContentFilters";
 import { FilterSyncStatus } from "../FilterSyncStatus";
 import { ContentFilters, ContentTabs } from "../ContentFilters";
 import { BulkActions } from "../BulkActions";
-import { matchesContentFilters, parseContentFilters, parseContentSorts, sortContentItems } from "../contentFilterUtils";
+import { STATUS_OPTIONS, matchesContentFilters, parseContentFilters, parseContentSorts, sortContentItems } from "../contentFilterUtils";
 
 const empty = { books: [], categories: [], lists: [], shelves: [], icons: [] };
+const BOOK_STATUS_OPTIONS = [...STATUS_OPTIONS, "Review"];
 const cardIconButton = "inline-flex h-9 w-9 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light";
 const cardDeleteButton = "inline-flex h-9 w-9 items-center justify-center rounded-lg text-dr-danger hover:bg-dr-danger/10";
 
@@ -279,7 +280,7 @@ export function LibraryView() {
                 })),
               ]}
             />
-            <ContentFilters label='Filter books' value={query} onChange={setQuery} subjects={data.categories} shelves={data.shelves} allowSort selecting={selection.selecting} onToggleSelecting={selection.toggleSelecting} />
+            <ContentFilters label='Filter books' value={query} onChange={setQuery} subjects={data.categories} shelves={data.shelves} statusOptions={BOOK_STATUS_OPTIONS} allowSort selecting={selection.selecting} onToggleSelecting={selection.toggleSelecting} />
             <p className='text-xs text-dr-text-muted'>
               {filtered.length} {filtered.length === 1 ? "book" : "books"} shown
             </p>
