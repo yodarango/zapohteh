@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { ContentRating, CompletionButton, ContentCardBadge, ContentCardLinks, ContentDuration, useContentCardLinks, SubjectTagMarquee, useContentSelection } from "@components/shared";
 import { Link } from "react-router-dom";
 import {
@@ -26,6 +26,7 @@ import { FilterSyncStatus } from "../FilterSyncStatus";
 import { ContentFilters, ContentTabs } from "../ContentFilters";
 import { BulkActions } from "../BulkActions";
 import { matchesContentFilters, parseContentFilters, parseContentSorts, sortContentItems } from "../contentFilterUtils";
+import { bulkStatusPatch, revertPatch } from "../bulkChanges";
 
 // Soft background tints rotated across the course cards to echo the reference
 // design's colorful thumbnails.
@@ -242,6 +243,7 @@ export const CoursesView = ({ virtuals = false }) => {
     loading,
     error,
     refetch: refetchCourses,
+    setData: setCoursesData,
   } = useGet({
     url: searchUrl,
   });
@@ -274,8 +276,13 @@ export const CoursesView = ({ virtuals = false }) => {
     loading: sharedLoading,
     error: sharedError,
     refetch: refetchShared,
+    setData: setSharedData,
   } = useGet({ url: `${API_GET_SHARED_COURSES}?library=${library}`, avoidFirstFetch: true });
   const sharedCourses = useMemo(() => sharedData || [], [sharedData]);
+  const coursesRef = useRef(courses);
+  coursesRef.current = courses;
+  const sharedRef = useRef(sharedCourses);
+  sharedRef.current = sharedCourses;
 
   // fetch the shared list the first time the Shared tab is opened
   useEffect(() => {
@@ -325,6 +332,51 @@ export const CoursesView = ({ virtuals = false }) => {
   const sorts = sortClauses.some((sort) => sort.field) ? sortClauses : filters.sortBy === "title" ? [{ field: "name", direction: "asc" }] : filters.sortBy === "created" ? [{ field: "createdAt", direction: "desc" }] : defaultSort;
   const sortedCourses = sortContentItems(filterCourses(courses), sorts);
   const filteredShared = sortContentItems(filterCourses(sharedCourses), sorts);
+
+  // Applies a bulk action optimistically to the local course lists and read overrides,
+  // returning a function that reverts just this item if its request fails.
+  const applyCourseOptimistic = (item, change) => {
+    if (!change) return undefined;
+    const same = (course) => (item.databaseId ? String(course.databaseId) === String(item.databaseId) : String(course.id) === String(item.id));
+    const mapList = (setter, transform) => setter((current) => (Array.isArray(current) ? current.map(transform) : current));
+    if (change.action === "delete") {
+      const inOwn = coursesRef.current.some(same);
+      const inShared = sharedRef.current.some(same);
+      setCoursesData((current) => (Array.isArray(current) ? current.filter((course) => !same(course)) : current));
+      setSharedData((current) => (Array.isArray(current) ? current.filter((course) => !same(course)) : current));
+      return () => {
+        if (inOwn) setCoursesData((current) => (Array.isArray(current) && !current.some(same) ? [item, ...current] : current));
+        if (inShared) setSharedData((current) => (Array.isArray(current) && !current.some(same) ? [item, ...current] : current));
+      };
+    }
+    let patch = null;
+    let override = null;
+    if (change.action === "status") {
+      patch = bulkStatusPatch(item, change.status, "readingStarted");
+      override = { completed: change.status === "complete", finishedAt: change.status === "complete" ? patch.finishedAt : null };
+    } else if (change.action === "subjects") {
+      patch = { subjects: change.subjectIds.map((id) => subjects.find((subject) => subject.id === id)).filter(Boolean) };
+    } else {
+      return undefined;
+    }
+    const apply = (course) => (same(course) ? { ...course, ...patch } : course);
+    mapList(setCoursesData, apply);
+    mapList(setSharedData, apply);
+    const restore = revertPatch(item, patch);
+    const keys = [item.databaseId ? `id:${item.databaseId}` : null, item.id ? `topic:${item.id}` : null].filter(Boolean);
+    const setOverride = (value) => setReadOverrides((current) => {
+      const next = { ...current };
+      for (const key of keys) next[key] = value;
+      return next;
+    });
+    if (override) setOverride(override);
+    return () => {
+      const undo = (course) => (same(course) ? { ...course, ...restore } : course);
+      mapList(setCoursesData, undo);
+      mapList(setSharedData, undo);
+      if (override) setOverride({ completed: !!item.isRead, finishedAt: item.finishedAt || null });
+    };
+  };
 
   useEffect(() => {
     if (error) {
@@ -379,7 +431,7 @@ export const CoursesView = ({ virtuals = false }) => {
             >
               <ion-icon name='add-outline' className='text-2xl' aria-hidden='true' />
             </Link>
-            {selection.selecting && selection.selected.size > 0 && <BulkActions entity='courses' items={selectedCourses} subjects={subjects} onComplete={() => { selection.finish(); refetchCourses(); if (activeTab === "shared") refetchShared(); }} />}
+            {selection.selecting && selection.selected.size > 0 && <BulkActions entity='courses' items={selectedCourses} subjects={subjects} onOptimisticChange={applyCourseOptimistic} onComplete={() => selection.finish()} />}
           </div>
           <p className='text-sm text-dr-text-muted'>
             {virtuals ? "Read and annotate your imported PDFs and web articles." : "Your AI-generated lessons."}

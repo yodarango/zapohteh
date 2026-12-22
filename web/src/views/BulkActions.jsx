@@ -46,7 +46,7 @@ const entityLabel = (entity, count) => {
   return `${count} ${name}${count === 1 ? "" : "s"}`;
 };
 
-export function BulkActions({ entity, items, subjects = [], lists = [], shelves = [], onComplete }) {
+export function BulkActions({ entity, items, subjects = [], lists = [], shelves = [], onComplete, onOptimisticChange }) {
   const { showToast } = useAppContext();
   const [modal, setModal] = useState("");
   const [busy, setBusy] = useState(false);
@@ -55,15 +55,35 @@ export function BulkActions({ entity, items, subjects = [], lists = [], shelves 
   const [selectedShelf, setSelectedShelf] = useState(null);
   const closeModal = () => { if (busy) return; setModal(""); setError(""); setSelectedShelf(null); };
 
-  const run = async (operation, successMessage) => {
+  const notifyStatus = (item, status) => {
+    const kind = entity === "books" ? "book" : entity === "audibles" ? "audible" : (isVirtualSource(item.source) ? "virtual" : "course");
+    const id = entity === "courses" ? item.databaseId : item.id;
+    window.dispatchEvent(new CustomEvent("asset-completion-saved", {
+      detail: {
+        kind,
+        id: id ?? undefined,
+        ...(entity === "courses" ? { topic: item.id } : {}),
+        completed: status === "complete",
+        started: status !== "not-started",
+        firstCompletion: false,
+      },
+    }));
+  };
+
+  const run = async (operation, successMessage, changeFor) => {
     if (busy || !items.length) return;
     setBusy(true);
     setError("");
     const failures = [];
     for (const item of items) {
+      const change = changeFor?.(item);
+      let revert;
       try {
+        revert = onOptimisticChange?.(item, change);
         await operation(item);
+        if (change?.action === "status") notifyStatus(item, change.status);
       } catch (err) {
+        revert?.();
         failures.push(err);
       }
     }
@@ -85,32 +105,34 @@ export function BulkActions({ entity, items, subjects = [], lists = [], shelves 
     if (entity === "books") return apiRequest(`${API_LIBRARY}/books/${item.id}`, { method: "DELETE" });
     if (entity === "audibles") return apiRequest(`${API_BASE}/audibles/${item.id}`, { method: "DELETE" });
     return apiRequest(`${API_BASE}/courses/${encodeURIComponent(item.id)}`, { method: "DELETE" });
-  }, (count) => `${entityLabel(entity, count)} deleted.`);
+  }, (count) => `${entityLabel(entity, count)} deleted.`, () => ({ action: "delete" }));
 
   const applyStatus = (status) => run((item) => {
     const method = status === "complete" ? "PUT" : status === "in-progress" ? "PATCH" : "DELETE";
     return apiRequest(completionPath(entity, item), { method });
-  }, (count) => `Status updated for ${entityLabel(entity, count)}.`);
+  }, (count) => `Status updated for ${entityLabel(entity, count)}.`, () => ({ action: "status", status }));
 
-  const applySubjects = () => run((item) => {
+  const applySubjects = () => {
     const ids = [...subjectSelection];
-    if (entity === "books") return apiRequest(`${API_LIBRARY}/books/${item.id}`, { method: "PUT", body: bookPayload(item, { categoryIds: ids }) });
-    if (entity === "audibles") return apiRequest(`${API_BASE}/audibles/${item.id}`, { method: "PUT", body: JSON.stringify({ title: item.title, author: item.author || "", materialType: item.materialType, subjectIds: ids }) });
-    return apiRequest(`${API_BASE}/courses/${encodeURIComponent(item.id)}`, {
-      method: "PUT",
-      body: JSON.stringify({
-        title: item.name,
-        language: item.language || "",
-        ...(isVirtualSource(item.source) ? { materialType: item.materialType, author: item.author || "" } : {}),
-        subjectIds: ids,
-      }),
-    });
-  }, (count) => `Subjects updated for ${entityLabel(entity, count)}.`);
+    return run((item) => {
+      if (entity === "books") return apiRequest(`${API_LIBRARY}/books/${item.id}`, { method: "PUT", body: bookPayload(item, { categoryIds: ids }) });
+      if (entity === "audibles") return apiRequest(`${API_BASE}/audibles/${item.id}`, { method: "PUT", body: JSON.stringify({ title: item.title, author: item.author || "", materialType: item.materialType, subjectIds: ids }) });
+      return apiRequest(`${API_BASE}/courses/${encodeURIComponent(item.id)}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          title: item.name,
+          language: item.language || "",
+          ...(isVirtualSource(item.source) ? { materialType: item.materialType, author: item.author || "" } : {}),
+          subjectIds: ids,
+        }),
+      });
+    }, (count) => `Subjects updated for ${entityLabel(entity, count)}.`, () => ({ action: "subjects", subjectIds: ids }));
+  };
 
   const applyList = (listId) => run((item) => apiRequest(`${API_LIBRARY}/books/${item.id}`, {
     method: "PUT",
     body: bookPayload(item, { listIds: listId ? [listId] : [] }),
-  }), (count) => `${entityLabel("books", count)} moved.`);
+  }), (count) => `${entityLabel("books", count)} moved.`, () => ({ action: "lists", listIds: listId ? [listId] : [] }));
 
   const applyShelf = (shelfId, shelfSectionId = null) => {
     const shelf = shelves.find((item) => item.id === shelfId);
@@ -121,7 +143,7 @@ export function BulkActions({ entity, items, subjects = [], lists = [], shelves 
     return run((item) => apiRequest(`${API_LIBRARY}/books/${item.id}`, {
       method: "PUT",
       body: bookPayload(item, { shelfId, shelfSectionId }),
-    }), (count) => `${entityLabel("books", count)} moved.`);
+    }), (count) => `${entityLabel("books", count)} moved.`, () => ({ action: "shelf", shelfId, shelfSectionId }));
   };
 
   const chooseShelf = (shelf) => {
@@ -185,7 +207,7 @@ export function BulkActions({ entity, items, subjects = [], lists = [], shelves 
       {selectedShelf ? <>
         <div className='mb-4 flex items-center justify-center gap-2'>
           <button type='button' disabled={busy} onClick={() => { setError(""); setSelectedShelf(null); }} aria-label='Back to shelves' title='Back to shelves' className='rounded-lg p-1 text-dr-accent hover:bg-dr-accent-light disabled:opacity-50'><ion-icon name='chevron-back-outline' className='text-lg' aria-hidden='true' /></button>
-          <p className='text-center text-sm text-dr-text-muted'>Choose a section in <span className='font-semibold text-dr-text'>{selectedShelf.name}</span>.</p>
+          <p className='flex items-center gap-2 text-center text-sm text-dr-text-muted'><ion-icon name={selectedShelf.icon || "library-outline"} style={{ color: selectedShelf.color || "#2f6bff" }} className='shrink-0 text-lg' aria-hidden='true' />Choose a section in <span className='font-semibold text-dr-text'>{selectedShelf.name}</span>.</p>
         </div>
         <div className='mx-auto flex max-w-sm flex-col gap-2'>
           {(selectedShelf.sections || []).map((section) => <button key={section.id} type='button' disabled={busy} onClick={() => applyShelf(selectedShelf.id, section.id)} className={optionButton}>{section.name}</button>)}
@@ -193,7 +215,7 @@ export function BulkActions({ entity, items, subjects = [], lists = [], shelves 
       </> : <>
         <p className='mb-4 text-center text-sm text-dr-text-muted'>Move {entityLabel("books", items.length)} to a shelf. Shelves with sections ask you to choose a section next.</p>
         {shelves.length ? <div className='mx-auto flex max-w-sm flex-col gap-2'>
-          {shelves.map((shelf) => <button key={shelf.id} type='button' disabled={busy} onClick={() => chooseShelf(shelf)} className={`${optionButton} flex items-center justify-between gap-2`}><span>{shelf.name}</span>{(shelf.sections || []).length ? <ion-icon name='chevron-forward-outline' aria-hidden='true' /> : null}</button>)}
+          {shelves.map((shelf) => <button key={shelf.id} type='button' disabled={busy} onClick={() => chooseShelf(shelf)} className={`${optionButton} flex items-center justify-between gap-2`}><span className='flex min-w-0 items-center gap-2'><ion-icon name={shelf.icon || "library-outline"} style={{ color: shelf.color || "#2f6bff" }} className='shrink-0 text-lg' aria-hidden='true' /><span className='truncate'>{shelf.name}</span></span>{(shelf.sections || []).length ? <ion-icon name='chevron-forward-outline' aria-hidden='true' /> : null}</button>)}
         </div> : <p className='text-center text-sm text-dr-text-muted'>No shelves yet. Create a shelf in My Library first.</p>}
       </>}
       {busy && <p role='status' className='mt-4 text-center text-sm text-dr-text-muted'>Moving…</p>}

@@ -78,5 +78,5 @@ export function useGet(props) {
     return () => controller.abort();
   }, [url, fetchTrigger, ...dependencies]);
 
-  return { data, loading, error, refetch };
+  return { data, loading, error, refetch, setData };
 }

@@ -10,6 +10,7 @@ import { FilterSyncStatus } from "../FilterSyncStatus";
 import { ContentFilters, ContentTabs } from "../ContentFilters";
 import { BulkActions } from "../BulkActions";
 import { matchesContentFilters, parseContentFilters, parseContentSorts, sortContentItems } from "../contentFilterUtils";
+import { bulkStatusPatch, revertPatch } from "../bulkChanges";
 
 const assetUrl = (path) => path?.startsWith("/data/") ? `${API_BASE.replace(/\/api\/?$/, "")}${path}` : path;
 
@@ -36,13 +37,26 @@ export function AudiblesView() {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const { values: filters, update: updateFilter, ready: filtersReady, error: filterError, retry: retryFilters } = useContentFilters("audibles", { query: "" });
   const selection = useContentSelection();
-  const [reload, setReload] = useState(0);
   const [activeTab, setActiveTab] = useState("all");
   const query = typeof filters.query === "string" ? filters.query : "";
   const { data: subjectsData, error: subjectsError } = useGet({ url: API_GET_SUBJECTS });
   const subjects = Array.isArray(subjectsData) ? subjectsData : [];
   const parsed = parseContentFilters(query);
   const sortClauses = parseContentSorts(parsed);
+  const applyAudibleOptimistic = (item, change) => {
+    const id = String(item.id);
+    if (change.action === "delete") {
+      setItems((current) => current.filter((entry) => String(entry.id) !== id));
+      return () => setItems((current) => (current.some((entry) => String(entry.id) === id) ? current : [item, ...current]));
+    }
+    const patch = change.action === "status" ? bulkStatusPatch(item, change.status, "listeningStarted")
+      : change.action === "subjects" ? { subjectIds: change.subjectIds }
+        : null;
+    if (!patch) return undefined;
+    setItems((current) => current.map((entry) => (String(entry.id) === id ? { ...entry, ...patch } : entry)));
+    const restore = revertPatch(item, patch);
+    return () => setItems((current) => current.map((entry) => (String(entry.id) === id ? { ...entry, ...restore } : entry)));
+  };
   const filteredItems = sortContentItems(
     items
       .map((item) => ({ ...item, name: item.title }))
@@ -55,7 +69,7 @@ export function AudiblesView() {
     setLoading(true);
     audibleRequest("", { signal: controller.signal }).then(setItems).catch((err) => { if (err.name !== "AbortError") setError(err.message); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [reload]);
+  }, []);
   useEffect(() => {
     const sync = (event) => {
       if (event.detail.kind !== "audible") return;
@@ -78,7 +92,7 @@ export function AudiblesView() {
   if (!filtersReady) return filterError ? <FilterSyncStatus error={filterError} retry={retryFilters} /> : <p role='status' className='py-12 text-center text-dr-text-muted'>Loading saved filters…</p>;
   const selectedAudibles = items.filter((item) => selection.selected.has(String(item.id)));
   return <main className='mx-auto max-w-7xl p-5 sm:p-8'>
-    <header className='mb-6 flex items-center gap-2'><h1 className='text-2xl font-bold text-dr-text'>Audibles</h1><Link to={`${ROUTE_CREATE}/audibles`} aria-label='Add audible' title='Add audible' className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light'><ion-icon name='add-outline' className='text-2xl' aria-hidden='true' /></Link>{selection.selecting && selection.selected.size > 0 && <BulkActions entity='audibles' items={selectedAudibles} subjects={subjects} onComplete={() => { selection.finish(); setReload((value) => value + 1); }} />}</header>
+    <header className='mb-6 flex items-center gap-2'><h1 className='text-2xl font-bold text-dr-text'>Audibles</h1><Link to={`${ROUTE_CREATE}/audibles`} aria-label='Add audible' title='Add audible' className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light'><ion-icon name='add-outline' className='text-2xl' aria-hidden='true' /></Link>{selection.selecting && selection.selected.size > 0 && <BulkActions entity='audibles' items={selectedAudibles} subjects={subjects} onOptimisticChange={applyAudibleOptimistic} onComplete={() => selection.finish()} />}</header>
     <div className='mb-4'><ContentTabs label='Audible types' value={activeTab} onChange={setActiveTab} options={AUDIBLE_TABS} /></div>
     <div className='mb-4'><ContentFilters label='Filter audibles' value={query} onChange={(value) => updateFilter("query", value)} subjects={subjects} allowSort selecting={selection.selecting} onToggleSelecting={selection.toggleSelecting} /></div>
     <FilterSyncStatus error={filterError} retry={retryFilters} />

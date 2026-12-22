@@ -15,6 +15,7 @@ import { FilterSyncStatus } from "../FilterSyncStatus";
 import { ContentFilters, ContentTabs } from "../ContentFilters";
 import { BulkActions } from "../BulkActions";
 import { STATUS_OPTIONS, matchesContentFilters, parseContentFilters, parseContentSorts, sortContentItems } from "../contentFilterUtils";
+import { bulkStatusPatch, revertPatch } from "../bulkChanges";
 
 const empty = { books: [], categories: [], lists: [], shelves: [], icons: [] };
 const BOOK_STATUS_OPTIONS = [...STATUS_OPTIONS, "Review"];
@@ -96,6 +97,23 @@ export function LibraryView() {
     setEditor(null);
     setNotice("Saved to My Library.");
     load();
+  };
+  // Applies a bulk action optimistically to the local list and returns an undo function.
+  const applyBookOptimistic = (item, change) => {
+    const id = String(item.id);
+    if (change.action === "delete") {
+      setData((current) => ({ ...current, books: current.books.filter((book) => String(book.id) !== id) }));
+      return () => setData((current) => (current.books.some((book) => String(book.id) === id) ? current : { ...current, books: [item, ...current.books] }));
+    }
+    const patch = change.action === "status" ? bulkStatusPatch(item, change.status, "readingStarted")
+      : change.action === "subjects" ? { categoryIds: change.subjectIds }
+        : change.action === "lists" ? { listIds: change.listIds }
+          : change.action === "shelf" ? { shelfId: change.shelfId, shelfSectionId: change.shelfSectionId }
+            : null;
+    if (!patch) return undefined;
+    setData((current) => ({ ...current, books: current.books.map((book) => (String(book.id) === id ? { ...book, ...patch } : book)) }));
+    const restore = revertPatch(item, patch);
+    return () => setData((current) => ({ ...current, books: current.books.map((book) => (String(book.id) === id ? { ...book, ...restore } : book)) }));
   };
   const parsedFilters = useMemo(() => parseContentFilters(query), [query]);
   const sortClauses = useMemo(() => parseContentSorts(parsedFilters), [parsedFilters]);
@@ -224,7 +242,7 @@ export function LibraryView() {
                 aria-hidden='true'
               />
             </Link>
-            {selection.selecting && selection.selected.size > 0 && <BulkActions entity='books' items={data.books.filter((book) => selection.selected.has(String(book.id)))} subjects={data.categories} lists={data.lists} shelves={data.shelves} onComplete={() => { selection.finish(); load(); }} />}
+            {selection.selecting && selection.selected.size > 0 && <BulkActions entity='books' items={data.books.filter((book) => selection.selected.has(String(book.id)))} subjects={data.categories} lists={data.lists} shelves={data.shelves} onOptimisticChange={applyBookOptimistic} onComplete={() => selection.finish()} />}
           </div>
         </div>
       </header>
