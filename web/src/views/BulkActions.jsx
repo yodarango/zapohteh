@@ -110,10 +110,17 @@ export function BulkActions({ entity, items, subjects = [], lists = [], shelves 
     body: bookPayload(item, { listIds: listId ? [listId] : [] }),
   }), (count) => `${entityLabel("books", count)} moved.`);
 
-  const applyShelf = (shelfId) => run((item) => apiRequest(`${API_LIBRARY}/books/${item.id}`, {
-    method: "PUT",
-    body: bookPayload(item, { shelfId, shelfSectionId: null }),
-  }), (count) => `${entityLabel("books", count)} moved.`);
+  const applyShelf = (shelfId, shelfSectionId = null) => {
+    const shelf = shelves.find((item) => item.id === shelfId);
+    if (shelf && (shelf.sections || []).length && !shelfSectionId) {
+      setError("Choose a section for this shelf.");
+      return;
+    }
+    return run((item) => apiRequest(`${API_LIBRARY}/books/${item.id}`, {
+      method: "PUT",
+      body: bookPayload(item, { shelfId, shelfSectionId }),
+    }), (count) => `${entityLabel("books", count)} moved.`);
+  };
 
   const toggleSubject = (subjectId) => setSubjectSelection((current) => {
     const next = new Set(current);
@@ -164,9 +171,18 @@ export function BulkActions({ entity, items, subjects = [], lists = [], shelves 
     </Modal>}
 
     {entity === "books" && <Modal open={modal === "shelves"} onClose={closeModal} title='Move to shelf'>
-      <p className='mb-4 text-center text-sm text-dr-text-muted'>Move {entityLabel("books", items.length)} to a shelf.</p>
+      <p className='mb-4 text-center text-sm text-dr-text-muted'>Move {entityLabel("books", items.length)} to a shelf. Shelves with sections require choosing a section.</p>
       {shelves.length ? <div className='mx-auto flex max-w-sm flex-col gap-2'>
-        {shelves.map((shelf) => <button key={shelf.id} type='button' disabled={busy} onClick={() => applyShelf(shelf.id)} className={optionButton}>{shelf.name}</button>)}
+        {shelves.map((shelf) => (shelf.sections || []).length ? (
+          <div key={shelf.id} className='rounded-xl border border-dr-border p-2 text-left'>
+            <p className='px-2 pb-2 text-sm font-semibold text-dr-text'>{shelf.name}</p>
+            <div className='flex flex-col gap-2'>
+              {shelf.sections.map((section) => <button key={section.id} type='button' disabled={busy} onClick={() => applyShelf(shelf.id, section.id)} aria-label={`${shelf.name} · ${section.name}`} className={`${optionButton} w-full`}>{section.name}</button>)}
+            </div>
+          </div>
+        ) : (
+          <button key={shelf.id} type='button' disabled={busy} onClick={() => applyShelf(shelf.id)} className={optionButton}>{shelf.name}</button>
+        ))}
       </div> : <p className='text-center text-sm text-dr-text-muted'>No shelves yet. Create a shelf in My Library first.</p>}
       {busy && <p role='status' className='mt-4 text-center text-sm text-dr-text-muted'>Moving…</p>}
       {error && <p role='alert' className='mt-4 text-center text-sm text-dr-danger'>{error}</p>}
