@@ -198,7 +198,7 @@ func LibraryBookReconstructedCoverHandler(w http.ResponseWriter, r *http.Request
 		sendJobResponse(w, 200, map[string]string{"id": input.ImageID}, "")
 		return
 	}
-	result, err := tx.ExecContext(r.Context(), `UPDATE books SET cover_image_id=? WHERE id=? AND user_id=? AND original_image_id=? AND cover_image_id=?`, input.ImageID, id, user, input.OriginalImageID, input.OriginalImageID)
+	result, err := tx.ExecContext(r.Context(), `UPDATE books SET cover_image_id=? WHERE id=? AND user_id=? AND COALESCE(original_image_id,'')=? AND COALESCE(cover_image_id,'')=?`, input.ImageID, id, user, input.OriginalImageID, input.OriginalImageID)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not save reconstructed cover")
 		return

@@ -174,7 +174,11 @@ removed; already saved books remain in the library. AI requests may incur costs.
 The default creation tab accepts a cover photo, then performs three separate steps:
 
 1. Identify metadata using the existing server-side OpenAI Responses integration
-   with image input and a strict JSON schema.
+   with image input and a strict JSON schema. Identification also requests a page
+   count: it prefers the photographed or referenced edition, and when that edition's
+   page count is unavailable it uses the most recent edition of the same book with a
+   reliable count, noting the substitution in the warning. The page count is proposed
+   as `pageCount` and stored in the book's `total_pages` field.
 2. Research chapter summaries using the title, author and available edition details.
 3. Reconstruct a portrait PNG using the original photo as input to image editing.
 
@@ -191,7 +195,12 @@ exists it remains the first input to image editing. Prompts instruct the provide
 keep the original composition and mood while clothing or draping classical nudity and
 reinterpreting copyrighted artwork; if the reference request is still rejected, the
 server automatically retries without the photo using the title and author. Generation
-failures do not discard identified metadata.
+failures do not discard identified metadata. Queued books are still saved for review
+when online identification finds no matching title or author: the filename or
+reference becomes the provisional title, the author becomes “Unknown author,” and
+the review warning says the book was not found online. Photo queues still generate a
+cover from the source photo; reference queues generate an original AI cover when no
+web cover exists.
 Chapter summaries are AI suggestions, not verified book text: they may be inaccurate
 or unavailable, and should be reviewed against the actual edition. The model is
 instructed to leave them empty when it cannot identify the chapters reliably. Users

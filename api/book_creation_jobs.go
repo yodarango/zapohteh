@@ -90,6 +90,75 @@ func bookPublicationYear(value string) string {
 	return year
 }
 
+const unidentifiedBookWarning = "This book was not found online, so its title and author could not be verified. Please review and correct them before continuing."
+
+func appendBookWarning(existing, addition string) string {
+	existing, addition = strings.TrimSpace(existing), strings.TrimSpace(addition)
+	if addition == "" || strings.Contains(strings.ToLower(existing), strings.ToLower(addition)) {
+		return existing
+	}
+	if existing == "" {
+		return addition
+	}
+	return existing + " " + addition
+}
+
+func truncateBookRunes(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	return string(runes[:limit])
+}
+
+func fallbackBookTitle(input bookCreationInput) string {
+	if reference := strings.TrimSpace(input.Reference); reference != "" {
+		return truncateBookRunes(reference, 500)
+	}
+	if filename := strings.TrimSpace(input.Filename); filename != "" {
+		name := strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename))
+		name = strings.Join(strings.Fields(strings.NewReplacer("_", " ", "-", " ").Replace(name)), " ")
+		if name != "" {
+			return truncateBookRunes(name, 500)
+		}
+	}
+	return "Untitled book"
+}
+
+// normalizeBookIdentification keeps a queued book usable when online
+// identification cannot find an independently published or obscure title.
+// The boolean reports whether fallback identity values were used.
+func normalizeBookIdentification(m lib.BookIdentification, input bookCreationInput) (lib.BookIdentification, bool) {
+	m.Title, m.Author = strings.TrimSpace(m.Title), strings.TrimSpace(m.Author)
+	needsFallback := false
+	if m.Title == "" || utf8.RuneCountInString(m.Title) > 500 {
+		m.Title = fallbackBookTitle(input)
+		needsFallback = true
+	}
+	if m.Author == "" || utf8.RuneCountInString(m.Author) > 500 {
+		m.Author = "Unknown author"
+		needsFallback = true
+	}
+	if needsFallback && !strings.Contains(strings.ToLower(m.Warning), "not found online") {
+		m.Warning = appendBookWarning(m.Warning, unidentifiedBookWarning)
+	}
+	if !validLibraryPageCount(m.PageCount) {
+		m.PageCount = 0
+		m.Warning = appendBookWarning(m.Warning, "Page count could not be determined.")
+	}
+	m.ISBN = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(m.ISBN)))
+	if !validLibraryISBN(m.ISBN) {
+		m.ISBN = ""
+		m.Warning = appendBookWarning(m.Warning, "ISBN could not be verified.")
+	}
+	m.PublicationDate = strings.TrimSpace(m.PublicationDate)
+	if !validLibraryDate(m.PublicationDate) {
+		m.PublicationDate = ""
+		m.Warning = appendBookWarning(m.Warning, "Publication date could not be verified.")
+	}
+	return m, needsFallback
+}
+
 // bookDuplicateReasons returns which identity fields match. A book matches when
 // its ISBN matches, or when title, author and publication year all match.
 func bookDuplicateReasons(m lib.BookIdentification, title, author, isbn, publicationDate string) []string {
@@ -284,7 +353,7 @@ func BookCreationJobsHandler(w http.ResponseWriter, r *http.Request) {
 			b.Title, b.Author = strings.TrimSpace(b.Title), strings.TrimSpace(b.Author)
 			b.ISBN = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(b.ISBN)))
 			b.PublicationDate = strings.TrimSpace(b.PublicationDate)
-			if b.Title == "" || b.Author == "" || utf8.RuneCountInString(b.Title) > 500 || utf8.RuneCountInString(b.Author) > 500 || len(b.Description) > 60000 || len(b.CategoryIDs) > 500 || len(b.ListIDs) > 500 || !validLibraryISBN(b.ISBN) || !validLibraryDate(b.PublicationDate) || (b.Chapters != nil && validateBookChapters(*b.Chapters) != nil) {
+			if b.Title == "" || b.Author == "" || utf8.RuneCountInString(b.Title) > 500 || utf8.RuneCountInString(b.Author) > 500 || len(b.Description) > 60000 || len(b.CategoryIDs) > 500 || len(b.ListIDs) > 500 || !validLibraryISBN(b.ISBN) || !validLibraryDate(b.PublicationDate) || (b.TotalPages != nil && !validLibraryPageCount(*b.TotalPages)) || (b.Chapters != nil && validateBookChapters(*b.Chapters) != nil) {
 				sendJobResponse(w, 400, nil, "Invalid book details")
 				return
 			}
@@ -565,6 +634,9 @@ func runBookCreationJob(id int64, user uint, payload, uploadPath string) (jobErr
 	if input.Book != nil && cp.Metadata == nil {
 		b := input.Book
 		cp.Metadata = &lib.BookIdentification{Title: b.Title, Author: b.Author, Description: b.Description, ISBN: b.ISBN, PublicationDate: b.PublicationDate}
+		if b.TotalPages != nil {
+			cp.Metadata.PageCount = *b.TotalPages
+		}
 		cp.OriginalID, cp.CoverID = b.OriginalImageID, b.CoverImageID
 		if b.Chapters != nil && len(*b.Chapters) > 0 {
 			cp.Chapters, cp.ChaptersDone = *b.Chapters, true
@@ -604,30 +676,24 @@ func runBookCreationJob(id int64, user uint, payload, uploadPath string) (jobErr
 		var m lib.BookIdentification
 		var err error
 		if uploadPath != "" {
-			var image []byte
-			image, err = loadLibraryImage(req, cp.OriginalID)
-			if err == nil {
-				m, err = service.IdentifyBook(ctx, image)
+			image, loadErr := loadLibraryImage(req, cp.OriginalID)
+			if loadErr != nil {
+				return loadErr
 			}
+			m, err = service.IdentifyBook(ctx, image)
 		} else {
 			m, err = service.IdentifyBookReference(ctx, input.Reference)
 		}
 		if err != nil {
-			return err
+			if ctx.Err() != nil {
+				return err
+			}
+			m.Warning = appendBookWarning(m.Warning, err.Error())
 		}
-		m.Title, m.Author = strings.TrimSpace(m.Title), strings.TrimSpace(m.Author)
-		if m.Title == "" || m.Author == "" || utf8.RuneCountInString(m.Title) > 500 || utf8.RuneCountInString(m.Author) > 500 {
-			return fmt.Errorf("Could not identify a valid title and author")
-		}
-		m.ISBN = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(m.ISBN)))
-		if !validLibraryISBN(m.ISBN) {
-			m.ISBN = ""
-			m.Warning += " ISBN could not be verified."
-		}
-		m.PublicationDate = strings.TrimSpace(m.PublicationDate)
-		if !validLibraryDate(m.PublicationDate) {
-			m.PublicationDate = ""
-			m.Warning += " Publication date could not be verified."
+		var fallbackIdentity bool
+		m, fallbackIdentity = normalizeBookIdentification(m, input)
+		if fallbackIdentity {
+			cp.NeedsReview = true
 		}
 		cp.Metadata, cp.Warning = &m, strings.TrimSpace(m.Warning)
 		if err = checkpoint(); err != nil {
@@ -706,7 +772,7 @@ func runBookCreationJob(id int64, user uint, payload, uploadPath string) (jobErr
 				coverID = cp.CoverID
 				shelfID, shelfSectionID = input.Book.ShelfID, input.Book.ShelfSectionID
 			}
-			result, err = tx.ExecContext(ctx, `INSERT INTO books(user_id,title,author,description,isbn,publication_date,shelf_id,shelf_section_id,cover_image_id,original_image_id,review_required,batch_key,review_warning,chapter_summaries) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, user, m.Title, m.Author, m.Description, m.ISBN, m.PublicationDate, shelfID, shelfSectionID, nullableLibraryImage(coverID), nullableLibraryImage(cp.OriginalID), review, input.RequestKey, cp.Warning, string(chapters))
+			result, err = tx.ExecContext(ctx, `INSERT INTO books(user_id,title,author,description,isbn,publication_date,shelf_id,shelf_section_id,cover_image_id,original_image_id,total_pages,review_required,batch_key,review_warning,chapter_summaries) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, user, m.Title, m.Author, m.Description, m.ISBN, m.PublicationDate, shelfID, shelfSectionID, nullableLibraryImage(coverID), nullableLibraryImage(cp.OriginalID), nullableLibraryPageCount(m.PageCount), review, input.RequestKey, cp.Warning, string(chapters))
 			if err == nil {
 				existing, err = result.LastInsertId()
 				if err == nil {
@@ -808,32 +874,46 @@ func runBookCreationJob(id int64, user uint, payload, uploadPath string) (jobErr
 		if err := progress("cover", "Finding a likely web cover"); err != nil {
 			return err
 		}
-		data, err := findBookCover(ctx, m.Title, m.Author, m.ISBN)
-		if err != nil {
-			return fmt.Errorf("book saved for review; no matching web cover found")
-		}
-		data, _, _, err = imagecompression.Process(ctx, data, ".png", "attachment")
-		if err != nil {
-			return err
-		}
-		cp.OriginalID, err = storeLibraryImage(req, data, "photo")
-		if err != nil {
-			return err
-		}
-		if err = checkpoint(); err != nil {
-			return err
+		var err error
+		webCover, webErr := findBookCover(ctx, m.Title, m.Author, m.ISBN)
+		if webErr != nil {
+			cp.Warning = appendBookWarning(cp.Warning, "No matching web cover was found online; an original AI cover will be generated.")
+			if err = checkpoint(); err != nil {
+				return err
+			}
+		} else {
+			webCover, _, _, err = imagecompression.Process(ctx, webCover, ".png", "attachment")
+			if err != nil {
+				return err
+			}
+			cp.OriginalID, err = storeLibraryImage(req, webCover, "photo")
+			if err != nil {
+				return err
+			}
+			if err = checkpoint(); err != nil {
+				return err
+			}
 		}
 	}
 	if cp.CoverID == "" && (selectedStep == "" || selectedStep == "cover" || cp.StepErrors["cover"] == "") {
-		if err := progress("cover", "Reconstructing cover"); err != nil {
+		detail := "Reconstructing cover"
+		if cp.OriginalID == "" {
+			detail = "Creating cover"
+		}
+		if err := progress("cover", detail); err != nil {
 			return err
 		}
-		data, err := loadLibraryImage(req, cp.OriginalID)
-		if err != nil {
-			return err
+		var err error
+		var referenceCover []byte
+		if cp.OriginalID != "" {
+			referenceCover, err = loadLibraryImage(req, cp.OriginalID)
+			if err != nil {
+				return err
+			}
 		}
+		var data []byte
 		var usedArtwork bool
-		data, usedArtwork, err = service.ReconstructBookCover(ctx, data, m.Title, m.Author, input.Artistic)
+		data, usedArtwork, err = service.ReconstructBookCover(ctx, referenceCover, m.Title, m.Author, input.Artistic)
 		if err != nil {
 			return err
 		}
@@ -849,8 +929,8 @@ func runBookCreationJob(id int64, user uint, payload, uploadPath string) (jobErr
 		if input.Artistic || usedArtwork {
 			kind = "artistic"
 		}
-		if usedArtwork && !input.Artistic {
-			cp.Warning = strings.TrimSpace(cp.Warning + " Original AI artwork was generated because the reference cover could not be reproduced safely.")
+		if usedArtwork && !input.Artistic && cp.OriginalID != "" {
+			cp.Warning = appendBookWarning(cp.Warning, "Original AI artwork was generated because the reference cover could not be reproduced safely.")
 		}
 		cp.CoverID, err = storeLibraryImage(req, data, kind)
 		if err != nil {

@@ -49,6 +49,37 @@ export async function libraryRequest(path = "", options = {}) {
   return result.data;
 }
 
+export const BOOK_NOT_FOUND_ONLINE_WARNING = "This book was not found online, so its title and author could not be verified. Please review and correct them before continuing.";
+
+const fallbackTitle = (reference = "", filename = "") => {
+  const fromReference = String(reference || "").trim();
+  if (fromReference) return Array.from(fromReference).slice(0, 500).join("");
+  const fromFilename = String(filename || "").replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
+  if (fromFilename) return Array.from(fromFilename).slice(0, 500).join("");
+  return "Untitled book";
+};
+
+export function normalizeBookIdentity(metadata = {}, { reference = "", filename = "" } = {}) {
+  let title = String(metadata.title || "").trim();
+  let author = String(metadata.author || "").trim();
+  let warning = String(metadata.warning || "").trim();
+  let pageCount = Number(metadata.pageCount);
+  if (!Number.isInteger(pageCount) || pageCount < 1 || pageCount > 1000000) pageCount = 0;
+  let fallback = false;
+  if (!title || Array.from(title).length > 500) {
+    title = fallbackTitle(reference, filename);
+    fallback = true;
+  }
+  if (!author || Array.from(author).length > 500) {
+    author = "Unknown author";
+    fallback = true;
+  }
+  if (fallback && !/not found online/i.test(warning)) {
+    warning = [warning, BOOK_NOT_FOUND_ONLINE_WARNING].filter(Boolean).join(" ");
+  }
+  return { ...metadata, title, author, pageCount, warning };
+}
+
 export function shelfLocationLabel(shelfId, shelfSectionId, shelves = []) {
   const shelf = shelves.find((item) => item.id === shelfId);
   if (!shelf) return "";

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useBlocker } from "react-router-dom";
 import { Button, TextArea } from "@ds";
-import { libraryRequest } from "./libraryApi";
+import { libraryRequest, normalizeBookIdentity } from "./libraryApi";
 
 export function ReferenceBatch({ autoSubjects, autoChapters, onPendingChange }) {
   const [text, setText] = useState("");
@@ -43,38 +43,65 @@ export function ReferenceBatch({ autoSubjects, autoChapters, onPendingChange }) 
           if (!item.metadata) {
             stage("Identifying book from reference…");
             const metadata = await post("/ai/reference", { reference: item.reference });
-            if (!metadata.title?.trim() || !metadata.author?.trim()) throw new Error(metadata.warning || "Could not identify the title and author.");
-            item.metadata = metadata;
+            item.metadata = normalizeBookIdentity(metadata, { reference: item.reference });
           }
           if (item.autoChapters && !item.chapters) {
             stage("Researching chapter summaries…");
-            const result = await post("/ai/chapters", { title: item.metadata.title, author: item.metadata.author, isbn: item.metadata.isbn || "", publicationDate: item.metadata.publicationDate || "" });
-            item.chapters = result.chapters;
-            item.chapterWarning = result.warning || (!result.chapters.length ? "AI could not reliably identify chapters for this edition." : "");
+            try {
+              const result = await post("/ai/chapters", { title: item.metadata.title, author: item.metadata.author, isbn: item.metadata.isbn || "", publicationDate: item.metadata.publicationDate || "" });
+              item.chapters = result.chapters;
+              item.chapterWarning = result.warning || (!result.chapters.length ? "AI could not reliably identify chapters for this edition." : "");
+            } catch (chapterErr) {
+              if (controller.signal.aborted) return;
+              item.chapters = [];
+              item.chapterWarning = "Chapter summaries could not be generated online for this book.";
+              if (chapterErr.name === "AbortError") return;
+            }
           }
           if (!item.bookId) {
             stage("Saving book for review…");
             const metadata = item.metadata;
-            const saved = await post("/books", { title: metadata.title, author: metadata.author, description: metadata.description || "", isbn: metadata.isbn || "", publicationDate: metadata.publicationDate || "", coverImageId: "", originalImageId: "", categoryIds: [], listIds: [], chapters: item.chapters || [], reviewRequired: true, reviewWarning: [metadata.warning, item.chapterWarning].filter(Boolean).join(" "), batchKey: item.id });
+            const saved = await post("/books", { title: metadata.title, author: metadata.author, description: metadata.description || "", isbn: metadata.isbn || "", publicationDate: metadata.publicationDate || "", totalPages: metadata.pageCount > 0 ? metadata.pageCount : null, coverImageId: "", originalImageId: "", categoryIds: [], listIds: [], chapters: item.chapters || [], reviewRequired: true, reviewWarning: [metadata.warning, item.chapterWarning].filter(Boolean).join(" "), batchKey: item.id });
             item.bookId = saved.id;
           }
           if (item.autoSubjects && !item.subjectsDone) {
             stage("Selecting subjects with AI…");
-            await post(`/books/${item.bookId}/auto-subjects`);
-            item.subjectsDone = true;
+            try {
+              await post(`/books/${item.bookId}/auto-subjects`);
+              item.subjectsDone = true;
+            } catch (subjectErr) {
+              if (controller.signal.aborted) return;
+              item.chapterWarning = [item.chapterWarning, "Automatic subject selection failed; choose subjects manually after review."].filter(Boolean).join(" ");
+              if (subjectErr.name === "AbortError") return;
+            }
           }
           if (!item.originalImageId) {
             stage("Finding a likely web cover…");
-            const image = await post(`/books/${item.bookId}/web-cover`);
-            item.originalImageId = image.id;
+            try {
+              const image = await post(`/books/${item.bookId}/web-cover`);
+              item.originalImageId = image.id;
+            } catch (coverLookupErr) {
+              if (controller.signal.aborted) return;
+              item.originalImageId = "";
+              item.chapterWarning = [item.chapterWarning, "No matching web cover was found online; an original AI cover will be generated."].filter(Boolean).join(" ");
+              if (coverLookupErr.name === "AbortError") return;
+            }
           }
           if (!item.generatedImageId) {
-            stage("Reconstructing cover…");
-            const cover = await post("/ai/cover", { imageId: item.originalImageId, title: item.metadata.title, author: item.metadata.author, artistic: false });
-            item.generatedImageId = cover.id;
+            stage(item.originalImageId ? "Reconstructing cover…" : "Creating cover…");
+            try {
+              const cover = await post("/ai/cover", { imageId: item.originalImageId || "", title: item.metadata.title, author: item.metadata.author, artistic: !item.originalImageId });
+              item.generatedImageId = cover.id;
+            } catch (coverErr) {
+              if (controller.signal.aborted) return;
+              item.chapterWarning = [item.chapterWarning, "An AI cover could not be generated for this book."].filter(Boolean).join(" ");
+              if (coverErr.name === "AbortError") return;
+            }
           }
-          stage("Saving reconstructed cover…");
-          await post(`/books/${item.bookId}/reconstructed-cover`, { imageId: item.generatedImageId, originalImageId: item.originalImageId });
+          if (item.generatedImageId) {
+            stage(item.originalImageId ? "Saving reconstructed cover…" : "Saving generated cover…");
+            await post(`/books/${item.bookId}/reconstructed-cover`, { imageId: item.generatedImageId, originalImageId: item.originalImageId || "" });
+          }
           item.status = "saved";
           item.message = ["Saved for review.", item.metadata.warning, item.chapterWarning].filter(Boolean).join(" ");
         } catch (err) {

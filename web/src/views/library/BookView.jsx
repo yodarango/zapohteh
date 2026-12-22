@@ -28,6 +28,7 @@ export function LibraryBookView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [tab, setTab] = useState("summary");
@@ -89,6 +90,9 @@ export function LibraryBookView() {
   const editor = useBookPageEditor(book, (updated) => {
     setData((current) => ({ ...current, books: current.books.map((item) => item.id === updated.id ? updated : item) }));
   });
+  useEffect(() => {
+    if (book?.reviewRequired) setReviewOpen(true);
+  }, [book?.id, book?.reviewRequired]);
   const hasBook = !!book;
   const currentPage = book?.currentPage ?? 0;
   const totalPages = book?.totalPages;
@@ -173,9 +177,10 @@ export function LibraryBookView() {
       setData((current) => ({
         ...current,
         books: current.books.map((item) =>
-          item.id === book.id ? { ...item, reviewRequired: false } : item,
+          item.id === book.id ? { ...item, reviewRequired: false, reviewWarning: "" } : item,
         ),
       }));
+      setReviewOpen(false);
     } catch (err) {
       window.alert(`Could not mark book reviewed: ${err.message}`);
     } finally {
@@ -226,7 +231,11 @@ export function LibraryBookView() {
               {!book.reviewRequired && <GardenBacklinks type='book' nativeId={book.id} />}
               {editor.error && <p role='alert' className='mt-2 text-sm text-dr-danger'>{editor.error} <button type='button' onClick={editor.save} className='underline'>Retry</button></p>}
             </div>
-            {!book.reviewRequired && (
+            {book.reviewRequired ? (
+              <Button primary type='button' onClick={() => setReviewOpen(true)}>
+                Review
+              </Button>
+            ) : (
               <CompletionButton kind='book' id={book.id} />
             )}
           </header>
@@ -413,6 +422,15 @@ export function LibraryBookView() {
         </div>
       </main>
       <ChatWidget key={book.id} bookId={book.id} />
+      {book.reviewRequired && reviewOpen && (
+        <LibraryDialog title={`Review ${book.title}`} busy={busy} onClose={() => setReviewOpen(false)}>
+          <div className='space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900'>
+            <p>Review the book information before continuing. Other actions are unavailable until you review this book.</p>
+            {book.reviewWarning && <p className='whitespace-pre-wrap break-words'>{book.reviewWarning}</p>}
+            <Button primary type='button' disabled={busy} onClick={review}>{busy ? "Saving…" : "Mark as reviewed"}</Button>
+          </div>
+        </LibraryDialog>
+      )}
       {editor.draft && <BookPageDetails
         key={book.id}
         ref={detailsRef}

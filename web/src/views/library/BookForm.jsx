@@ -7,13 +7,13 @@ import { LibraryImage } from "./LibraryImage";
 import { BookLocationSelect } from "./BookLocationSelect";
 import { BookBatch } from "./BookBatch";
 import { ReferenceBatch } from "./ReferenceBatch";
-import { libraryRequest } from "./libraryApi";
+import { libraryRequest, normalizeBookIdentity } from "./libraryApi";
 import { prepareBookCover } from "./prepareBookCover";
 import { useAppContext } from "@views/context/appContextProvider";
 import { API_BASE } from "@constants";
 import { authHeaders } from "@utils";
 
-const blank = { title: "", author: "", description: "", isbn: "", publicationDate: "", shelfId: null, shelfSectionId: null, coverImageId: "", originalImageId: "", categoryIds: [], listIds: [], chapters: [] };
+const blank = { title: "", author: "", description: "", isbn: "", publicationDate: "", totalPages: null, shelfId: null, shelfSectionId: null, coverImageId: "", originalImageId: "", categoryIds: [], listIds: [], chapters: [] };
 const kindLabels = { photo: "Original photograph / uploaded thumbnail", reconstructed: "AI reconstruction — verify edition details", artistic: "Original AI artwork — not a historical cover" };
 
 export function BookForm({ book, categories, lists, shelves = [], onClose, onSaved, inline = false, queueManual = false, onQueued }) {
@@ -82,6 +82,7 @@ export function BookForm({ book, categories, lists, shelves = [], onClose, onSav
     let imageId = retry?.imageId;
     let metadata = retry?.metadata;
     let identified = !!metadata;
+    let identificationWarning = "";
     try {
       if (!imageId) {
         const prepared = await prepareBookCover(file, { signal: controller.signal });
@@ -97,7 +98,10 @@ export function BookForm({ book, categories, lists, shelves = [], onClose, onSav
         if (!identified) {
           setBusy("Identifying book and edition…");
           const result = await libraryRequest("/ai/identify", { method: "POST", body: JSON.stringify({ imageId }), signal: controller.signal });
-          metadata = Object.fromEntries(Object.entries(result).filter(([key]) => key !== "warning"));
+          const normalized = normalizeBookIdentity(result, { filename: file.name });
+          metadata = Object.fromEntries(Object.entries(normalized).filter(([key]) => key !== "warning" && key !== "pageCount"));
+          if (normalized.pageCount > 0) metadata.totalPages = normalized.pageCount;
+          identificationWarning = normalized.warning || "";
           setForm((current) => ({ ...current, ...metadata }));
           identified = true;
         }
@@ -106,7 +110,7 @@ export function BookForm({ book, categories, lists, shelves = [], onClose, onSav
         // source photo remains selected, and the user can generate a cover from
         // the details panel after the book information has been identified.
         if (metadata.title && metadata.author) {
-          setWarning("Book information was identified. The source photo is being used as the cover; you can generate an AI cover from the book details.");
+          setWarning(identificationWarning || "Book information was identified. The source photo is being used as the cover; you can generate an AI cover from the book details.");
         }
       }
     } catch (err) {
@@ -267,6 +271,7 @@ export function BookForm({ book, categories, lists, shelves = [], onClose, onSav
                 <LibraryField label='ISBN (optional)'><Input maxLength={20} value={form.isbn} onChange={(event) => update("isbn", event.target.value)} /></LibraryField>
                 <LibraryField label='Publication date (optional)' hint='YYYY, YYYY-MM, or YYYY-MM-DD'><Input maxLength={10} placeholder='e.g. 1892' value={form.publicationDate} onChange={(event) => update("publicationDate", event.target.value)} /></LibraryField>
               </div>
+              <LibraryField label='Total pages (optional)' hint='AI estimates this from the current edition when known, or the most recent available edition.'><Input type='number' min='1' max='1000000' step='1' value={form.totalPages ?? ""} onChange={(event) => update("totalPages", event.target.value === "" ? null : Number(event.target.value))} /></LibraryField>
               <LibraryField label='Physical location (optional)' hint='Choose a shelf set up in My Library → Shelves. Leave unassigned for books you plan to buy.'><BookLocationSelect shelves={shelves} shelfId={form.shelfId} shelfSectionId={form.shelfSectionId} legacyLocation={form.location} onChange={(location) => setForm((current) => ({ ...current, ...location }))} disabled={!!busy} /></LibraryField>
             </div>
           </fieldset>

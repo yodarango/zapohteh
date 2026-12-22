@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useBlocker } from "react-router-dom";
 import { Input, Switch } from "@ds";
-import { libraryRequest } from "./libraryApi";
+import { libraryRequest, normalizeBookIdentity } from "./libraryApi";
 import { prepareBookCover } from "./prepareBookCover";
 
 export function BookBatch({ onPendingChange, autoSubjects, autoChapters }) {
@@ -53,25 +53,35 @@ export function BookBatch({ onPendingChange, autoSubjects, autoChapters }) {
           }
           if (!item.metadata) {
             stage("Identifying book…");
-            item.metadata = await post("/ai/identify", { imageId: item.imageId });
-            if (!item.metadata.title?.trim() || !item.metadata.author?.trim()) {
-              item.metadata = null;
-              throw new Error("The book could not be identified. Retry or remove this photo.");
-            }
+            const identified = await post("/ai/identify", { imageId: item.imageId });
+            item.metadata = normalizeBookIdentity(identified, { filename: item.name });
           }
           if (item.autoChapters && !item.chapters) {
             stage("Researching chapters…");
-            const result = await post("/ai/chapters", { title: item.metadata.title, author: item.metadata.author, isbn: item.metadata.isbn || "", publicationDate: item.metadata.publicationDate || "" });
-            item.chapters = result.chapters;
-            item.warning = [item.metadata.warning, result.warning || (!result.chapters.length ? "AI could not reliably identify chapters for this edition." : "")].filter(Boolean).join(" ");
+            try {
+              const result = await post("/ai/chapters", { title: item.metadata.title, author: item.metadata.author, isbn: item.metadata.isbn || "", publicationDate: item.metadata.publicationDate || "" });
+              item.chapters = result.chapters;
+              item.warning = [item.metadata.warning, result.warning || (!result.chapters.length ? "AI could not reliably identify chapters for this edition." : "")].filter(Boolean).join(" ");
+            } catch (chapterErr) {
+              if (controller.signal.aborted) return;
+              item.chapters = [];
+              item.warning = [item.metadata.warning, "Chapter summaries could not be generated online for this book."].filter(Boolean).join(" ");
+              if (chapterErr.name === "AbortError") return;
+            }
           }
           if (!item.coverId) {
             stage("Reconstructing cover…");
-            const cover = await post("/ai/cover", { imageId: item.imageId, title: item.metadata.title, author: item.metadata.author, artistic: item.artistic });
-            item.coverId = cover.id;
+            try {
+              const cover = await post("/ai/cover", { imageId: item.imageId, title: item.metadata.title, author: item.metadata.author, artistic: item.artistic });
+              item.coverId = cover.id;
+            } catch (coverErr) {
+              if (controller.signal.aborted) return;
+              item.warning = [item.warning || item.metadata.warning, "An AI cover could not be generated; the source photo was used instead."].filter(Boolean).join(" ");
+              item.coverId = item.imageId;
+            }
           }
           stage("Saving book…");
-          const saved = await post("/books", { title: item.metadata.title, author: item.metadata.author, description: item.metadata.description || "", isbn: item.metadata.isbn || "", publicationDate: item.metadata.publicationDate || "", coverImageId: item.coverId, originalImageId: item.imageId, categoryIds: [], listIds: [], chapters: item.chapters || [], reviewRequired: true, reviewWarning: item.warning || item.metadata.warning || "", batchKey: item.id });
+          const saved = await post("/books", { title: item.metadata.title, author: item.metadata.author, description: item.metadata.description || "", isbn: item.metadata.isbn || "", publicationDate: item.metadata.publicationDate || "", totalPages: item.metadata.pageCount > 0 ? item.metadata.pageCount : null, coverImageId: item.coverId, originalImageId: item.imageId, categoryIds: [], listIds: [], chapters: item.chapters || [], reviewRequired: true, reviewWarning: item.warning || item.metadata.warning || "", batchKey: item.id });
           if (item.autoSubjects) {
             stage("Selecting subjects with AI…");
             try { await post(`/books/${saved.id}/auto-subjects`, {}); }

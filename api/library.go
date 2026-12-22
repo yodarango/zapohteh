@@ -344,6 +344,17 @@ func libraryTransaction(r *http.Request) (*sql.Tx, error) {
 	return tx, nil
 }
 
+func validLibraryPageCount(count int) bool {
+	return count >= 1 && count <= 1000000
+}
+
+func nullableLibraryPageCount(count int) any {
+	if validLibraryPageCount(count) {
+		return count
+	}
+	return nil
+}
+
 func validLibraryDate(value string) bool {
 	if value == "" {
 		return true
@@ -488,6 +499,10 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 			sendJobResponse(w, 400, nil, "Publication date must be YYYY, YYYY-MM, or YYYY-MM-DD")
 			return
 		}
+		if book.TotalPages != nil && !validLibraryPageCount(*book.TotalPages) {
+			sendJobResponse(w, 400, nil, "Total pages must be between 1 and 1,000,000, or left blank")
+			return
+		}
 		if !validLibraryISBN(book.ISBN) {
 			sendJobResponse(w, 400, nil, "Enter a valid ISBN-10 or ISBN-13, or leave it blank")
 			return
@@ -591,14 +606,14 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		args := []any{book.Title, book.Author, book.Description, book.ISBN, book.PublicationDate, book.ShelfID, book.ShelfSectionID, nullableLibraryImage(book.CoverImageID), nullableLibraryImage(book.OriginalImageID)}
+		args := []any{book.Title, book.Author, book.Description, book.ISBN, book.PublicationDate, book.ShelfID, book.ShelfSectionID, nullableLibraryImage(book.CoverImageID), nullableLibraryImage(book.OriginalImageID), book.TotalPages}
 		if id == 0 {
 			var result sql.Result
 			var key any
 			if book.BatchKey != "" {
 				key = book.BatchKey
 			}
-			result, err = tx.ExecContext(r.Context(), `INSERT INTO books(title,author,description,isbn,publication_date,shelf_id,shelf_section_id,cover_image_id,original_image_id,user_id,review_required,batch_key,review_warning) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, append(args, user, book.ReviewRequired, key, book.ReviewWarning)...)
+			result, err = tx.ExecContext(r.Context(), `INSERT INTO books(title,author,description,isbn,publication_date,shelf_id,shelf_section_id,cover_image_id,original_image_id,total_pages,user_id,review_required,batch_key,review_warning) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, append(args, user, book.ReviewRequired, key, book.ReviewWarning)...)
 			if err == nil {
 				id, err = result.LastInsertId()
 				if err == nil {
@@ -606,7 +621,7 @@ func LibraryBookHandler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		} else {
-			_, err = tx.ExecContext(r.Context(), `UPDATE books SET title=?,author=?,description=?,isbn=?,publication_date=?,shelf_id=?,shelf_section_id=?,cover_image_id=?,original_image_id=? WHERE id=? AND user_id=?`, append(args, id, user)...)
+			_, err = tx.ExecContext(r.Context(), `UPDATE books SET title=?,author=?,description=?,isbn=?,publication_date=?,shelf_id=?,shelf_section_id=?,cover_image_id=?,original_image_id=?,total_pages=COALESCE(?,total_pages) WHERE id=? AND user_id=?`, append(args, id, user)...)
 		}
 		if err == nil && book.Progress != nil {
 			progressResult, err = saveBookProgress(r.Context(), tx, user, id, *book.Progress.CurrentPage, book.Progress.TotalPages)
@@ -1344,6 +1359,10 @@ func LibraryAIHandler(w http.ResponseWriter, r *http.Request) {
 			result.PublicationDate = ""
 			result.Warning += " Publication date could not be verified and was left blank."
 		}
+		if !validLibraryPageCount(result.PageCount) {
+			result.PageCount = 0
+			result.Warning += " Page count could not be determined."
+		}
 		sendJobResponse(w, 200, result, "")
 		return
 	}
@@ -1393,6 +1412,10 @@ func LibraryAIHandler(w http.ResponseWriter, r *http.Request) {
 		if !validLibraryDate(result.PublicationDate) {
 			result.PublicationDate = ""
 			result.Warning += " Publication date could not be verified and was left blank."
+		}
+		if !validLibraryPageCount(result.PageCount) {
+			result.PageCount = 0
+			result.Warning += " Page count could not be determined."
 		}
 		sendJobResponse(w, 200, result, "")
 		return
