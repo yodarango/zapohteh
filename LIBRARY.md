@@ -191,11 +191,11 @@ classical art, statues, or illustrations that cannot be copied safely. On an exi
 book, selecting “Allow artistic AI cover” also enables cover generation without a
 reference photo. The title and author are sent to the image provider, and the result
 is original artwork, not an authenticated historical cover. When a reference photo
-exists it remains the first input to image editing. Prompts instruct the provider to
-keep the original composition and mood while clothing or draping classical nudity and
-reinterpreting copyrighted artwork; if the reference request is still rejected, the
-server automatically retries without the photo using the title and author. Generation
-failures do not discard identified metadata. Queued books are still saved for review
+exists it remains the input to image editing. Only when “Allow artistic AI cover” is
+selected may the prompt ask the provider to clothe or drape classical nudity,
+reinterpret copyrighted artwork, or retry without the photo using the title and author.
+Without that option, reconstruction uses the original faithful prompt and does not
+substitute invented artwork. Generation failures do not discard identified metadata. Queued books are still saved for review
 when online identification finds no matching title or author: the filename or
 reference becomes the provisional title, the author becomes “Unknown author,” and
 the review warning says the book was not found online. Photo queues still generate a
