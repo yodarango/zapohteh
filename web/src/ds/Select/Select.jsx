@@ -213,7 +213,10 @@ export const Select = ({
         />
       </button>
       {isOpen && (
-        <Portal>
+        // Modal <dialog> elements render in the browser top layer, above anything portaled
+        // to document.body (even z-50). Keep the list inside an enclosing dialog so it stays
+        // visible and interactive.
+        <Portal container={containerRef.current?.closest("dialog") || undefined}>
           <div
             id={`${id}-listbox`}
             ref={listRef}

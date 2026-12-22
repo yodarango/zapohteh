@@ -224,7 +224,7 @@ export function LibraryView() {
                 aria-hidden='true'
               />
             </Link>
-            {selection.selecting && selection.selected.size > 0 && <BulkActions entity='books' items={data.books.filter((book) => selection.selected.has(String(book.id)))} subjects={data.categories} lists={data.lists} onComplete={() => { selection.finish(); load(); }} />}
+            {selection.selecting && selection.selected.size > 0 && <BulkActions entity='books' items={data.books.filter((book) => selection.selected.has(String(book.id)))} subjects={data.categories} lists={data.lists} shelves={data.shelves} onComplete={() => { selection.finish(); load(); }} />}
           </div>
         </div>
       </header>

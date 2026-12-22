@@ -24,8 +24,8 @@ const bookPayload = (book, changes) => JSON.stringify({
   description: book.description || "",
   isbn: book.isbn || "",
   publicationDate: book.publicationDate || "",
-  shelfId: book.shelfId ?? null,
-  shelfSectionId: book.shelfSectionId ?? null,
+  shelfId: "shelfId" in changes ? changes.shelfId : book.shelfId ?? null,
+  shelfSectionId: "shelfSectionId" in changes ? changes.shelfSectionId : book.shelfSectionId ?? null,
   coverImageId: book.coverImageId || "",
   originalImageId: book.originalImageId || "",
   categoryIds: changes.categoryIds ?? book.categoryIds ?? [],
@@ -46,7 +46,7 @@ const entityLabel = (entity, count) => {
   return `${count} ${name}${count === 1 ? "" : "s"}`;
 };
 
-export function BulkActions({ entity, items, subjects = [], lists = [], onComplete }) {
+export function BulkActions({ entity, items, subjects = [], lists = [], shelves = [], onComplete }) {
   const { showToast } = useAppContext();
   const [modal, setModal] = useState("");
   const [busy, setBusy] = useState(false);
@@ -110,6 +110,11 @@ export function BulkActions({ entity, items, subjects = [], lists = [], onComple
     body: bookPayload(item, { listIds: listId ? [listId] : [] }),
   }), (count) => `${entityLabel("books", count)} moved.`);
 
+  const applyShelf = (shelfId) => run((item) => apiRequest(`${API_LIBRARY}/books/${item.id}`, {
+    method: "PUT",
+    body: bookPayload(item, { shelfId, shelfSectionId: null }),
+  }), (count) => `${entityLabel("books", count)} moved.`);
+
   const toggleSubject = (subjectId) => setSubjectSelection((current) => {
     const next = new Set(current);
     if (next.has(subjectId)) next.delete(subjectId);
@@ -125,6 +130,7 @@ export function BulkActions({ entity, items, subjects = [], lists = [], onComple
       <PopupMenuItem icon={<ion-icon name='checkmark-done-outline' aria-hidden='true' />} onClick={() => { setError(""); setModal("status"); }}>Change status</PopupMenuItem>
       <PopupMenuItem icon={<ion-icon name='pricetags-outline' aria-hidden='true' />} onClick={() => { setError(""); setSubjectSelection(new Set()); setModal("subjects"); }}>Change subject category</PopupMenuItem>
       {entity === "books" && <PopupMenuItem icon={<ion-icon name='list-outline' aria-hidden='true' />} onClick={() => { setError(""); setModal("lists"); }}>Move to list</PopupMenuItem>}
+      {entity === "books" && <PopupMenuItem icon={<ion-icon name='library-outline' aria-hidden='true' />} onClick={() => { setError(""); setModal("shelves"); }}>Move to shelf</PopupMenuItem>}
     </PopupMenu>
 
     <Modal open={modal === "status"} onClose={closeModal} title='Change status'>
@@ -153,6 +159,15 @@ export function BulkActions({ entity, items, subjects = [], lists = [], onComple
       {lists.length ? <div className='mx-auto flex max-w-sm flex-col gap-2'>
         {lists.map((list) => <button key={list.id} type='button' disabled={busy} onClick={() => applyList(list.id)} className={optionButton}>{list.name}</button>)}
       </div> : <p className='text-center text-sm text-dr-text-muted'>No lists yet. Create a list in My Library first.</p>}
+      {busy && <p role='status' className='mt-4 text-center text-sm text-dr-text-muted'>Moving…</p>}
+      {error && <p role='alert' className='mt-4 text-center text-sm text-dr-danger'>{error}</p>}
+    </Modal>}
+
+    {entity === "books" && <Modal open={modal === "shelves"} onClose={closeModal} title='Move to shelf'>
+      <p className='mb-4 text-center text-sm text-dr-text-muted'>Move {entityLabel("books", items.length)} to a shelf.</p>
+      {shelves.length ? <div className='mx-auto flex max-w-sm flex-col gap-2'>
+        {shelves.map((shelf) => <button key={shelf.id} type='button' disabled={busy} onClick={() => applyShelf(shelf.id)} className={optionButton}>{shelf.name}</button>)}
+      </div> : <p className='text-center text-sm text-dr-text-muted'>No shelves yet. Create a shelf in My Library first.</p>}
       {busy && <p role='status' className='mt-4 text-center text-sm text-dr-text-muted'>Moving…</p>}
       {error && <p role='alert' className='mt-4 text-center text-sm text-dr-danger'>{error}</p>}
     </Modal>}
