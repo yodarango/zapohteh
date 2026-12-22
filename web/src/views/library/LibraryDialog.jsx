@@ -1,8 +1,9 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { getLayerZIndex } from "@constants";
 
-export function LibraryDialog({ title, children, onClose, busy = false, inline = false }) {
+export function LibraryDialog({ title, children, onClose, busy = false, inline = false, layer = "modal" }) {
   const dialog = useRef(null);
   useEffect(() => {
     if (inline) return;
@@ -17,6 +18,7 @@ export function LibraryDialog({ title, children, onClose, busy = false, inline =
 
   return createPortal(
     <dialog ref={dialog} aria-labelledby='library-dialog-title' onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
+      style={{ zIndex: getLayerZIndex(layer) }}
       className='m-auto max-h-[92vh] w-[min(95vw,56rem)] overflow-y-auto rounded-2xl border border-dr-border bg-dr-surface p-5 text-dr-text shadow-xl backdrop:bg-black/50 sm:p-7'>
       <header className='mb-5 flex items-center justify-between gap-4'>
         <h2 id='library-dialog-title' className='text-xl font-bold'>{title}</h2>

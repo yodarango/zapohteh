@@ -34,12 +34,12 @@ import (
 )
 
 type libraryBook struct {
-	ID              int64                `json:"id"`
-	Title           string               `json:"title"`
-	Author          string               `json:"author"`
-	Description     string               `json:"description"`
-	ISBN            string               `json:"isbn"`
-	PublicationDate string               `json:"publicationDate"`
+	ID              int64  `json:"id"`
+	Title           string `json:"title"`
+	Author          string `json:"author"`
+	Description     string `json:"description"`
+	ISBN            string `json:"isbn"`
+	PublicationDate string `json:"publicationDate"`
 	// Location keeps reading legacy free-text values; new assignments use ShelfID/ShelfSectionID.
 	Location        string               `json:"location"`
 	ShelfID         *int64               `json:"shelfId"`
@@ -1407,10 +1407,12 @@ func LibraryAIHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var generated []byte
 	var err error
+	var usedArtwork bool
 	if input.ImageID == "" && input.Artistic {
 		generated, err = service.GenerateArtisticBookCover(r.Context(), input.Title, input.Author)
+		usedArtwork = true
 	} else {
-		generated, err = service.ReconstructBookCover(r.Context(), data, input.Title, input.Author, input.Artistic)
+		generated, usedArtwork, err = service.ReconstructBookCover(r.Context(), data, input.Title, input.Author, input.Artistic)
 	}
 	if err != nil {
 		sendJobResponse(w, 502, nil, err.Error())
@@ -1427,7 +1429,7 @@ func LibraryAIHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind := "reconstructed"
-	if input.Artistic {
+	if input.Artistic || usedArtwork {
 		kind = "artistic"
 	}
 	id, err := storeLibraryImage(r, generated, kind)

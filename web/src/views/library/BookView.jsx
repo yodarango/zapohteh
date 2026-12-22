@@ -435,6 +435,7 @@ export function LibraryBookView() {
           title={book.reviewRequired ? "Discard book?" : "Delete book?"}
           busy={busy}
           onClose={() => setDeleting(false)}
+          layer='confirmation'
         >
           <p className='text-sm'>
             {book.reviewRequired

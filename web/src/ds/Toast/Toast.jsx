@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { If } from "@ds";
+import { getLayerZIndex } from "@constants";
 import { playToastSound } from "@utils";
 
 const typeStyles = {
@@ -44,12 +45,13 @@ export const Toast = (props) => {
 
   if (!open) return null;
 
-  const { zIndex = 22 } = props;
+  // eslint-disable-next-line react/prop-types
+  const zIndex = getLayerZIndex(props.layer || "notification");
 
   const toastContent = (
     <div
       className={`fixed left-1/2 top-20 w-[92%] max-w-[50rem] -translate-x-1/2 rounded-2xl border flex items-center justify-start gap-3 ${closeClass} ${cardClass}`}
-      style={{ zIndex, ...props.style }}
+      style={{ ...style, zIndex }}
     >
       {icon && (
         <div className='flex-shrink-0 text-dr-text'>

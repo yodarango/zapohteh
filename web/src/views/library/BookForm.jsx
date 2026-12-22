@@ -218,7 +218,7 @@ export function BookForm({ book, categories, lists, shelves = [], onClose, onSav
           <p className='my-2 text-sm text-dr-text-muted'>Photograph the front cover clearly. AI proposes the book details, and the source photo is kept as the initial cover. You can optionally generate a flat reconstruction after the details are ready. Verify all results; an exact replica is not guaranteed. A compressed copy of your photo is retained.</p>
           <div className='my-3 flex items-center gap-3 text-sm'>
             <Switch id='book-artistic-cover' size='small' checked={artistic} disabled={!!busy} onChange={setArtistic} />
-            <label htmlFor='book-artistic-cover'>This old book has no illustrated cover; allow original artistic artwork instead.</label>
+            <label htmlFor='book-artistic-cover'>Allow artistic AI cover (adapt classical nudity or reinterpret artwork that cannot be copied).</label>
           </div>
           {coverPhoto && coverPhotoUrl && <div className='mb-3 flex items-center gap-3 text-sm text-dr-text-muted'>
             <img src={coverPhotoUrl} alt='Selected book cover' className='h-20 w-16 rounded-lg bg-dr-surface-light object-contain' />

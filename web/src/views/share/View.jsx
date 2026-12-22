@@ -322,7 +322,7 @@ export const ShareView = () => {
           </Button>
         </div>
       </Modal>
-      <Modal open={viewingHighlight != null} onClose={() => setViewingHighlight(null)} title={viewingHighlight?.label ? `Note: ${viewingHighlight.label}` : "Note"} zIndex={30}>
+      <Modal open={viewingHighlight != null} onClose={() => setViewingHighlight(null)} title={viewingHighlight?.label ? `Note: ${viewingHighlight.label}` : "Note"}>
         <div className='flex flex-col gap-4'>
           {viewingHighlight?.chapter && <p className='text-xs font-medium text-dr-text-muted'>{viewingHighlight.chapter}</p>}
           {viewingHighlight?.text && <div className='rounded-xl border-l-4 bg-dr-surface-light p-3' style={{ borderLeftColor: highlightColor(viewingHighlight, lesson) }}><p className='text-sm italic text-dr-text'>&quot;{viewingHighlight.text}&quot;</p></div>}

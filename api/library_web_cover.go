@@ -180,8 +180,8 @@ func LibraryBookReconstructedCoverHandler(w http.ResponseWriter, r *http.Request
 	defer tx.Rollback()
 	var kind string
 	err = tx.QueryRowContext(r.Context(), `SELECT kind FROM library_images WHERE id=? AND user_id=?`, input.ImageID, user).Scan(&kind)
-	if err == sql.ErrNoRows || (err == nil && kind != "reconstructed") {
-		sendJobResponse(w, 400, nil, "Reconstructed cover not found")
+	if err == sql.ErrNoRows || (err == nil && kind != "reconstructed" && kind != "artistic") {
+		sendJobResponse(w, 400, nil, "Generated cover not found")
 		return
 	}
 	if err != nil {

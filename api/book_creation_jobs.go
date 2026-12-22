@@ -221,8 +221,8 @@ func BookCreationJobsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var uploadCount int
-		if err := RouterConfig.DB.Conn.QueryRow(`SELECT COUNT(*) FROM course_jobs WHERE user_id=? AND source='book' AND upload_path<>'' AND status IN ('queued','running','paused','failed','interrupted') AND dismissed=0`, user).Scan(&uploadCount); err != nil || uploadCount >= 50 {
-			sendJobResponse(w, 429, nil, "The queue already has 50 retained cover uploads; finish or dismiss jobs first")
+		if err := RouterConfig.DB.Conn.QueryRow(`SELECT COUNT(*) FROM course_jobs WHERE user_id=? AND source='book' AND upload_path<>'' AND status IN ('queued','running','paused','failed','interrupted') AND dismissed=0`, user).Scan(&uploadCount); err != nil || uploadCount >= 100 {
+			sendJobResponse(w, 429, nil, "The queue already has 100 retained cover uploads; finish or dismiss jobs first")
 			return
 		}
 		dir, err := jobUploadDir()
@@ -340,6 +340,62 @@ func BookCreationJobsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	uploadPath = ""
 	sendJobResponse(w, 202, map[string]int64{"id": id}, "")
+}
+
+// CreationJobCoverHandler serves the cover picture a user submitted for a book
+// creation job so the queue can show a thumbnail. Reference-based jobs return no
+// cover; the queue shows their reference text instead.
+func CreationJobCoverHandler(w http.ResponseWriter, r *http.Request) {
+	user := libraryUser(r)
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		sendJobResponse(w, 404, nil, "Image not found")
+		return
+	}
+	var source, inputJSON, checkpointJSON, uploadPath string
+	if err = RouterConfig.DB.Conn.QueryRow(`SELECT source,input_json,checkpoint_json,upload_path FROM course_jobs WHERE id=? AND user_id=? AND dismissed=0`, id, user).Scan(&source, &inputJSON, &checkpointJSON, &uploadPath); err != nil || source != "book" {
+		sendJobResponse(w, 404, nil, "Image not found")
+		return
+	}
+	var input bookCreationInput
+	if json.Unmarshal([]byte(inputJSON), &input) != nil || input.Reference != "" {
+		sendJobResponse(w, 404, nil, "Image not found")
+		return
+	}
+	var data []byte
+	// The raw upload is retained while the job is queued, running or failed.
+	if uploadPath != "" {
+		if raw, readErr := os.ReadFile(uploadPath); readErr == nil {
+			data = raw
+		}
+	}
+	// Once processed, the submitted picture is stored as a library image.
+	if data == nil {
+		var cp bookCreationCheckpoint
+		if json.Unmarshal([]byte(checkpointJSON), &cp) == nil && cp.OriginalID != "" {
+			if stored, loadErr := loadLibraryImage(r, cp.OriginalID); loadErr == nil {
+				data = stored
+			}
+		}
+	}
+	if data == nil && input.Book != nil && input.Book.OriginalImageID != "" {
+		if stored, loadErr := loadLibraryImage(r, input.Book.OriginalImageID); loadErr == nil {
+			data = stored
+		}
+	}
+	if len(data) == 0 {
+		sendJobResponse(w, 404, nil, "Image not found")
+		return
+	}
+	contentType := http.DetectContentType(data)
+	if contentType != "image/png" && contentType != "image/webp" && contentType != "image/jpeg" {
+		sendJobResponse(w, 500, nil, "Stored image has an unsupported format")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(data)
 }
 
 func CreationJobActionHandler(w http.ResponseWriter, r *http.Request) {
@@ -776,7 +832,8 @@ func runBookCreationJob(id int64, user uint, payload, uploadPath string) (jobErr
 		if err != nil {
 			return err
 		}
-		data, err = service.ReconstructBookCover(ctx, data, m.Title, m.Author, input.Artistic)
+		var usedArtwork bool
+		data, usedArtwork, err = service.ReconstructBookCover(ctx, data, m.Title, m.Author, input.Artistic)
 		if err != nil {
 			return err
 		}
@@ -789,8 +846,11 @@ func runBookCreationJob(id int64, user uint, payload, uploadPath string) (jobErr
 			return err
 		}
 		kind := "reconstructed"
-		if input.Artistic {
+		if input.Artistic || usedArtwork {
 			kind = "artistic"
+		}
+		if usedArtwork && !input.Artistic {
+			cp.Warning = strings.TrimSpace(cp.Warning + " Original AI artwork was generated because the reference cover could not be reproduced safely.")
 		}
 		cp.CoverID, err = storeLibraryImage(req, data, kind)
 		if err != nil {

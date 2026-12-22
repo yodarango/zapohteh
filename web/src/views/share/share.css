@@ -71,7 +71,7 @@
   .share-reader-content { padding: 20px 16px max(50vh, 400px); }
   .share-notes.is-open {
     position: fixed;
-    z-index: 3;
+    z-index: var(--layer-drawer);
     bottom: 0;
     left: 0;
     width: 100%;
@@ -82,7 +82,7 @@
   }
   .share-outline.is-open {
     position: fixed;
-    z-index: 2;
+    z-index: var(--layer-drawer);
     top: 64px;
     bottom: 0;
     left: 0;

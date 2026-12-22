@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useMatch, useNavigate, useSearchParams } from "react-router-dom";
 import { ROUTE_CREATE, ROUTE_LIBRARY_BOOKS, ROUTE_LIBRARY_LISTS, ROUTE_LIBRARY_SHELVES, bookPath } from "@constants";
 import { Button } from "@ds";
-import { CompletionButton, ContentRating, ContentCardBadge, ContentCardLinks, ContentDuration, useContentCardLinks, useContentSelection } from "@components/shared";
+import { CompletionButton, ContentRating, ContentCardBadge, ContentCardLinks, ContentDuration, ContentProgress, useContentCardLinks, useContentSelection } from "@components/shared";
 import { GroupForm } from "./GroupForm";
 import { ShelfForm } from "./ShelfForm";
 import { BookEditDialog } from "./BookEditDialog";
@@ -19,6 +19,7 @@ import { bulkStatusPatch, revertPatch } from "../bulkChanges";
 
 const empty = { books: [], categories: [], lists: [], shelves: [], icons: [] };
 const BOOK_STATUS_OPTIONS = [...STATUS_OPTIONS, "Review"];
+const bookProgressPercent = (book) => (book.isRead ? 100 : book.totalPages > 0 ? Math.round((100 * book.currentPage) / book.totalPages) : 0);
 const cardIconButton = "inline-flex h-9 w-9 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light";
 const cardDeleteButton = "inline-flex h-9 w-9 items-center justify-center rounded-lg text-dr-danger hover:bg-dr-danger/10";
 
@@ -336,6 +337,9 @@ export function LibraryView() {
                       {book.author}
                     </p>
                   </Link>
+                  {!book.reviewRequired && (
+                    <ContentProgress label='Reading progress' percent={bookProgressPercent(book)} />
+                  )}
                   {bookLocationLabel(book, data.shelves) && (
                     <p title={bookLocationLabel(book, data.shelves)} className='mt-1 flex min-w-0 items-center gap-1 text-xs text-dr-text-muted'>
                       <ion-icon name='location-outline' className='shrink-0' aria-hidden='true' />
@@ -607,6 +611,7 @@ export function LibraryView() {
           title={`Delete ${deleting.kind === "books" ? "book" : deleting.kind === "shelves" ? "shelf" : "list"}?`}
           busy={busy}
           onClose={() => setDeleting(null)}
+          layer='confirmation'
         >
           <p className='text-sm'>
             Delete “{deleting.item.title || deleting.item.name}”?{" "}

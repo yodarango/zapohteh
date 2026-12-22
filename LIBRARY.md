@@ -182,12 +182,16 @@ The user reviews and edits the result before saving. ISBN checksums and date
 formats are validated; unknown or invalid AI edition data stays blank. Edition
 identity and generated artwork are not guaranteed correct. The UI labels AI
 reconstructions/artistic covers and retains a compressed copy of the uploaded photograph. A separate,
-explicit checkbox permits original artistic cover artwork for old books without
-an illustrated cover. On an existing book, selecting “Allow artistic AI cover” also
-enables cover generation without a reference photo. The title and author are sent
-to the image provider, and the result is original artwork, not an authenticated
-historical cover. When a reference photo exists it remains the input to image editing.
-Generation failures do not discard identified metadata.
+explicit checkbox permits original artistic cover artwork for old books with
+classical art, statues, or illustrations that cannot be copied safely. On an existing
+book, selecting “Allow artistic AI cover” also enables cover generation without a
+reference photo. The title and author are sent to the image provider, and the result
+is original artwork, not an authenticated historical cover. When a reference photo
+exists it remains the first input to image editing. Prompts instruct the provider to
+keep the original composition and mood while clothing or draping classical nudity and
+reinterpreting copyrighted artwork; if the reference request is still rejected, the
+server automatically retries without the photo using the title and author. Generation
+failures do not discard identified metadata.
 Chapter summaries are AI suggestions, not verified book text: they may be inaccurate
 or unavailable, and should be reviewed against the actual edition. The model is
 instructed to leave them empty when it cannot identify the chapters reliably. Users

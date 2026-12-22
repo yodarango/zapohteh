@@ -98,6 +98,7 @@ func Router() http.Handler {
 	mux.HandleFunc("/api/course-jobs", models.Authenticate(CourseJobsHandler))
 	mux.HandleFunc("GET /api/course-jobs/{id}", models.Authenticate(CourseJobHandler))
 	mux.HandleFunc("POST /api/creation-jobs/books", models.Authenticate(BookCreationJobsHandler))
+	mux.HandleFunc("GET /api/creation-jobs/{id}/cover", models.Authenticate(CreationJobCoverHandler))
 	mux.HandleFunc("POST /api/creation-jobs/{id}/{action}", models.Authenticate(CreationJobActionHandler))
 	mux.HandleFunc("POST /api/creation-review/{id}", models.Authenticate(CourseCreationReviewHandler))
 	mux.HandleFunc("GET /api/notifications", models.Authenticate(ListNotifications))

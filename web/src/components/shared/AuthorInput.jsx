@@ -1,7 +1,7 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useId, useRef, useState } from "react";
 import { Input, Portal } from "@ds";
-import { API_BASE } from "@constants";
+import { API_BASE, getLayerZIndex } from "@constants";
 import { authHeaders } from "@utils";
 
 export function AuthorInput({ value, onChange, ...props }) {
@@ -68,7 +68,7 @@ export function AuthorInput({ value, onChange, ...props }) {
         else if (event.key === "ArrowUp" && open) { event.preventDefault(); setActive((index) => (index <= 0 ? matches.length - 1 : index - 1)); }
         else if (event.key === "Enter" && open && active >= 0) { event.preventDefault(); select(matches[active]); }
       }} />
-    {open && <Portal container={input.current?.closest("dialog[open]") || undefined}><div ref={list} id={id} role='listbox' className='fixed z-[100] overflow-y-auto rounded-xl border border-dr-border bg-dr-surface py-1 shadow-lg' style={position}>
+    {open && <Portal container={input.current?.closest("dialog[open]") || undefined}><div ref={list} id={id} role='listbox' className='fixed overflow-y-auto rounded-xl border border-dr-border bg-dr-surface py-1 shadow-lg' style={{ ...position, zIndex: getLayerZIndex("overlay") }}>
       {matches.map((name, index) => <div key={name} id={`${id}-${index}`} role='option' aria-selected={index === active} onMouseDown={(event) => event.preventDefault()} onClick={() => select(name)} onMouseEnter={() => setActive(index)} className={`cursor-pointer px-4 py-2 text-sm text-dr-text ${index === active ? "bg-dr-surface-light" : ""}`}>{name}</div>)}
     </div></Portal>}
   </>;

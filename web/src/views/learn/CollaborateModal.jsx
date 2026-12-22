@@ -144,7 +144,7 @@ export const CollaborateModal = ({ open, onClose, topic, initialSearch = "" }) =
   const filteredResults = results.filter((u) => !invitedIds.has(u.id));
 
   return (
-    <Modal open={open} onClose={onClose} title='Collaborate' zIndex={20}>
+    <Modal open={open} onClose={onClose} title='Collaborate'>
       <div className='flex flex-col gap-4'>
         <Input
           value={query}

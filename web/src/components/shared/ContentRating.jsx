@@ -215,7 +215,6 @@ function RatingEditor({ path, label, contentType, contentId, byTitle }) {
         role='dialog'
         aria-modal='true'
         aria-label={label}
-        zIndex={50}
       >
         <div className='mx-auto flex max-w-sm flex-col items-center gap-5'>
           <StarRating value={draft} readOnly label={label} />

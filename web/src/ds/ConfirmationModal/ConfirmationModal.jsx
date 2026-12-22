@@ -1,4 +1,5 @@
 import { Button, Portal } from "@ds";
+import { getLayerZIndex } from "@constants";
 
 export const ConfirmationModal = ({
   open,
@@ -11,9 +12,12 @@ export const ConfirmationModal = ({
   confirmVariant = "danger",
   cancelVariant = "secondary",
   isLoading = false,
-  zIndex = 20,
+  // eslint-disable-next-line react/prop-types
+  layer = "confirmation",
 }) => {
   if (!open) return null;
+
+  const zIndex = getLayerZIndex(layer);
 
   const handleBackdropClick = () => {
     if (onClose && !isLoading) onClose();
@@ -26,13 +30,12 @@ export const ConfirmationModal = ({
   return (
     <Portal>
       <div
-        className='fixed inset-0 z-10 flex items-center justify-center p-4'
-        style={{ zIndex: zIndex + 1 }}
+        className='fixed inset-0 flex items-center justify-center bg-dr-accent/40 p-4'
+        style={{ zIndex }}
         onClick={handleBackdropClick}
       >
         <div
           className='relative w-full max-w-[28rem] overflow-hidden rounded-2xl border border-dr-border bg-dr-surface p-6 shadow-lg'
-          style={{ zIndex: zIndex + 2 }}
           onClick={handleContentClick}
         >
           <h4 className='mb-2 text-center text-lg font-bold text-dr-text'>
@@ -61,11 +64,6 @@ export const ConfirmationModal = ({
           </div>
         </div>
       </div>
-      <div
-        className='fixed inset-0 bg-dr-accent/40'
-        style={{ zIndex }}
-        onClick={handleBackdropClick}
-      />
     </Portal>
   );
 };

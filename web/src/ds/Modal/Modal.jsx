@@ -1,5 +1,6 @@
 import { createPortal } from "react-dom";
 import React from "react";
+import { getLayerZIndex } from "@constants";
 
 export const Modal = ({
   closeOnBackdropClick = true,
@@ -7,7 +8,8 @@ export const Modal = ({
   showCloseButton = true,
   showWaves = true,
   height = "auto",
-  zIndex = 10,
+  // eslint-disable-next-line react/prop-types
+  layer = "modal",
   children,
   onClose,
   title,
@@ -15,6 +17,8 @@ export const Modal = ({
   ...rest
 }) => {
   if (!open) return null;
+
+  const zIndex = getLayerZIndex(layer);
 
   const handleBackdropClick = (e) => {
     if (closeOnBackdropClick && onClose) {
@@ -37,14 +41,19 @@ export const Modal = ({
   const modalContent = (
     <div
       className='fixed inset-0 flex items-center justify-center'
-      style={{ zIndex: zIndex + 1 }}
+      style={{ zIndex }}
       {...rest}
     >
+      <div
+        className='fixed inset-0 bg-dr-accent/40'
+        onClick={handleBackdropClick}
+        style={{ zIndex: 0 }}
+      ></div>
       <div
         className='relative w-[90vw] max-w-[60rem] overflow-hidden rounded-2xl bg-dr-surface p-6'
         onClick={handleContentClick}
         style={{
-          zIndex: zIndex + 1,
+          zIndex: 1,
           height,
         }}
       >
@@ -59,17 +68,12 @@ export const Modal = ({
         )}
         <h4 className='mb-6 px-4 text-center text-xl font-bold'>{title}</h4>
         <div
-          className='w-full max-h-[calc(90vh-10rem)] overflow-y-auto z-10'
+          className='w-full max-h-[calc(90vh-10rem)] overflow-y-auto'
           style={{ ...contentContainerStyle }}
         >
           {children}
         </div>
       </div>
-      <div
-        className='fixed inset-0 bg-dr-accent/40'
-        onClick={handleBackdropClick}
-        style={{ zIndex }}
-      ></div>
     </div>
   );
 

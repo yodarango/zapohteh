@@ -51,6 +51,7 @@ import {
   isVirtualSource,
   VIRTUAL_MATERIAL_TYPES,
   lessonPath,
+  getLayerZIndex,
   // Narrate feature disabled for now — unused
   // TANJREEN_API_URL,
   // TANJREEN_API_KEY,
@@ -2063,7 +2064,7 @@ export const LearnView = () => {
       />
 
       {showHighlightPopup && (
-        <div className='fixed inset-0 z-30 flex items-center justify-center'>
+        <div className='fixed inset-0 flex items-center justify-center' style={{ zIndex: getLayerZIndex("modal") }}>
           <div
             className='absolute inset-0 bg-dr-accent/40'
             onClick={cancelPendingHighlight}
@@ -2221,7 +2222,7 @@ export const LearnView = () => {
       )}
 
       <div
-        className={`${state.isLearnMenuOpen ? "fixed inset-0 z-50 flex flex-col p-4" : "hidden"} overflow-hidden bg-dr-surface md:sticky md:top-0 md:z-auto md:flex md:h-[calc(100vh-72px)] md:shrink-0 md:self-start md:border-l md:border-dr-border ${isChaptersOpen ? "md:w-[min(30%,400px)] md:p-3" : "md:w-14 md:p-[3px]"}`}
+        className={`${state.isLearnMenuOpen ? "fixed inset-0 z-[var(--layer-drawer)] flex flex-col p-4" : "hidden"} overflow-hidden bg-dr-surface md:sticky md:top-0 md:z-auto md:flex md:h-[calc(100vh-72px)] md:shrink-0 md:self-start md:border-l md:border-dr-border ${isChaptersOpen ? "md:w-[min(30%,400px)] md:p-3" : "md:w-14 md:p-[3px]"}`}
       >
         {state.isLearnMenuOpen && (
           <div className='mb-4 flex shrink-0 items-center justify-between md:hidden'>
@@ -2378,14 +2379,12 @@ export const LearnView = () => {
           cancelText='Cancel'
           confirmVariant='danger'
           isLoading={isDeleting}
-          zIndex={60}
         />
 
         <Modal
           open={viewingNote != null}
           onClose={() => setViewingNote(null)}
           title={viewingNote?.label ? `Note: ${viewingNote.label}` : "Note"}
-          zIndex={30}
         >
           <div className='flex flex-col gap-4'>
             {viewingNote?.chapter && (
@@ -2417,7 +2416,6 @@ export const LearnView = () => {
           open={showEditModal}
           onClose={() => setShowEditModal(false)}
           title={isVirtual ? "Edit Virtual" : "Edit course"}
-          zIndex={20}
         >
           <div className='flex flex-col gap-4'>
             <div>

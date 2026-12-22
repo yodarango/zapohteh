@@ -234,7 +234,6 @@ export const HighlightCard = ({
         open={showEditModal}
         onClose={() => setShowEditModal(false)}
         title='Edit highlight'
-        zIndex={30}
       >
         <div className='flex flex-col gap-4'>
           <TextArea

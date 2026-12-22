@@ -22,7 +22,10 @@ after completion or failure. Submit the link again to retry a failed job.
 Book cover photos and references use the same backend workflow. Oversized JPEG/PNG
 cover photos are compressed locally in the browser before upload; the server still
 limits each uploaded photo to 10 MiB. Uploads must finish before navigating away;
-accepted jobs continue on the server. Manual books can also
+accepted jobs continue on the server. In the queue, book jobs submitted from a cover
+photo show a small thumbnail of the submitted picture (preserving its ratio), while
+reference-based jobs show their reference text so each item is recognizable. Manual
+books can also
 be submitted through the queue. Successfully completed jobs unlock their content;
 content from failed or interrupted jobs is flagged for review. After a successful
 retry, the review lock remains until explicitly cleared. External AI
@@ -51,7 +54,7 @@ was paused after proceeding reuses the saved confirmation.
 
 Private cover uploads use the persistent `JOB_UPLOAD_DIR`, outside `CONTENT_DIR`,
 and are retained for failed or interrupted book jobs until dismissal. Users may
-retain up to 50 queued or failed cover uploads, each at most 10 MiB. Canceled,
+retain up to 100 queued or failed cover uploads, each at most 10 MiB. Canceled,
 completed, and dismissed failed uploads are removed by the periodic cleanup.
 Back up both MySQL and the private upload directory. Existing library image quotas
 and cleanup apply; active book-job checkpoint images are protected from expiry.

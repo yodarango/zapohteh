@@ -96,7 +96,7 @@ export const ChatWidget = ({ topic, bookId }) => {
     <Portal>
       {hasOpened && (
         <div
-          className={`fixed bottom-6 ${bookId ? "left-6" : "right-6"} z-40 flex-col overflow-hidden rounded-2xl border border-dr-border bg-dr-surface shadow-2xl ${open ? "flex" : "hidden"}`}
+          className={`fixed bottom-6 ${bookId ? "left-6" : "right-6"} z-[var(--layer-drawer)] flex-col overflow-hidden rounded-2xl border border-dr-border bg-dr-surface shadow-2xl ${open ? "flex" : "hidden"}`}
           style={{ width: size.width, height: size.height }}
         >
           {/* Resize handle */}
@@ -149,7 +149,7 @@ export const ChatWidget = ({ topic, bookId }) => {
         <button
           type='button'
           onClick={() => { setHasOpened(true); setOpen(true); }}
-          className={`fixed bottom-6 ${bookId ? "left-6" : "right-6"} z-40 flex h-14 w-14 items-center justify-center rounded-full bg-dr-accent text-white shadow-lg transition-transform hover:scale-105`}
+          className={`fixed bottom-6 ${bookId ? "left-6" : "right-6"} z-[var(--layer-drawer)] flex h-14 w-14 items-center justify-center rounded-full bg-dr-accent text-white shadow-lg transition-transform hover:scale-105`}
           aria-label='Open assistant'
         >
           <ion-icon

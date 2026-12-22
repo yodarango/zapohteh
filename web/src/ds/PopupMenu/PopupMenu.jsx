@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { Portal } from "@ds";
+import { getLayerZIndex } from "@constants";
 
 export const PopupMenu = ({
   trigger,
@@ -165,7 +166,7 @@ export const PopupMenu = ({
               position: "absolute",
               top: `${position.top}px`,
               left: `${position.left}px`,
-              zIndex: 1000,
+              zIndex: getLayerZIndex("overlay"),
             }}
             onClick={handleMenuClick}
           >

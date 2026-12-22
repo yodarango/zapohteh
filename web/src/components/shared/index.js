@@ -7,5 +7,6 @@ export { ContentLinks } from "./ContentLinks";
 export { ContentCardLinks, useContentCardLinks } from "./ContentCardLinks";
 export { ContentCardBadge } from "./ContentCardBadge";
 export { SubjectTagMarquee } from "./SubjectTagMarquee";
-export { ContentDuration, AudibleDuration } from "./ContentDuration";
+export { ContentDuration, AudibleDuration, AudibleProgress, useAudibleDuration } from "./ContentDuration";
+export { ContentProgress } from "./ContentProgress";
 export { useContentSelection } from "./ContentSelection";

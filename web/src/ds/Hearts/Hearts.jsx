@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { getLayerZIndex } from "@constants";
 
 export const Hearts = ({
   autoStart = true,
@@ -93,7 +94,7 @@ export const Hearts = ({
       "M300,150 C500,10 600,300 300,400 C0,300 100,10 300,150",
     );
     bubble.style.position = "absolute";
-    bubble.style.zIndex = "1000";
+    bubble.style.zIndex = String(getLayerZIndex("overlay"));
     bubble.style.pointerEvents = "none";
     bubble.style.color = getRandomColor();
 

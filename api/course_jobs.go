@@ -67,9 +67,11 @@ type courseJob struct {
 	StepErrors         map[string]string       `json:"stepErrors,omitempty"`
 	Steps              map[string]creationStep `json:"steps,omitempty"`
 	Duplicate          *bookDuplicate          `json:"duplicate,omitempty"`
+	BookReference      string                  `json:"bookReference,omitempty"`
+	BookHasCover       bool                    `json:"bookHasCover,omitempty"`
 }
 
-const jobColumns = `j.id, j.source, j.title, j.status, j.phase, j.detail, j.chapters_json, j.completed_json, j.warning, j.error, j.course_title, j.notify_email, COALESCE(n.status, ''), DATE_FORMAT(j.created_at, '%Y-%m-%d %H:%i:%s.%f'), j.input_json, j.result_book_id, j.checkpoint_json`
+const jobColumns = `j.id, j.source, j.title, j.status, j.phase, j.detail, j.chapters_json, j.completed_json, j.warning, j.error, j.course_title, j.notify_email, COALESCE(n.status, ''), DATE_FORMAT(j.created_at, '%Y-%m-%d %H:%i:%s.%f'), j.input_json, j.result_book_id, j.checkpoint_json, j.upload_path`
 
 type narrationQueueJob struct {
 	ID               string `json:"id"`
@@ -100,8 +102,8 @@ type audibleLinkQueueJob struct {
 
 func scanCourseJob(row interface{ Scan(...interface{}) error }) (courseJob, error) {
 	var j courseJob
-	var chapters, completed, inputJSON, checkpointJSON string
-	err := row.Scan(&j.ID, &j.Source, &j.Title, &j.Status, &j.Phase, &j.Detail, &chapters, &completed, &j.Warning, &j.Error, &j.CourseTitle, &j.NotifyEmail, &j.NotificationStatus, &j.CreatedAt, &inputJSON, &j.BookID, &checkpointJSON)
+	var chapters, completed, inputJSON, checkpointJSON, uploadPath string
+	err := row.Scan(&j.ID, &j.Source, &j.Title, &j.Status, &j.Phase, &j.Detail, &chapters, &completed, &j.Warning, &j.Error, &j.CourseTitle, &j.NotifyEmail, &j.NotificationStatus, &j.CreatedAt, &inputJSON, &j.BookID, &checkpointJSON, &uploadPath)
 	if err != nil {
 		return j, err
 	}
@@ -125,6 +127,15 @@ func scanCourseJob(row interface{ Scan(...interface{}) error }) (courseJob, erro
 		j.StepErrors = checkpoint.StepErrors
 		j.Steps = checkpoint.Steps
 		j.Duplicate = checkpoint.Duplicate
+		// The queue shows a cover thumbnail for submitted pictures, or the
+		// reference text for reference-based jobs, so the item is recognizable.
+		var bookInput bookCreationInput
+		_ = json.Unmarshal([]byte(inputJSON), &bookInput)
+		j.BookReference = bookInput.Reference
+		if bookInput.Reference == "" {
+			manualCover := bookInput.Book != nil && bookInput.Book.OriginalImageID != ""
+			j.BookHasCover = uploadPath != "" || checkpoint.OriginalID != "" || manualCover
+		}
 	} else {
 		var checkpoint courseCreationCheckpoint
 		if err := json.Unmarshal([]byte(checkpointJSON), &checkpoint); err != nil {

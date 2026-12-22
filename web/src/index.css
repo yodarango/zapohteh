@@ -1,5 +1,16 @@
 @import "tailwindcss";
 
+/* Overlay layer contract. Keep in sync with src/constants/layers.js. */
+:root {
+  --layer-layout: 100;
+  --layer-drawer: 200;
+  --layer-modal: 300;
+  --layer-nested-modal: 400;
+  --layer-confirmation: 500;
+  --layer-overlay: 600;
+  --layer-notification: 700;
+}
+
 .subject-tag-marquee {
   display: flex;
   width: 100%;

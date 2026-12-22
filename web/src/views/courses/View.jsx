@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { ContentRating, CompletionButton, ContentCardBadge, ContentCardLinks, ContentDuration, useContentCardLinks, SubjectTagMarquee, useContentSelection } from "@components/shared";
+import { ContentRating, CompletionButton, ContentCardBadge, ContentCardLinks, ContentDuration, ContentProgress, useContentCardLinks, SubjectTagMarquee, useContentSelection } from "@components/shared";
 import { Link } from "react-router-dom";
 import {
   Loading,
@@ -69,18 +69,7 @@ const ReadingProgress = ({ course, completed }) => {
     ? Math.round(course.readChapters * 100 / course.totalChapters)
     : 0;
 
-  return (
-    <div className='mt-2'>
-      <div className='mb-1 flex items-center justify-between text-xs text-dr-text-muted'>
-        <span>Reading progress</span>
-        <span className='font-semibold tabular-nums'>{percent}%</span>
-      </div>
-      <div role='progressbar' aria-label='Reading progress' aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
-        className='h-1.5 w-full overflow-hidden rounded-full bg-dr-border'>
-        <div className={`h-full rounded-full ${percent === 100 ? "bg-dr-success" : "bg-dr-accent"}`} style={{ width: `${percent}%` }} />
-      </div>
-    </div>
-  );
+  return <ContentProgress label='Reading progress' percent={percent} />;
 };
 
 /* *************************************************************************************************

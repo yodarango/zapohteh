@@ -45,7 +45,7 @@ export function ForgotPassword() {
 
   return (
     <>
-      <Modal title='Forgot Password' open={showForgotPasswordModal}>
+      <Modal title='Forgot Password' open={showForgotPasswordModal} layer='nestedModal'>
         <p className='mb-4'>
           Please enter your email below and a temporary password will be sent to
           you.

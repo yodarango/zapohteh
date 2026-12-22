@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { API_BASE } from "@constants";
+import { API_BASE, getLayerZIndex } from "@constants";
 import { authHeaders } from "@utils";
 import { Button } from "@ds";
 
@@ -125,6 +125,7 @@ export const LessonFilesModal = ({ topic, canManage, onClose }) => {
 
   return createPortal(
     <dialog ref={dialog} aria-labelledby='lesson-files-title' onCancel={(event) => { event.preventDefault(); if (preview) setPreview(null); else onClose(); }}
+      style={{ zIndex: getLayerZIndex("modal") }}
       className={`fixed inset-0 m-auto w-[calc(100%-1rem)] overflow-hidden rounded-2xl border border-dr-border bg-dr-surface p-0 text-dr-text shadow-xl backdrop:bg-dr-text/50 ${preview ? "h-[calc(100dvh-1rem)] max-w-none" : "max-h-[calc(100dvh-2rem)] max-w-2xl"}`}>
       <div className={`flex min-h-0 flex-col ${preview ? "h-full" : "max-h-[calc(100dvh-2rem)]"}`}>
         <header className='flex shrink-0 items-center justify-between gap-3 border-b border-dr-border p-4 sm:px-6'>

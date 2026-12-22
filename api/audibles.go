@@ -38,6 +38,7 @@ type audible struct {
 	FinishedAt           *time.Time `json:"finishedAt"`
 	IsRead               bool       `json:"isRead"`
 	ListeningStarted     bool       `json:"listeningStarted"`
+	PositionSeconds      float64    `json:"positionSeconds"`
 }
 
 var errAudibleSubjects = errors.New("invalid or unavailable subjects")
@@ -108,7 +109,7 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 	user := libraryUser(r)
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodGet {
-		rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT a.id,a.title,a.author,COALESCE(a.material_type,''),COALESCE(a.subject_id,0),COALESCE(a.cover_image_path,c.cover_image_path,''),a.created_at,(SELECT MIN(p.started_at) FROM audible_progress p WHERE p.user_id=a.user_id AND p.audible_id=a.id),(SELECT s.completed_at FROM asset_read_status s WHERE s.user_id=a.user_id AND s.audible_id=a.id),EXISTS(SELECT 1 FROM asset_read_status s WHERE s.user_id=a.user_id AND s.audible_id=a.id),EXISTS(SELECT 1 FROM audible_progress p WHERE p.user_id=a.user_id AND p.audible_id=a.id AND (p.position_seconds>0 OR p.started_at IS NOT NULL)) FROM audibles a LEFT JOIN courses c ON c.id=a.source_virtual_id WHERE a.user_id=? ORDER BY a.created_at DESC,a.id DESC`, user)
+		rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT a.id,a.title,a.author,COALESCE(a.material_type,''),COALESCE(a.subject_id,0),COALESCE(a.cover_image_path,c.cover_image_path,''),a.created_at,(SELECT MIN(p.started_at) FROM audible_progress p WHERE p.user_id=a.user_id AND p.audible_id=a.id),(SELECT s.completed_at FROM asset_read_status s WHERE s.user_id=a.user_id AND s.audible_id=a.id),EXISTS(SELECT 1 FROM asset_read_status s WHERE s.user_id=a.user_id AND s.audible_id=a.id),EXISTS(SELECT 1 FROM audible_progress p WHERE p.user_id=a.user_id AND p.audible_id=a.id AND (p.position_seconds>0 OR p.started_at IS NOT NULL)),COALESCE((SELECT p.position_seconds FROM audible_progress p WHERE p.user_id=a.user_id AND p.audible_id=a.id AND p.audio_key=a.storage_key ORDER BY p.updated_at DESC LIMIT 1),0) FROM audibles a LEFT JOIN courses c ON c.id=a.source_virtual_id WHERE a.user_id=? ORDER BY a.created_at DESC,a.id DESC`, user)
 		if err != nil {
 			sendJobResponse(w, 500, nil, "Could not load audibles")
 			return
@@ -116,7 +117,7 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 		items := []audible{}
 		for rows.Next() {
 			var a audible
-			if err = rows.Scan(&a.ID, &a.Title, &a.Author, &a.MaterialType, &a.SubjectID, &a.CoverImagePath, &a.CreatedAt, &a.StartedAt, &a.FinishedAt, &a.IsRead, &a.ListeningStarted); err != nil {
+			if err = rows.Scan(&a.ID, &a.Title, &a.Author, &a.MaterialType, &a.SubjectID, &a.CoverImagePath, &a.CreatedAt, &a.StartedAt, &a.FinishedAt, &a.IsRead, &a.ListeningStarted, &a.PositionSeconds); err != nil {
 				break
 			}
 			a.AuthorReviewRequired = strings.TrimSpace(a.Author) == ""

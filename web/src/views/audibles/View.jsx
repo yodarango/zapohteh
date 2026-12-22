@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { API_BASE, API_GET_SUBJECTS, ROUTE_AUDIBLES, ROUTE_CREATE } from "@constants";
-import { AuthorInput, CategoryTree, CompletionButton, ContentRating, ContentLinks, ContentCardBadge, ContentCardLinks, AudibleDuration, useContentCardLinks, SubjectTagMarquee, useContentSelection } from "@components/shared";
+import { AuthorInput, CategoryTree, CompletionButton, ContentRating, ContentLinks, ContentCardBadge, ContentCardLinks, AudibleDuration, AudibleProgress, useContentCardLinks, SubjectTagMarquee, useContentSelection } from "@components/shared";
 import { Button, ConfirmationModal, Input, Select, Switch, Tabs, TabItem, Tooltip } from "@ds";
 import { authHeaders, useGet } from "@utils";
 import { libraryRequest } from "../library/libraryApi";
@@ -108,6 +108,7 @@ export function AudiblesView() {
         </div>
         <Tooltip align='auto' className='mt-2 w-full min-w-0 font-semibold text-dr-text' hoverTrigger={<span tabIndex={0} className='block w-full truncate'>{item.title}</span>}>{item.title}</Tooltip>
         {item.authorReviewRequired ? <Link to={`${ROUTE_AUDIBLES}/${item.id}/edit`} className='mt-1 self-start rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900'>To review: add author</Link> : <p className='truncate text-sm text-dr-text-muted'>{item.author}</p>}
+        <AudibleProgress id={item.id} positionSeconds={item.positionSeconds || 0} completed={!!item.isRead} />
         <SubjectTagMarquee subjects={(item.subjectIds || []).map((id) => subjects.find((entry) => entry.id === id)).filter(Boolean)} className='mt-2 text-sm' />
         <ContentRating contentType='audible' contentId={item.id} label={`Your rating for ${item.title}`} />
         <div className='mt-auto flex items-center justify-start gap-1 pt-2'>

@@ -133,8 +133,8 @@ export function TouchHighlighter({ readerRef, active, color, saving, onSave, onC
   };
 
   return <>
-    {!selection && <div className='fixed bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-xl border border-dr-border bg-dr-surface px-4 py-2 text-center text-sm shadow-lg'>Tap the first word to highlight. <button type='button' onClick={onCancel} className='ml-2 font-semibold text-dr-danger'>Exit</button></div>}
-    {geometry && <div className='pointer-events-none fixed inset-0 z-30' aria-label='Highlight selection'>
+    {!selection && <div className='fixed bottom-4 left-1/2 z-[var(--layer-drawer)] -translate-x-1/2 rounded-xl border border-dr-border bg-dr-surface px-4 py-2 text-center text-sm shadow-lg'>Tap the first word to highlight. <button type='button' onClick={onCancel} className='ml-2 font-semibold text-dr-danger'>Exit</button></div>}
+    {geometry && <div className='pointer-events-none fixed inset-0 z-[var(--layer-drawer)]' aria-label='Highlight selection'>
       {geometry.rects.map((rect, index) => <div key={index} className='absolute opacity-45' style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height, backgroundColor: color }} />)}
       {[["start", geometry.start], ["end", geometry.end]].map(([end, point]) => <button key={end} type='button' aria-label={`Drag highlight ${end}`} disabled={saving} onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); drag.current = end; }} onPointerMove={move} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} className='pointer-events-auto absolute flex h-10 w-10 touch-none items-center justify-center -translate-x-1/2 -translate-y-1/2' style={{ left: point.x, top: point.y }}><span className='h-4 w-4 rounded-full border-2 border-white bg-dr-accent shadow-md' /></button>)}
       <div className='pointer-events-auto absolute -translate-x-1/2 -translate-y-full' style={{ left: geometry.action.x, top: geometry.action.y - 8 }}>
@@ -146,7 +146,7 @@ export function TouchHighlighter({ readerRef, active, color, saving, onSave, onC
         {message && <p role='alert' className='mt-1 w-56 rounded-lg bg-dr-surface p-2 text-xs text-dr-danger shadow-lg'>{message}</p>}
       </div>
     </div>}
-    <Modal open={noteOpen} onClose={() => { if (!saving) { setNoteOpen(false); setMessage(""); } }} title='Highlight note' zIndex={60} closeOnBackdropClick={!saving} showCloseButton={!saving}>
+    <Modal open={noteOpen} onClose={() => { if (!saving) { setNoteOpen(false); setMessage(""); } }} title='Highlight note' closeOnBackdropClick={!saving} showCloseButton={!saving}>
       <div className='flex flex-col gap-4'>
         <GardenNoteInput value={note} onChange={setNote} aria-label='Highlight note' placeholder='Add a note (optional)...' minHeight={150} maxHeight={400} autoFocus className='w-full resize-y rounded-xl border border-dr-border bg-dr-surface p-3 text-dr-text' />
         {message && <p role='alert' className='text-sm text-dr-danger'>{message}</p>}

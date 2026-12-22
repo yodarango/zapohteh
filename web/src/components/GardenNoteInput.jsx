@@ -1,7 +1,7 @@
 /* eslint-disable react/prop-types */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { API_BASE } from "@constants";
+import { API_BASE, getLayerZIndex } from "@constants";
 import { authHeaders } from "@utils";
 import { gardenTriggerAtCaret, isGardenId, parseGardenReferences } from "../utils/gardenReferences";
 import { GardenText } from "./GardenText";
@@ -195,7 +195,7 @@ export function GardenNoteInput({ value = "", onChange, textareaRef, onBlur, onK
         onKeyDown?.(event);
       }} />
     {parseGardenReferences(value).length > 0 && <div data-garden-preview className='mt-2 rounded-lg border border-dr-border bg-dr-surface p-2 text-xs' onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== input.current) onBlur?.(event); }} onPointerDown={() => { interaction.current = true; }} onPointerUp={() => { interaction.current = false; }} onPointerCancel={() => { interaction.current = false; }}><span className='font-semibold'>Reference preview: </span><GardenText text={value} owner interactive={false} /><div><button type='button' onPointerDown={(event) => event.preventDefault()} onClick={() => { setRawMode((mode) => !mode); input.current?.focus(); }} aria-pressed={rawMode} className='mt-1 text-dr-accent underline'>{rawMode ? "Protect references" : "Edit raw markers"}</button></div></div>}
-    {trigger && position && createPortal(<div className='fixed z-[3000] overflow-auto rounded-xl border border-dr-border bg-dr-surface p-2 text-dr-text shadow-xl' style={position} onPointerDown={(event) => { interaction.current = true; event.preventDefault(); }} onPointerUp={() => { interaction.current = false; }} onPointerCancel={() => { interaction.current = false; }} onMouseDown={(event) => event.preventDefault()}>
+    {trigger && position && createPortal(<div className='fixed overflow-auto rounded-xl border border-dr-border bg-dr-surface p-2 text-dr-text shadow-xl' style={{ ...position, zIndex: getLayerZIndex("overlay") }} onPointerDown={(event) => { interaction.current = true; event.preventDefault(); }} onPointerUp={() => { interaction.current = false; }} onPointerCancel={() => { interaction.current = false; }} onMouseDown={(event) => event.preventDefault()}>
       <div className='px-2 py-1 text-sm font-semibold'>Your references</div>
       <div role='status' aria-live='polite' className='px-2 text-xs text-dr-text-muted'>{loading ? "Searching…" : error || (!options.length ? "No matches" : `${options.length} results`)}</div>
       <div role='listbox' id={listId} aria-label='References'>{options.map((option, index) => <button type='button' tabIndex={-1} role='option' aria-selected={index === active} id={`${listId}-${index}`} key={option.id || `passage-${option.book}-${option.chapter}-${option.verse}`} className={`flex min-h-10 w-full flex-col rounded-md px-2 py-1 text-left text-sm ${index === active ? "bg-dr-accent-light" : "hover:bg-dr-surface-light"}`} onMouseEnter={() => setActive(index)} onClick={() => choose(option)}><strong>{option.label}</strong>{option.content && <span className='whitespace-pre-wrap break-words'>{option.content}</span>}<small>{[option.context, option.type?.replaceAll("_", " ")].filter(Boolean).join(" · ")}</small></button>)}</div>
@@ -204,6 +204,6 @@ export function GardenNoteInput({ value = "", onChange, textareaRef, onBlur, onK
       {error && <p className='px-2 text-xs text-dr-text-muted'>Press Alt+R to retry.</p>}
       {cursor && <button type='button' className='p-2 text-sm text-dr-accent' onClick={more}>More results</button>}
       {error && <button type='button' className='p-2 text-sm text-dr-accent' onClick={() => setRetry((n) => n + 1)}>Retry</button>}
-    </div>, document.body)}
+    </div>, input.current?.closest("dialog[open]") || document.body)}
   </div>;
 }

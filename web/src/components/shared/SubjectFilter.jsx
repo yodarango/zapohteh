@@ -1,6 +1,7 @@
 /* eslint-disable react/prop-types */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Portal } from "@ds";
+import { getLayerZIndex } from "@constants";
 import { CategoryTree } from "./CategoryTree";
 
 export function SubjectFilter({ subjects, selectedIds, onChange, multiple = true, className = "" }) {
@@ -49,7 +50,7 @@ export function SubjectFilter({ subjects, selectedIds, onChange, multiple = true
     <button ref={trigger} type='button' aria-label={`Filter by subjects. ${label}`} aria-haspopup='dialog' aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => { if (!open) updatePosition(); setOpen((value) => !value); }} className='flex w-full items-center justify-between rounded-xl border border-dr-border bg-dr-surface px-4 py-3 text-left text-sm text-dr-text outline-none transition-colors focus:border-dr-accent focus:ring-2 focus:ring-dr-accent/25'>
       <span className='truncate'>{label}</span><ion-icon name='chevron-down-outline' aria-hidden='true' className={`ml-2 shrink-0 text-dr-text-muted transition-transform ${open ? "rotate-180" : ""}`} />
     </button>
-    {open && <Portal><div id={id} ref={popup} role='dialog' aria-label='Filter by subjects' className='fixed z-50 overflow-y-auto rounded-xl border border-dr-border bg-dr-surface p-3 shadow-lg' style={{ top: position.top, left: position.left, width: position.width, maxHeight: position.maxHeight, transform: position.flip ? "translateY(-100%)" : undefined }}>
+    {open && <Portal><div id={id} ref={popup} role='dialog' aria-label='Filter by subjects' className='fixed overflow-y-auto rounded-xl border border-dr-border bg-dr-surface p-3 shadow-lg' style={{ zIndex: getLayerZIndex("overlay"), top: position.top, left: position.left, width: position.width, maxHeight: position.maxHeight, transform: position.flip ? "translateY(-100%)" : undefined }}>
       {selected.size > 0 && <button type='button' onClick={() => onChange(new Set())} className='mb-3 text-sm font-medium text-dr-accent'>Clear subjects</button>}
       <CategoryTree categories={subjects} selectedIds={selected} onToggle={toggle} autoFocusSearch stickySearch />
       {!subjects.length && <p className='mt-2 text-sm text-dr-text-muted'>No subjects available.</p>}

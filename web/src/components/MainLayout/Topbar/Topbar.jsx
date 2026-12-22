@@ -7,6 +7,7 @@ import {
   ROUTE_LEARN,
   ROUTE_NOTIFICATIONS,
   lessonPath,
+  getLayerZIndex,
 } from "@constants";
 import { authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
@@ -140,7 +141,7 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) =>
           />
           <span id='global-search-help' className='sr-only'>Search notes with at n, highlights with at h l, or book quotes with at q.</span>
           {showResults && !dismissed && (
-            <div className='absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden rounded-xl border border-dr-border bg-dr-surface shadow-lg'>
+            <div className='absolute left-0 right-0 top-full mt-2 overflow-hidden rounded-xl border border-dr-border bg-dr-surface shadow-lg' style={{ zIndex: getLayerZIndex("overlay") }}>
               {searching ? (
                 <div className='px-3 py-2 text-sm text-dr-text-muted'>Searching...</div>
               ) : mode !== "courses" && !searchTerm ? (

@@ -1,7 +1,33 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { API_BASE, ROUTE_AUDIBLES, bookPath, isVirtualSource, lessonPath } from "@constants";
 import { authHeaders, formatTaskDateTime } from "@utils";
 import { ContentTabs } from "@views/ContentFilters";
+
+// Fetch a book job's submitted cover picture with the auth header and show it as
+// a small aspect-preserving thumbnail so queue items are recognizable.
+/* eslint-disable react/prop-types */
+function BookJobCover({ jobId, alt }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    let objectUrl;
+    fetch(`${API_BASE}/creation-jobs/${jobId}/cover`, { headers: authHeaders(), signal: controller.signal })
+      .then((response) => {
+        if (!response.ok || !response.headers.get("content-type")?.startsWith("image/")) throw new Error("Cover unavailable");
+        return response.blob();
+      })
+      .then((blob) => {
+        if (controller.signal.aborted) return;
+        objectUrl = URL.createObjectURL(blob);
+        setUrl(objectUrl);
+      })
+      .catch(() => { if (!controller.signal.aborted) setUrl(""); });
+    return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [jobId]);
+  if (!url) return null;
+  return <img src={url} alt={alt} style={{ width: 80, height: "auto" }} className='shrink-0 rounded-lg border border-dr-border bg-dr-bg object-contain' />;
+}
+/* eslint-enable react/prop-types */
 
 // Group job statuses so the queue can be viewed by outcome.
 const QUEUE_TABS = {
@@ -62,7 +88,18 @@ export function CreationQueue({ jobs, error, navigate, onRefresh }) {
         const terminal = ["succeeded", "failed", "interrupted", "canceled"].includes(job.status);
         const createdAt = formatTaskDateTime(job.createdAt);
         return <li key={key} className='rounded-xl border border-dr-border bg-dr-surface p-3 text-sm'>
-          <div className='flex items-start justify-between gap-3'><div className='min-w-0'><p className='text-xs font-medium text-dr-text-muted'>{audibleLink ? "Audible from link" : narration ? "Virtual narration" : kind}</p><p className='break-words font-semibold text-dr-text'>{job.courseTitle || job.title || (audibleLink ? "Web page narration" : "Untitled")}</p>{createdAt && <p className='mt-1 text-xs text-dr-text-muted'>{createdAt}</p>}</div><span className={`flex shrink-0 items-center gap-1 text-xs font-semibold ${color}`}><ion-icon name={icon} aria-hidden='true' />{label}</span></div>
+          <div className='flex items-start justify-between gap-3'>
+            <div className='flex min-w-0 items-start gap-3'>
+              {job.source === "book" && job.bookHasCover && <BookJobCover jobId={job.id} alt={`Submitted cover for ${job.title || "book"}`} />}
+              <div className='min-w-0'>
+                <p className='text-xs font-medium text-dr-text-muted'>{audibleLink ? "Audible from link" : narration ? "Virtual narration" : kind}</p>
+                <p className='break-words font-semibold text-dr-text'>{job.courseTitle || job.title || (audibleLink ? "Web page narration" : "Untitled")}</p>
+                {job.bookReference && <p className='mt-1 break-words text-xs text-dr-text-muted'><span className='font-medium'>Reference:</span> {job.bookReference}</p>}
+                {createdAt && <p className='mt-1 text-xs text-dr-text-muted'>{createdAt}</p>}
+              </div>
+            </div>
+            <span className={`flex shrink-0 items-center gap-1 text-xs font-semibold ${color}`}><ion-icon name={icon} aria-hidden='true' />{label}</span>
+          </div>
           {job.detail && <p className='mt-2 text-xs text-dr-text-muted'>{job.detail}</p>}
           {job.phase && job.status === "running" && !job.detail && <p className='mt-2 text-xs capitalize text-dr-text-muted'>{job.phase}</p>}
           {(narration || audibleLink) && job.status === "running" && <div className='mt-2'><div className='flex justify-between gap-2 text-xs text-dr-text-muted'><span>{job.progress}% complete</span><span>{Number.isFinite(job.remainingSeconds) ? job.remainingSeconds < 60 ? `~${job.remainingSeconds}s left` : `~${Math.ceil(job.remainingSeconds / 60)} min left` : "Estimating time left…"}</span></div><progress aria-label='Narration progress' className='mt-1 h-2 w-full accent-dr-success' max='100' value={job.progress} /></div>}

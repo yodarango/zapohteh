@@ -1,4 +1,5 @@
 import { Portal } from "@ds";
+import { getLayerZIndex } from "@constants";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 const OptionMarker = ({ option }) => {
@@ -214,9 +215,9 @@ export const Select = ({
       </button>
       {isOpen && (
         // Modal <dialog> elements render in the browser top layer, above anything portaled
-        // to document.body (even z-50). Keep the list inside an enclosing dialog so it stays
-        // visible and interactive.
-        <Portal container={containerRef.current?.closest("dialog") || undefined}>
+        // to document.body. Keep the list inside an enclosing dialog so it stays visible
+        // and interactive above the dialog's own content.
+        <Portal container={containerRef.current?.closest("dialog[open]") || undefined}>
           <div
             id={`${id}-listbox`}
             ref={listRef}
@@ -224,8 +225,9 @@ export const Select = ({
             aria-label={ariaLabel || (!label ? placeholder : undefined)}
             aria-labelledby={!ariaLabel && label ? `${id}-label` : undefined}
             aria-multiselectable={multiple || undefined}
-            className='fixed z-50 max-h-[16rem] overflow-auto rounded-xl border border-dr-border bg-dr-surface shadow-lg'
+            className='fixed max-h-[16rem] overflow-auto rounded-xl border border-dr-border bg-dr-surface shadow-lg'
             style={{
+              zIndex: getLayerZIndex("overlay"),
               top: position.flip
                 ? position.top - (listRef.current?.offsetHeight || 0)
                 : position.top + 4,

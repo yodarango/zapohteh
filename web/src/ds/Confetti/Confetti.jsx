@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { getLayerZIndex } from "@constants";
 
 export const Confetti = () => {
   const containerRef = useRef(null);
@@ -469,7 +470,8 @@ export const Confetti = () => {
     <div
       ref={containerRef}
       aria-hidden='true'
-      className='pointer-events-none fixed inset-0 z-50 h-screen w-screen'
+      className='pointer-events-none fixed inset-0 h-screen w-screen'
+      style={{ zIndex: getLayerZIndex("notification") }}
     ></div>,
     document.body,
   );

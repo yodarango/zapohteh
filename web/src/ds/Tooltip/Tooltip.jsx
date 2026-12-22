@@ -1,6 +1,7 @@
 /* eslint-disable react/prop-types */
 import { cloneElement, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { getLayerZIndex } from "@constants";
 
 export const Tooltip = ({ children, label = "More information", hoverTrigger, className = "", interactive = false, align = "start" }) => {
   const [open, setOpen] = useState(false);
@@ -71,14 +72,15 @@ export const Tooltip = ({ children, label = "More information", hoverTrigger, cl
         </button>
       )}
       {open && align === "auto" && createPortal(
-        <span ref={tooltipRef} id={id} role='tooltip' style={position} className='pointer-events-none fixed z-[100] w-max max-w-[min(16rem,calc(100vw-1rem))] rounded-lg border border-dr-border bg-dr-surface px-3 py-2 text-left text-sm font-normal text-dr-text shadow-lg [overflow-wrap:anywhere]'>{children}</span>,
-        document.body,
+        <span ref={tooltipRef} id={id} role='tooltip' style={{ ...position, zIndex: getLayerZIndex("overlay") }} className='pointer-events-none fixed w-max max-w-[min(16rem,calc(100vw-1rem))] rounded-lg border border-dr-border bg-dr-surface px-3 py-2 text-left text-sm font-normal text-dr-text shadow-lg [overflow-wrap:anywhere]'>{children}</span>,
+        containerRef.current?.closest("dialog[open]") || document.body,
       )}
       {open && align !== "auto" && (
         <span
           id={id}
           role='tooltip'
-          className={`absolute ${align === "end" ? "right-0" : "left-0"} top-full z-50 mt-2 w-64 max-w-[80vw] rounded-lg border border-dr-border bg-dr-surface p-3 text-left text-sm font-normal text-dr-text shadow-lg [overflow-wrap:anywhere] ${hoverTrigger ? "before:absolute before:inset-x-0 before:-top-2 before:h-2 before:content-['']" : ""}`}
+          style={{ zIndex: getLayerZIndex("overlay") }}
+          className={`absolute ${align === "end" ? "right-0" : "left-0"} top-full mt-2 w-64 max-w-[80vw] rounded-lg border border-dr-border bg-dr-surface p-3 text-left text-sm font-normal text-dr-text shadow-lg [overflow-wrap:anywhere] ${hoverTrigger ? "before:absolute before:inset-x-0 before:-top-2 before:h-2 before:content-['']" : ""}`}
         >
           {children}
         </span>

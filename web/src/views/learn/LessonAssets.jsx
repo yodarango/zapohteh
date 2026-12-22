@@ -112,6 +112,6 @@ export function LessonAssets({ topic, canManage }) {
       <button type='button' disabled={busy} onClick={() => download(file)} aria-label={`Download ${file.name}`} className='p-3 text-dr-accent'><ion-icon name='download-outline' /></button>
       {canManage && !file.generated && <button type='button' disabled={busy} onClick={() => setDeleting(file)} aria-label={`Delete ${file.name}`} className='p-3 text-dr-danger'><ion-icon name='trash-outline' /></button>}
     </li>)}</ul>
-    <ConfirmationModal open={!!deleting} onClose={() => setDeleting(null)} onConfirm={remove} title='Delete asset?' message={`Are you sure you want to delete "${deleting?.name || ""}"? This action cannot be undone.`} confirmText='Delete' confirmVariant='danger' isLoading={busy} zIndex={60} />
+    <ConfirmationModal open={!!deleting} onClose={() => setDeleting(null)} onConfirm={remove} title='Delete asset?' message={`Are you sure you want to delete "${deleting?.name || ""}"? This action cannot be undone.`} confirmText='Delete' confirmVariant='danger' isLoading={busy} />
   </div>;
 }

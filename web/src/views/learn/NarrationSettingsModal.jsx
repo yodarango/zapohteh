@@ -120,7 +120,7 @@ export const NarrationSettingsModal = ({ open, onClose, onStart, busy, disabled,
   };
 
   return (
-    <Modal open={open} onClose={onClose} title='Narration settings' showCloseButton={!busy} closeOnBackdropClick={!busy} zIndex={40} role='dialog' aria-modal='true' aria-label='Narration settings'>
+    <Modal open={open} onClose={onClose} title='Narration settings' showCloseButton={!busy} closeOnBackdropClick={!busy} role='dialog' aria-modal='true' aria-label='Narration settings'>
       <form onSubmit={submit} className='mx-auto flex max-w-lg flex-col gap-5'>
         <p className='text-sm text-dr-text-muted'>{textCleaned ? "This Virtual has already been cleaned. Translation applies only to the audio; your saved Virtual text stays unchanged." : "Choose Tangereen’s narration settings. Translation and sanitization apply only to the audio; your saved Virtual text stays unchanged."}</p>
         {error ? (

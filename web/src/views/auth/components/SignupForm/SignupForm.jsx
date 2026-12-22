@@ -281,6 +281,7 @@ export const SignupForm = () => {
         title='Choose Your Avatar'
         open={showAvatarModal}
         showWaves={false}
+        layer='nestedModal'
       >
         <AvatarPicker onSave={handleAvatarSave} isLoading={loading} />
       </Modal>
