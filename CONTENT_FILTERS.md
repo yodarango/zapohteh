@@ -7,7 +7,8 @@ Examples: `status: in progress, author: a`, `subject: science`, and
 Author and title filters match text within their respective fields. Subject filters include
 subsubjects. Supported statuses include `not started`, `in progress`, `complete`,
 and `incomplete`; Books also accept `review` for books that still need review.
-Unqualified text searches titles and authors.
+For books, `shelf: none` matches books without an assigned shelf. Unqualified text
+searches titles and authors.
 Filter keys are suggested as you type; select one with the mouse or with the
 arrow keys and Enter or Tab. Filter values remain free-form.
 

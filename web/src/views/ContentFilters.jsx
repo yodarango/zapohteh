@@ -8,6 +8,8 @@ const SORT_FIELDS = ["created", "started", "finished", "last read", "name", "aut
 const SORT_DIRECTIONS = [{ value: "asc", label: "Ascending" }, { value: "desc", label: "Descending" }];
 const normalized = (text) => String(text || "").trim().toLocaleLowerCase();
 
+const SHELF_NONE = "None";
+
 export function ContentFilters({ value, onChange, label = "Filter content", allowSort = false, subjects = [], shelves = [], statusOptions = STATUS_OPTIONS, selecting = false, onToggleSelecting }) {
   const inputRef = useRef(null);
   const selectionRef = useRef(null);
@@ -69,6 +71,9 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
       const matching = shelves.filter((shelf) => !valueFragment || normalized(shelf.name).includes(valueFragment));
       for (const shelfOption of matching) {
         valueOptions.push({ id: `shelf-${shelfOption.id}`, label: shelfOption.name, selected: valueFragment === normalized(shelfOption.name), onSelect: () => applySegmentValue(shelfOption.name, false) });
+      }
+      if (!valueFragment || normalized(SHELF_NONE).includes(valueFragment)) {
+        valueOptions.push({ id: "shelf-none", label: SHELF_NONE, selected: valueFragment === normalized(SHELF_NONE), onSelect: () => applySegmentValue(SHELF_NONE, false) });
       }
     } else if (activeKey === "subject") {
       valueOptions.push({ id: "subject-picker", label: "Choose subjects…", selected: false, onSelect: () => openSubjects(value, { start, end }) });

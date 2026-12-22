@@ -39,6 +39,7 @@ export function matchesContentFilters(item, filters, subjects = [], { allowSort 
     if (key === "author") return normalized(item.author).includes(wanted);
     if (key === "shelf") {
       const matching = shelves.filter((shelf) => normalized(shelf.name).includes(wanted));
+      if (["none", "no shelf", "unassigned", "unshelved"].includes(wanted) && !matching.some((shelf) => normalized(shelf.name) === wanted)) return item.shelfId == null || item.shelfId === "";
       return matching.some((shelf) => String(item.shelfId) === String(shelf.id)) || normalized(item.shelfName).includes(wanted);
     }
     if (key === "subject") {
