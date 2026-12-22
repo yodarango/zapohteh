@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { API_BASE, ROUTE_AUDIBLES, bookPath, isVirtualSource, lessonPath } from "@constants";
-import { authHeaders } from "@utils";
+import { authHeaders, formatTaskDateTime } from "@utils";
 import { ContentTabs } from "@views/ContentFilters";
 
 // Group job statuses so the queue can be viewed by outcome.
@@ -60,8 +60,9 @@ export function CreationQueue({ jobs, error, navigate, onRefresh }) {
         const key = `${job.type || "creation"}:${job.id}`;
         const busy = acting === key;
         const terminal = ["succeeded", "failed", "interrupted", "canceled"].includes(job.status);
+        const createdAt = formatTaskDateTime(job.createdAt);
         return <li key={key} className='rounded-xl border border-dr-border bg-dr-surface p-3 text-sm'>
-          <div className='flex items-start justify-between gap-3'><div className='min-w-0'><p className='text-xs font-medium text-dr-text-muted'>{audibleLink ? "Audible from link" : narration ? "Virtual narration" : kind}</p><p className='break-words font-semibold text-dr-text'>{job.courseTitle || job.title || (audibleLink ? "Web page narration" : "Untitled")}</p></div><span className={`flex shrink-0 items-center gap-1 text-xs font-semibold ${color}`}><ion-icon name={icon} aria-hidden='true' />{label}</span></div>
+          <div className='flex items-start justify-between gap-3'><div className='min-w-0'><p className='text-xs font-medium text-dr-text-muted'>{audibleLink ? "Audible from link" : narration ? "Virtual narration" : kind}</p><p className='break-words font-semibold text-dr-text'>{job.courseTitle || job.title || (audibleLink ? "Web page narration" : "Untitled")}</p>{createdAt && <p className='mt-1 text-xs text-dr-text-muted'>{createdAt}</p>}</div><span className={`flex shrink-0 items-center gap-1 text-xs font-semibold ${color}`}><ion-icon name={icon} aria-hidden='true' />{label}</span></div>
           {job.detail && <p className='mt-2 text-xs text-dr-text-muted'>{job.detail}</p>}
           {job.phase && job.status === "running" && !job.detail && <p className='mt-2 text-xs capitalize text-dr-text-muted'>{job.phase}</p>}
           {(narration || audibleLink) && job.status === "running" && <div className='mt-2'><div className='flex justify-between gap-2 text-xs text-dr-text-muted'><span>{job.progress}% complete</span><span>{Number.isFinite(job.remainingSeconds) ? job.remainingSeconds < 60 ? `~${job.remainingSeconds}s left` : `~${Math.ceil(job.remainingSeconds / 60)} min left` : "Estimating time left…"}</span></div><progress aria-label='Narration progress' className='mt-1 h-2 w-full accent-dr-success' max='100' value={job.progress} /></div>}

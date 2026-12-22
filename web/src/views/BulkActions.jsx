@@ -52,7 +52,8 @@ export function BulkActions({ entity, items, subjects = [], lists = [], shelves 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [subjectSelection, setSubjectSelection] = useState(() => new Set());
-  const closeModal = () => { if (busy) return; setModal(""); setError(""); };
+  const [selectedShelf, setSelectedShelf] = useState(null);
+  const closeModal = () => { if (busy) return; setModal(""); setError(""); setSelectedShelf(null); };
 
   const run = async (operation, successMessage) => {
     if (busy || !items.length) return;
@@ -68,6 +69,7 @@ export function BulkActions({ entity, items, subjects = [], lists = [], shelves 
     }
     setBusy(false);
     setModal("");
+    setSelectedShelf(null);
     if (failures.length === items.length) {
       const message = failures[0]?.message || "Could not update the selected items";
       showToast({ type: "danger", message });
@@ -122,6 +124,15 @@ export function BulkActions({ entity, items, subjects = [], lists = [], shelves 
     }), (count) => `${entityLabel("books", count)} moved.`);
   };
 
+  const chooseShelf = (shelf) => {
+    setError("");
+    if ((shelf.sections || []).length) {
+      setSelectedShelf(shelf);
+      return;
+    }
+    return applyShelf(shelf.id);
+  };
+
   const toggleSubject = (subjectId) => setSubjectSelection((current) => {
     const next = new Set(current);
     if (next.has(subjectId)) next.delete(subjectId);
@@ -137,7 +148,7 @@ export function BulkActions({ entity, items, subjects = [], lists = [], shelves 
       <PopupMenuItem icon={<ion-icon name='checkmark-done-outline' aria-hidden='true' />} onClick={() => { setError(""); setModal("status"); }}>Change status</PopupMenuItem>
       <PopupMenuItem icon={<ion-icon name='pricetags-outline' aria-hidden='true' />} onClick={() => { setError(""); setSubjectSelection(new Set()); setModal("subjects"); }}>Change subject category</PopupMenuItem>
       {entity === "books" && <PopupMenuItem icon={<ion-icon name='list-outline' aria-hidden='true' />} onClick={() => { setError(""); setModal("lists"); }}>Move to list</PopupMenuItem>}
-      {entity === "books" && <PopupMenuItem icon={<ion-icon name='library-outline' aria-hidden='true' />} onClick={() => { setError(""); setModal("shelves"); }}>Move to shelf</PopupMenuItem>}
+      {entity === "books" && <PopupMenuItem icon={<ion-icon name='library-outline' aria-hidden='true' />} onClick={() => { setError(""); setSelectedShelf(null); setModal("shelves"); }}>Move to shelf</PopupMenuItem>}
     </PopupMenu>
 
     <Modal open={modal === "status"} onClose={closeModal} title='Change status'>
@@ -171,19 +182,20 @@ export function BulkActions({ entity, items, subjects = [], lists = [], shelves 
     </Modal>}
 
     {entity === "books" && <Modal open={modal === "shelves"} onClose={closeModal} title='Move to shelf'>
-      <p className='mb-4 text-center text-sm text-dr-text-muted'>Move {entityLabel("books", items.length)} to a shelf. Shelves with sections require choosing a section.</p>
-      {shelves.length ? <div className='mx-auto flex max-w-sm flex-col gap-2'>
-        {shelves.map((shelf) => (shelf.sections || []).length ? (
-          <div key={shelf.id} className='rounded-xl border border-dr-border p-2 text-left'>
-            <p className='px-2 pb-2 text-sm font-semibold text-dr-text'>{shelf.name}</p>
-            <div className='flex flex-col gap-2'>
-              {shelf.sections.map((section) => <button key={section.id} type='button' disabled={busy} onClick={() => applyShelf(shelf.id, section.id)} aria-label={`${shelf.name} · ${section.name}`} className={`${optionButton} w-full`}>{section.name}</button>)}
-            </div>
-          </div>
-        ) : (
-          <button key={shelf.id} type='button' disabled={busy} onClick={() => applyShelf(shelf.id)} className={optionButton}>{shelf.name}</button>
-        ))}
-      </div> : <p className='text-center text-sm text-dr-text-muted'>No shelves yet. Create a shelf in My Library first.</p>}
+      {selectedShelf ? <>
+        <div className='mb-4 flex items-center justify-center gap-2'>
+          <button type='button' disabled={busy} onClick={() => { setError(""); setSelectedShelf(null); }} aria-label='Back to shelves' title='Back to shelves' className='rounded-lg p-1 text-dr-accent hover:bg-dr-accent-light disabled:opacity-50'><ion-icon name='chevron-back-outline' className='text-lg' aria-hidden='true' /></button>
+          <p className='text-center text-sm text-dr-text-muted'>Choose a section in <span className='font-semibold text-dr-text'>{selectedShelf.name}</span>.</p>
+        </div>
+        <div className='mx-auto flex max-w-sm flex-col gap-2'>
+          {(selectedShelf.sections || []).map((section) => <button key={section.id} type='button' disabled={busy} onClick={() => applyShelf(selectedShelf.id, section.id)} className={optionButton}>{section.name}</button>)}
+        </div>
+      </> : <>
+        <p className='mb-4 text-center text-sm text-dr-text-muted'>Move {entityLabel("books", items.length)} to a shelf. Shelves with sections ask you to choose a section next.</p>
+        {shelves.length ? <div className='mx-auto flex max-w-sm flex-col gap-2'>
+          {shelves.map((shelf) => <button key={shelf.id} type='button' disabled={busy} onClick={() => chooseShelf(shelf)} className={`${optionButton} flex items-center justify-between gap-2`}><span>{shelf.name}</span>{(shelf.sections || []).length ? <ion-icon name='chevron-forward-outline' aria-hidden='true' /> : null}</button>)}
+        </div> : <p className='text-center text-sm text-dr-text-muted'>No shelves yet. Create a shelf in My Library first.</p>}
+      </>}
       {busy && <p role='status' className='mt-4 text-center text-sm text-dr-text-muted'>Moving…</p>}
       {error && <p role='alert' className='mt-4 text-center text-sm text-dr-danger'>{error}</p>}
     </Modal>}

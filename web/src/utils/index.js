@@ -1,4 +1,4 @@
-export { formatLocalTime } from "./time";
+export { formatLocalTime, formatTaskDateTime } from "./time";
 export { streamPost } from "./streamPost";
 export { usePost } from "./usePost";
 export { shuffle } from "./shuffle";
