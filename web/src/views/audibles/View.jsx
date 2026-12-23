@@ -94,7 +94,7 @@ export function AudiblesView() {
   return <main className='mx-auto max-w-7xl p-5 sm:p-8'>
     <header className='mb-6 flex items-center gap-2'><h1 className='text-2xl font-bold text-dr-text'>Audibles</h1><Link to={`${ROUTE_CREATE}/audibles`} aria-label='Add audible' title='Add audible' className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light'><ion-icon name='add-outline' className='text-2xl' aria-hidden='true' /></Link>{selection.selecting && selection.selected.size > 0 && <BulkActions entity='audibles' items={selectedAudibles} subjects={subjects} onOptimisticChange={applyAudibleOptimistic} onComplete={() => selection.finish()} />}</header>
     <div className='mb-4'><ContentTabs label='Audible types' value={activeTab} onChange={setActiveTab} options={AUDIBLE_TABS} /></div>
-    <div className='mb-4'><ContentFilters label='Filter audibles' value={query} onChange={(value) => updateFilter("query", value)} subjects={subjects} allowSort selecting={selection.selecting} onToggleSelecting={selection.toggleSelecting} /></div>
+    <div className='mb-4'><ContentFilters label='Filter audibles' value={query} onChange={(value) => updateFilter("query", value)} subjects={subjects} allowSort selectionPhase={selection.phase} onCycleSelecting={() => selection.cycleSelecting(filteredItems.map((item) => item.id))} /></div>
     <FilterSyncStatus error={filterError} retry={retryFilters} />
     {subjectsError && <p role='alert' className='mb-4 text-dr-danger'>Could not load subjects: {String(subjectsError)}</p>}
     {error && <p role='alert' className='mb-4 text-dr-danger'>{error}</p>}

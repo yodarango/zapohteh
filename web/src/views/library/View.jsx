@@ -299,7 +299,7 @@ export function LibraryView() {
                 })),
               ]}
             />
-            <ContentFilters label='Filter books' value={query} onChange={setQuery} subjects={data.categories} shelves={data.shelves} statusOptions={BOOK_STATUS_OPTIONS} allowSort selecting={selection.selecting} onToggleSelecting={selection.toggleSelecting} />
+            <ContentFilters label='Filter books' value={query} onChange={setQuery} subjects={data.categories} shelves={data.shelves} statusOptions={BOOK_STATUS_OPTIONS} allowSort selectionPhase={selection.phase} onCycleSelecting={() => selection.cycleSelecting(filtered.map((book) => book.id))} />
             <p className='text-xs text-dr-text-muted'>
               {filtered.length} {filtered.length === 1 ? "book" : "books"} shown
             </p>

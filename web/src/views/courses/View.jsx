@@ -429,7 +429,7 @@ export const CoursesView = ({ virtuals = false }) => {
       </div>
 
       <div className='mb-6'><ContentTabs label={virtuals ? "Virtual categories" : "Course visibility"} value={activeTab} onChange={setActiveTab} options={[{ value: "all", label: "All", icon: "grid-outline" }, ...(virtuals ? VIRTUAL_MATERIAL_TYPES.map((type) => ({ value: type, label: type[0].toUpperCase() + type.slice(1), icon: VIRTUAL_TAB_ICONS[type] })) : []), { value: "shared", label: "Shared", icon: "people-outline" }]} /></div>
-      <div className='mb-4'><ContentFilters label={virtuals ? "Filter virtuals" : "Filter courses"} value={query} onChange={(value) => updateFilter("query", value)} allowSort subjects={subjects} selecting={selection.selecting} onToggleSelecting={selection.toggleSelecting} /></div>
+      <div className='mb-4'><ContentFilters label={virtuals ? "Filter virtuals" : "Filter courses"} value={query} onChange={(value) => updateFilter("query", value)} allowSort subjects={subjects} selectionPhase={selection.phase} onCycleSelecting={() => selection.cycleSelecting((activeTab === "shared" ? filteredShared : sortedCourses).map((course) => course.databaseId || course.id))} /></div>
       <FilterSyncStatus error={filterError} retry={retryFilters} />
 
       {activeTab === "shared" && (

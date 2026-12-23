@@ -11,7 +11,7 @@ const normalized = (text) => String(text || "").trim().toLocaleLowerCase();
 
 const SHELF_NONE = "None";
 
-export function ContentFilters({ value, onChange, label = "Filter content", allowSort = false, subjects = [], shelves = [], statusOptions = STATUS_OPTIONS, selecting = false, onToggleSelecting }) {
+export function ContentFilters({ value, onChange, label = "Filter content", allowSort = false, subjects = [], shelves = [], statusOptions = STATUS_OPTIONS, selectionPhase = "off", onCycleSelecting }) {
   const inputRef = useRef(null);
   const selectionRef = useRef(null);
   const subjectRangeRef = useRef(null);
@@ -209,6 +209,10 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
     }
   };
 
+  const selectionActive = selectionPhase !== "off";
+  const selectionAll = selectionPhase === "all";
+  const selectionLabel = !selectionActive ? "Select multiple items" : selectionAll ? "Exit multiple selection" : "Select all matching items";
+
   return <div className='space-y-2'>
     <div className='flex items-stretch gap-2'>
       <div className='relative min-w-0 flex-1'>
@@ -218,7 +222,7 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
           {visibleOptions.map((option, index) => <li id={`${listId}-${index}`} key={option.id} role='option' aria-selected={index === selectedIndex} onMouseDown={(event) => event.preventDefault()} onMouseMove={() => setActiveIndex(index)} onClick={option.onSelect} className={`cursor-pointer px-4 py-2 text-sm ${index === selectedIndex || option.selected ? "bg-dr-accent-light text-dr-accent" : "text-dr-text hover:bg-dr-surface-light"}`}>{option.label}</li>)}
         </ul>}
       </div>
-      {onToggleSelecting && <button type='button' aria-pressed={selecting} aria-label={selecting ? "Exit multiple selection" : "Select multiple items"} title={selecting ? "Exit multiple selection" : "Select multiple items"} onClick={onToggleSelecting} className={`flex w-11 shrink-0 items-center justify-center rounded-xl border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent ${selecting ? "border-dr-accent bg-dr-accent-light text-dr-accent" : "border-dr-border bg-dr-surface text-dr-text-muted hover:border-dr-accent hover:text-dr-accent"}`}><ion-icon name={selecting ? "checkmark-done" : "checkmark-done-outline"} className='text-2xl' aria-hidden='true' /></button>}
+      {onCycleSelecting && <button type='button' aria-pressed={selectionActive} aria-label={selectionLabel} title={selectionLabel} onClick={onCycleSelecting} className={`flex w-11 shrink-0 items-center justify-center rounded-xl border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent ${selectionActive ? "border-dr-accent bg-dr-accent-light text-dr-accent" : "border-dr-border bg-dr-surface text-dr-text-muted hover:border-dr-accent hover:text-dr-accent"}`}><ion-icon name={selectionAll ? "checkmark-done-circle" : selectionActive ? "checkmark-done" : "checkmark-done-outline"} className='text-2xl' aria-hidden='true' /></button>}
     </div>
     <Modal open={subjectOpen} onClose={closeSubjects} title='Filter by subjects'>
       <div className='space-y-3'>
