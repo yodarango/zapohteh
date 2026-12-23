@@ -302,14 +302,14 @@ function ExcerptCard({ item, path, selected, busy, onEdit, onDelete, onTogglePri
       <button type='button' disabled={busy || saving || editingComment} onClick={onEdit} aria-label='Edit excerpt' title='Edit excerpt' className='flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-inherit transition-colors hover:bg-black/10 disabled:opacity-40'><ion-icon name='create-outline' className='text-lg' aria-hidden='true' /></button>
       <button type='button' disabled={busy || saving || editingComment} onClick={onDelete} aria-label='Delete excerpt' title='Delete excerpt' className='flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-inherit transition-colors hover:bg-black/10 disabled:opacity-40'><ion-icon name='trash-outline' className='text-lg' aria-hidden='true' /></button>
     </header>
-    <blockquote className='flex-1 whitespace-pre-wrap break-words p-4 text-sm leading-6'>{item.content}</blockquote>
+    <blockquote className='research-content min-w-0 flex-1 break-words p-4 text-sm leading-6'><GardenText text={item.content} owner markdown breaks /></blockquote>
     <footer className='border-t border-current/20 px-3 py-2'>
       {editingComment ? <div className='space-y-2'>
         <GardenNoteInput autoFocus aria-label='Excerpt comment' maxLength={10000} rows={2} disabled={saving} value={comment} onChange={setComment} placeholder='Add a comment…' className='w-full resize-y border-0 bg-transparent p-0 text-sm italic text-inherit opacity-70 outline-none focus:ring-0' />
         {error && <p role='alert' className='text-sm font-medium'>{error}</p>}
         <div className='flex justify-end gap-3 text-xs font-semibold'><button type='button' disabled={saving} onClick={() => { setComment(item.comment || ""); setError(""); setEditingComment(false); }}>Cancel</button><button type='button' disabled={saving} onClick={saveComment}>{saving ? "Saving…" : "Save"}</button></div>
       </div> : <div className='flex items-end gap-2'>
-        {comment && <div className='min-w-0 flex-1 space-y-1 break-words text-sm italic opacity-70'><GardenText text={comment} owner markdown /></div>}
+        {comment && <div className='research-content min-w-0 flex-1 break-words text-sm italic opacity-70'><GardenText text={comment} owner markdown breaks /></div>}
         <button type='button' disabled={busy || saving} onClick={() => setEditingComment(true)} aria-label={comment ? "Edit excerpt comment" : "Add excerpt comment"} title={comment ? "Edit comment" : "Add comment"} className='ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-inherit hover:bg-black/10 disabled:opacity-40'><ion-icon name={comment ? "create-outline" : "add-outline"} className='text-lg' aria-hidden='true' /></button>
       </div>}
       {!editingComment && error && <p role='alert' className='text-sm font-medium'>{error}</p>}

@@ -8,7 +8,7 @@ import { parseGardenReferences } from "../utils/gardenReferences";
 import { gardenDestination } from "../utils/gardenNavigation";
 
 // Labels remain React text nodes; neither labels nor stored Markdown are HTML.
-export function GardenText({ text = "", owner = false, markdown = false, interactive = true }) {
+export function GardenText({ text = "", owner = false, markdown = false, breaks = false, interactive = true }) {
   const navigate = useNavigate();
   const storedToken = getAuthToken();
   const references = useMemo(() => owner ? parseGardenReferences(text) : [], [text, owner]);
@@ -109,5 +109,5 @@ export function GardenText({ text = "", owner = false, markdown = false, interac
     if (token.type === "hr") return <hr key={key} />;
     return <p key={key}>{renderPlaceholders(token.raw || token.text || "", key)}</p>;
   });
-  return <>{markdown ? blocks(marked.lexer(prepared)) : inline(text, "plain")}{notice && <span role='status' className='ml-2 text-xs text-dr-text-muted'>{notice}</span>}</>;
+  return <>{markdown ? blocks(marked.lexer(prepared, { ...marked.defaults, breaks })) : inline(text, "plain")}{notice && <span role='status' className='ml-2 text-xs text-dr-text-muted'>{notice}</span>}</>;
 }
