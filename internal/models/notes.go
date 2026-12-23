@@ -38,6 +38,7 @@ type Note struct {
 	Body      string    `json:"body"`
 	Color     string    `json:"color"`
 	Comment   string    `json:"comment"`
+	IsPrivate bool      `json:"isPrivate"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -48,7 +49,7 @@ func GetNotesByCourse(userId uint, courseTitle string) ([]Note, error) {
 		return nil, fmt.Errorf("database is not available")
 	}
 	rows, err := ModelsRepo.DB.Conn.Query(`
-		SELECT n.id, n.user_id, n.course_id, n.body, n.color, n.comment_text, n.created_at, n.updated_at
+		SELECT n.id, n.user_id, n.course_id, n.body, n.color, n.comment_text, n.is_private, n.created_at, n.updated_at
 		FROM notes n
 		JOIN courses c ON c.id = n.course_id
 		WHERE n.user_id = ? AND c.title = ?
@@ -62,7 +63,7 @@ func GetNotesByCourse(userId uint, courseTitle string) ([]Note, error) {
 	var notes []Note
 	for rows.Next() {
 		var n Note
-		if err := rows.Scan(&n.ID, &n.UserID, &n.CourseID, &n.Body, &n.Color, &n.Comment, &n.CreatedAt, &n.UpdatedAt); err != nil {
+		if err := rows.Scan(&n.ID, &n.UserID, &n.CourseID, &n.Body, &n.Color, &n.Comment, &n.IsPrivate, &n.CreatedAt, &n.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("failed to scan note: %w", err)
 		}
 		notes = append(notes, n)
@@ -95,9 +96,9 @@ func CreateNoteForCourse(userId uint, courseId int, note Note) (int, error) {
 	}
 	defer tx.Rollback()
 	res, err := tx.Exec(`
-		INSERT INTO notes (user_id, course_id, body, color, comment_text)
-		VALUES (?, ?, ?, ?, ?)
-	`, userId, courseId, note.Body, note.Color, note.Comment)
+		INSERT INTO notes (user_id, course_id, body, color, comment_text, is_private)
+		VALUES (?, ?, ?, ?, ?, ?)
+	`, userId, courseId, note.Body, note.Color, note.Comment, note.IsPrivate)
 	if err != nil {
 		return 0, fmt.Errorf("failed to create note: %w", err)
 	}
@@ -116,9 +117,10 @@ func CreateNoteForCourse(userId uint, courseId int, note Note) (int, error) {
 
 // NoteUpdate contains fields to update; omitted fields are left unchanged.
 type NoteUpdate struct {
-	Body    *string `json:"body"`
-	Color   *string `json:"color"`
-	Comment *string `json:"comment"`
+	Body      *string `json:"body"`
+	Color     *string `json:"color"`
+	Comment   *string `json:"comment"`
+	IsPrivate *bool   `json:"isPrivate"`
 }
 
 // UpdateNote updates an existing note owned by the user.
@@ -136,9 +138,9 @@ func UpdateNote(userId uint, noteID int, note NoteUpdate) error {
 		return fmt.Errorf("note not found or not owned by user")
 	}
 	res, err := tx.Exec(`
-		UPDATE notes SET body = COALESCE(?, body), color = COALESCE(?, color), comment_text = COALESCE(?, comment_text)
+		UPDATE notes SET body = COALESCE(?, body), color = COALESCE(?, color), comment_text = COALESCE(?, comment_text), is_private = COALESCE(?, is_private)
 		WHERE id = ? AND user_id = ?
-	`, note.Body, note.Color, note.Comment, noteID, userId)
+	`, note.Body, note.Color, note.Comment, note.IsPrivate, noteID, userId)
 	if err != nil {
 		return fmt.Errorf("failed to update note: %w", err)
 	}

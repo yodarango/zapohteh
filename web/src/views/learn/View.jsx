@@ -281,6 +281,7 @@ export const LearnView = () => {
     setTouchHighlightData,
   } = outletContext || {};
   const { showToast, state, closeLearnMenu } = useAppContext();
+  const isVicarious = !!state?.isVicarious;
 
   // tracks whether the "x" key is currently held down, so the user can
   // press x while selecting text to copy it without opening the note modal
@@ -446,7 +447,7 @@ export const LearnView = () => {
     setCleanupJob(null);
     setStartingCleanup(false);
     observedCleanup.current = null;
-    if (!isVirtual || role !== "owner") return;
+    if (!isVirtual || role !== "owner" || isVicarious) return;
     const controller = new AbortController();
     let timer;
     const poll = async () => {
@@ -520,7 +521,7 @@ export const LearnView = () => {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [cleanupUrl, isVirtual, role, topic, showToast]);
+  }, [cleanupUrl, isVirtual, role, topic, showToast, isVicarious]);
 
   const cleanUpVirtual = async () => {
     if (cleanupSubmitting.current || cleanupRunning) return;
@@ -1349,6 +1350,7 @@ export const LearnView = () => {
     const newHighlight = {
       ...pendingHighlight,
       note: withNote ? highlightNote.trim() : "",
+      isPrivate: !!pendingHighlight.isPrivate,
     };
 
     const original = editingHighlight;
@@ -1878,7 +1880,7 @@ export const LearnView = () => {
 
     const chapter = getChapterFromSelection(selection);
 
-    setPendingHighlight({ text, chapter, highlightId: null });
+    setPendingHighlight({ text, chapter, highlightId: null, isPrivate: false });
     setHighlightNote("");
     setEditingHighlight(null);
     setHighlightValidationAttempted(false);
@@ -2003,7 +2005,7 @@ export const LearnView = () => {
                         ></ion-icon>
                         <span>Mark read</span>
                       </button>
-                      {role === "owner" && (
+                      {role === "owner" && !isVicarious && (
                         <Button
                           secondary
                           className='shrink-0 text-sm'
@@ -2026,7 +2028,7 @@ export const LearnView = () => {
               </section>
             );
           })}
-          {role === "owner" && courseDatabaseId && <GardenBacklinks type='lesson' nativeId={courseDatabaseId} />}
+          {role === "owner" && !isVicarious && courseDatabaseId && <GardenBacklinks type='lesson' nativeId={courseDatabaseId} />}
           {bibliography && (
             <section className='mt-8'>
               <ReadingHeading title='Bibliography' />
@@ -2045,7 +2047,7 @@ export const LearnView = () => {
         }
         saving={false}
         onCancel={() => setTouchHighlightActive?.(false)}
-        onSave={(text, chapterIndex, note) => {
+        onSave={(text, chapterIndex, note, isPrivate) => {
           if (!touchHighlightId) return false;
           const item = {
             text,
@@ -2055,6 +2057,7 @@ export const LearnView = () => {
                 : chapters[Number(chapterIndex)]?.title || "",
             highlightId: touchHighlightId,
             note,
+            isPrivate: !!isPrivate,
           };
           return saveHighlights(
             (items) => [...items, item],
@@ -2189,7 +2192,17 @@ export const LearnView = () => {
                       : "Please select a highlight color."}
                   </p>
                 )}
-              <div className='flex flex-wrap justify-end gap-2'>
+              <div className='flex flex-wrap items-center justify-end gap-2'>
+                <button
+                  type='button'
+                  onClick={() => setPendingHighlight((prev) => ({ ...prev, isPrivate: !prev?.isPrivate }))}
+                  aria-label={pendingHighlight?.isPrivate ? "Make highlight public" : "Make highlight private"}
+                  aria-pressed={!!pendingHighlight?.isPrivate}
+                  title={pendingHighlight?.isPrivate ? "Private" : "Public"}
+                  className='mr-auto flex h-8 w-8 items-center justify-center rounded-lg border border-dr-border text-dr-accent'
+                >
+                  <ion-icon name={pendingHighlight?.isPrivate ? "lock-closed-outline" : "lock-open-outline"} className='text-lg' />
+                </button>
                 {selectedCheckpoint && (
                   <Button
                     type='button'
@@ -2250,14 +2263,14 @@ export const LearnView = () => {
           onToggle={() => setIsChaptersOpen((open) => !open)}
           completion={routeTopic}
           onCompletionChange={setAssetCompleted}
-          assets={<LessonAssets topic={topic} canManage={role === "owner"} />}
+          assets={<LessonAssets topic={topic} canManage={role === "owner" && !isVicarious} />}
           actions={[
             {
               label: "Download PDF",
               icon: "download-outline",
               onClick: downloadPDF,
             },
-            ...(role === "owner"
+            ...(role === "owner" && !isVicarious
               ? [
                   {
                     label: "Share lesson",
@@ -2290,7 +2303,7 @@ export const LearnView = () => {
                   },
                 ]
               : []),
-            ...(isVirtual && role === "owner"
+            ...(isVirtual && role === "owner" && !isVicarious
               ? [
                   {
                     id: "cleanup",
@@ -2344,7 +2357,7 @@ export const LearnView = () => {
                   },
                 ]
               : []),
-            ...(role === "owner"
+            ...(role === "owner" && !isVicarious
               ? [
                   {
                     label: isVirtual ? "Delete Virtual" : "Delete course",
@@ -2540,9 +2553,9 @@ export const LearnView = () => {
         </Modal>
       </div>
 
-      <ChatWidget topic={topic} />
+      {!isVicarious && <ChatWidget topic={topic} />}
 
-      {role === "owner" && (
+      {role === "owner" && !isVicarious && (
         <CollaborateModal
           open={showCollaborateModal}
           onClose={() => setShowCollaborateModal(false)}

@@ -16,7 +16,8 @@ import zapohtehLogo from "../../../../public/logo.webp";
 export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { openLearnMenu, unreadNotifications } = useAppContext();
+  const { openLearnMenu, unreadNotifications, state } = useAppContext();
+  const isVicarious = !!state?.isVicarious;
   const containerRef = useRef(null);
   const isLearnRoute = location.pathname.startsWith(ROUTE_LEARN);
   const [query, setQuery] = useState("");
@@ -178,18 +179,20 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress }) =>
           <img src={zapohtehLogo} alt='Logo' className='h-8 w-8 rounded-lg object-contain' />
           <span className='hidden text-lg font-bold text-dr-text sm:inline'>Zapohteh</span>
         </div>
-        <button
-          type='button'
-          onClick={() => navigate(ROUTE_NOTIFICATIONS)}
-          className='flex h-10 items-center gap-2 rounded-xl px-2 text-dr-text-muted hover:bg-dr-surface-light hover:text-dr-text'
-          aria-label={unreadNotifications > 0 ? `Notifications, ${unreadNotifications} unread` : "Notifications"}
-        >
-          <span className='relative flex'>
-            <ion-icon name='notifications-outline' className='text-xl'></ion-icon>
-            {unreadNotifications > 0 && <span className='absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-dr-danger' />}
-          </span>
-          <span className='hidden text-sm font-medium nav:inline'>Notifications</span>
-        </button>
+        {!isVicarious && (
+          <button
+            type='button'
+            onClick={() => navigate(ROUTE_NOTIFICATIONS)}
+            className='flex h-10 items-center gap-2 rounded-xl px-2 text-dr-text-muted hover:bg-dr-surface-light hover:text-dr-text'
+            aria-label={unreadNotifications > 0 ? `Notifications, ${unreadNotifications} unread` : "Notifications"}
+          >
+            <span className='relative flex'>
+              <ion-icon name='notifications-outline' className='text-xl'></ion-icon>
+              {unreadNotifications > 0 && <span className='absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-dr-danger' />}
+            </span>
+            <span className='hidden text-sm font-medium nav:inline'>Notifications</span>
+          </button>
+        )}
       </div>
       {readingProgress && (
         <div

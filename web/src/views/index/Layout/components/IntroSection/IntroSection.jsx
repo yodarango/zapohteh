@@ -7,7 +7,7 @@ import {
   API_GET_SUBJECTS,
   VIRTUAL_MATERIAL_TYPES,
 } from "@constants";
-import { useGet } from "@utils";
+import { useGet, getAuthToken } from "@utils";
 import { readStoredJSON, removeStoredItem, writeStoredJSON } from "@utils/localStorage";
 import { useAppContext } from "@views/context/appContextProvider";
 import { BookQueueForm } from "@views/library/BookQueueForm";
@@ -153,7 +153,7 @@ export const IntroSection = () => {
   const loadJobs = useCallback(async () => {
     try {
       const response = await fetch(API_COURSE_JOBS, {
-        headers: { Authorization: "Bearer " + localStorage.getItem("auth") },
+        headers: { Authorization: "Bearer " + getAuthToken() },
       });
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.errors || "Could not load jobs");
@@ -214,7 +214,7 @@ export const IntroSection = () => {
     body.requestKey = requestRef.current.key;
     try {
       let payload = JSON.stringify(body);
-      const headers = { Authorization: "Bearer " + localStorage.getItem("auth") };
+      const headers = { Authorization: "Bearer " + getAuthToken() };
       if (mode === "pdf") {
         payload = new FormData();
         payload.append("file", pdfFile);

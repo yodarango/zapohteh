@@ -1,3 +1,5 @@
+import { getAuthToken } from "./authHeaders";
+
 /* *************************************************************************************************
  * Posts a JSON body to an endpoint and reads back a Server-Sent Events stream. For every event
  * received it calls onEvent with the parsed event name and its raw data string. This is used to
@@ -15,7 +17,7 @@ export async function streamPost(props) {
     headers: {
       ...(isFormData ? {} : { "Content-Type": "application/json" }),
       ...options.headers,
-      Authorization: "Bearer " + localStorage.getItem("auth"),
+      Authorization: "Bearer " + getAuthToken(),
     },
     method: "POST",
     body: isFormData ? body : JSON.stringify(body),

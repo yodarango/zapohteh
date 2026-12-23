@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { API_BASE } from "@constants";
 import { useNavigate } from "react-router-dom";
-import { authHeaders } from "@utils";
+import { authHeaders, getAuthToken, VICARIOUS_AUTH_TOKEN_KEY } from "@utils";
 import { gardenDestination } from "../utils/gardenNavigation";
 
 export function GardenBacklinks({ type, nativeId }) {
@@ -12,12 +12,12 @@ export function GardenBacklinks({ type, nativeId }) {
   const [cursor, setCursor] = useState(null);
   const [anchor, setAnchor] = useState(null);
   const [status, setStatus] = useState("");
-  const [token, setToken] = useState(() => localStorage.getItem("auth"));
+  const [token, setToken] = useState(() => getAuthToken());
   const request = useRef(0);
   useEffect(() => {
     const counter = request;
     const refresh = () => {
-      const current = localStorage.getItem("auth");
+      const current = getAuthToken();
       if (current !== token) { counter.current++; setOpen(false); setItems([]); setAnchor(null); setCursor(null); setToken(current); }
     };
     window.addEventListener("focus", refresh); window.addEventListener("storage", refresh);
@@ -31,18 +31,18 @@ export function GardenBacklinks({ type, nativeId }) {
   };
   const load = async (more = false) => {
     const seq = ++request.current;
-    const owner = localStorage.getItem("auth");
+    const owner = getAuthToken();
     setStatus("loading");
     try {
       let id = anchor;
       if (!more) {
         const result = await post("identities/lookup", { items: [{ app: "zapohteh", type, key: String(nativeId) }] });
-        if (request.current !== seq || owner !== localStorage.getItem("auth")) return;
+        if (request.current !== seq || owner !== getAuthToken()) return;
         if (!result[0]?.available) { if (request.current === seq) setStatus("unavailable"); return; }
         id = result[0].id;
       }
       const result = await post("backlinks", { id, cursor: more ? cursor : null, limit: 20 });
-      if (request.current !== seq || owner !== localStorage.getItem("auth")) return;
+      if (request.current !== seq || owner !== getAuthToken()) return;
       setAnchor(id); setItems((old) => more ? [...old, ...result.items] : result.items); setCursor(result.next_cursor); setStatus("ready");
     } catch (error) { if (request.current === seq) setStatus(error.message === "Reference unavailable" ? "unavailable" : "error"); }
   };
@@ -51,9 +51,10 @@ export function GardenBacklinks({ type, nativeId }) {
     const target = gardenDestination(destination);
     if (target) navigate(target.path, { state: target.state });
   };
+  if (localStorage.getItem(VICARIOUS_AUTH_TOKEN_KEY)) return null;
   return <div className='mt-2 border-t border-current/10 pt-2 text-xs'>
     <button type='button' className='font-semibold text-dr-accent' aria-expanded={open} onClick={toggle}>Referenced by</button>
-    {open && token && token === localStorage.getItem("auth") && <div className='mt-2 space-y-2'>
+    {open && token && token === getAuthToken() && <div className='mt-2 space-y-2'>
       {status === "loading" && <p role='status'>Loading references…</p>}
       {status === "unavailable" && <p role='status'>Reference unavailable.</p>}
       {status === "error" && <p role='alert'>Could not load references. <button type='button' className='underline' onClick={() => load()}>Retry</button></p>}

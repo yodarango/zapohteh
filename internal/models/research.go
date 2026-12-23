@@ -998,6 +998,7 @@ type Highlight struct {
 	Chapter     string    `json:"chapter"`
 	Text        string    `json:"text"`
 	Note        string    `json:"note"`
+	IsPrivate   bool      `json:"isPrivate"`
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
 }
@@ -1042,6 +1043,7 @@ type AllCourseHighlight struct {
 	Chapter        string    `json:"chapter"`
 	Text           string    `json:"text"`
 	Note           string    `json:"note"`
+	IsPrivate      bool      `json:"isPrivate"`
 	Subjects       []Subject `json:"subjects"`
 	CreatedAt      time.Time `json:"createdAt"`
 	UpdatedAt      time.Time `json:"updatedAt"`
@@ -1058,13 +1060,13 @@ type CourseHighlightFilters struct {
 
 // ListAllCourseHighlights retains the unfiltered model API.
 func ListAllCourseHighlights(userId uint, limit, offset int) ([]AllCourseHighlight, int, error) {
-	highlights, total, _, _, err := ListFilteredCourseHighlights(userId, limit, offset, CourseHighlightFilters{})
+	highlights, total, _, _, err := ListFilteredCourseHighlights(userId, limit, offset, CourseHighlightFilters{}, true)
 	return highlights, total, err
 }
 
 // ListFilteredCourseHighlights filters before pagination and returns creation years
 // from all accessible highlights, independently of the active filters.
-func ListFilteredCourseHighlights(userId uint, limit, offset int, filters CourseHighlightFilters) ([]AllCourseHighlight, int, []int, []Subject, error) {
+func ListFilteredCourseHighlights(userId uint, limit, offset int, filters CourseHighlightFilters, includePrivate bool) ([]AllCourseHighlight, int, []int, []Subject, error) {
 	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
 		return nil, 0, nil, nil, fmt.Errorf("database is not available")
 	}
@@ -1141,18 +1143,20 @@ func ListFilteredCourseHighlights(userId uint, limit, offset int, filters Course
 			ch.chapter,
 			ch.text,
 			COALESCE(ch.note, ''),
+			ch.is_private,
 			ch.created_at,
 			ch.updated_at
 		FROM course_highlights ch
 		JOIN courses c ON c.id = ch.course_id
 		JOIN highlights h ON h.id = ch.highlight_id AND h.user_id = ch.user_id
 		WHERE ch.user_id = ?
+		  AND (ch.is_private = 0 OR ? = 1)
 		  AND (c.user_id = ? OR EXISTS (
 			SELECT 1 FROM course_collaborators cc
 			WHERE cc.course_id = c.id AND cc.user_id = ? AND cc.status = 'accepted'
 		  ))
 		ORDER BY ch.updated_at DESC, ch.id DESC`,
-		userId, userId, userId,
+		userId, includePrivate, userId, userId,
 	)
 	if err != nil {
 		return nil, 0, nil, nil, fmt.Errorf("failed to read highlights: %w", err)
@@ -1169,7 +1173,7 @@ func ListFilteredCourseHighlights(userId uint, limit, offset int, filters Course
 		var coverImagePath sql.NullString
 		if err := rows.Scan(
 			&h.ID, &h.CourseID, &ownerID, &h.CourseTitle, &coverImagePath,
-			&h.HighlightID, &h.Color, &h.Chapter, &h.Text, &h.Note,
+			&h.HighlightID, &h.Color, &h.Chapter, &h.Text, &h.Note, &h.IsPrivate,
 			&h.CreatedAt, &h.UpdatedAt,
 		); err != nil {
 			return nil, 0, nil, nil, fmt.Errorf("failed to scan highlight: %w", err)
@@ -1260,7 +1264,7 @@ func highlightFilterContains(values []int, value int) bool {
 // ReadHighlights reads the persisted highlights for a user's course. Highlights are
 // private to each participant: on a collaborated course the caller reads their own
 // highlights stored against the owner's course.
-func ReadHighlights(userId uint, title string) ([]Highlight, error) {
+func ReadHighlights(userId uint, title string, includePrivate bool) ([]Highlight, error) {
 	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
 		return nil, fmt.Errorf("database is not available")
 	}
@@ -1271,8 +1275,8 @@ func ReadHighlights(userId uint, title string) ([]Highlight, error) {
 	}
 
 	rows, err := ModelsRepo.DB.Conn.Query(
-		"SELECT id, user_id, course_id, highlight_id, chapter, text, COALESCE(note, ''), created_at, updated_at FROM course_highlights WHERE user_id = ? AND course_id = ? ORDER BY created_at",
-		userId, courseId,
+		"SELECT id, user_id, course_id, highlight_id, chapter, text, COALESCE(note, ''), is_private, created_at, updated_at FROM course_highlights WHERE user_id = ? AND course_id = ? AND (is_private = 0 OR ? = 1) ORDER BY created_at",
+		userId, courseId, includePrivate,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read highlights: %w", err)
@@ -1283,7 +1287,7 @@ func ReadHighlights(userId uint, title string) ([]Highlight, error) {
 	for rows.Next() {
 		var h Highlight
 		if err := rows.Scan(
-			&h.ID, &h.UserID, &h.CourseID, &h.HighlightID, &h.Chapter, &h.Text, &h.Note, &h.CreatedAt, &h.UpdatedAt,
+			&h.ID, &h.UserID, &h.CourseID, &h.HighlightID, &h.Chapter, &h.Text, &h.Note, &h.IsPrivate, &h.CreatedAt, &h.UpdatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan highlight: %w", err)
 		}
@@ -1407,7 +1411,7 @@ func WriteHighlights(userId uint, title string, highlights []Highlight) error {
 			}
 		}
 		if id == 0 {
-			result, err := tx.Exec(`INSERT INTO course_highlights (user_id, course_id, highlight_id, chapter, text, note) VALUES (?, ?, ?, ?, ?, ?)`, userId, courseId, h.HighlightID, h.Chapter, h.Text, h.Note)
+			result, err := tx.Exec(`INSERT INTO course_highlights (user_id, course_id, highlight_id, chapter, text, note, is_private) VALUES (?, ?, ?, ?, ?, ?, ?)`, userId, courseId, h.HighlightID, h.Chapter, h.Text, h.Note, h.IsPrivate)
 			if err != nil {
 				return err
 			}
@@ -1416,7 +1420,7 @@ func WriteHighlights(userId uint, title string, highlights []Highlight) error {
 				return err
 			}
 			id = int(inserted)
-		} else if _, err := tx.Exec(`UPDATE course_highlights SET highlight_id=?, chapter=?, text=?, note=? WHERE id=? AND user_id=? AND course_id=?`, h.HighlightID, h.Chapter, h.Text, h.Note, id, userId, courseId); err != nil {
+		} else if _, err := tx.Exec(`UPDATE course_highlights SET highlight_id=?, chapter=?, text=?, note=?, is_private=? WHERE id=? AND user_id=? AND course_id=?`, h.HighlightID, h.Chapter, h.Text, h.Note, h.IsPrivate, id, userId, courseId); err != nil {
 			return err
 		}
 		retained[id] = true

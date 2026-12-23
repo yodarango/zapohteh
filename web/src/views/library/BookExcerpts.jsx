@@ -24,6 +24,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
   const [pageReference, setPageReference] = useState("");
   const [photo, setPhoto] = useState(null);
   const [highlightId, setHighlightId] = useState("");
+  const [isPrivate, setIsPrivate] = useState(false);
   const [highlights, setHighlights] = useState([]);
   const [highlightError, setHighlightError] = useState("");
   const [highlightsLoading, setHighlightsLoading] = useState(true);
@@ -77,6 +78,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
     setPageReference("");
     setPhoto(null);
     setHighlightId("");
+    setIsPrivate(false);
     setError("");
     setEntryMode("");
   };
@@ -88,7 +90,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
     const previous = editing ? excerpts.find((item) => item.id === editing) : null;
     if (previous) {
       const selectedHighlight = highlights.find((item) => String(item.id) === highlightId);
-      setExcerpts((current) => current.map((item) => item.id === editing ? { ...item, content, pageReference, ...(!highlightError && !highlightsLoading && { highlightId: selectedHighlight?.id || null, highlightColor: selectedHighlight?.color || "" }) } : item));
+      setExcerpts((current) => current.map((item) => item.id === editing ? { ...item, content, pageReference, isPrivate, ...(!highlightError && !highlightsLoading && { highlightId: selectedHighlight?.id || null, highlightColor: selectedHighlight?.color || "" }) } : item));
     }
     try {
       let body;
@@ -97,9 +99,10 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
         body.append("file", photo);
         body.append("content", content);
         body.append("pageReference", pageReference);
+        body.append("isPrivate", isPrivate ? "true" : "false");
         if (!highlightError && !highlightsLoading) body.append("highlightId", highlightId || "0");
       } else {
-        body = JSON.stringify({ content, pageReference, ...(!highlightError && !highlightsLoading && { highlightId: Number(highlightId || 0) }) });
+        body = JSON.stringify({ content, pageReference, isPrivate, ...(!highlightError && !highlightsLoading && { highlightId: Number(highlightId || 0) }) });
       }
       await libraryRequest(`${path}${editing ? `/${editing}` : ""}`, { method: editing ? "PUT" : "POST", body });
       reset();
@@ -125,6 +128,29 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
       await load();
     } catch (err) {
       setDeleting(null);
+      setError(err.message);
+    } finally {
+      setBusy("");
+    }
+  };
+  const togglePrivate = async (item) => {
+    if (busy) return;
+    const next = !item.isPrivate;
+    setBusy("Updating privacy…");
+    setError("");
+    setExcerpts((current) => current.map((excerpt) => excerpt.id === item.id ? { ...excerpt, isPrivate: next } : excerpt));
+    try {
+      await libraryRequest(`${path}/${item.id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          content: item.content,
+          pageReference: item.pageReference ?? "",
+          ...(item.highlightId != null ? { highlightId: item.highlightId } : {}),
+          isPrivate: next,
+        }),
+      });
+    } catch (err) {
+      setExcerpts((current) => current.map((excerpt) => excerpt.id === item.id ? item : excerpt));
       setError(err.message);
     } finally {
       setBusy("");
@@ -165,6 +191,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
     setContent(item?.content ?? "");
     setPageReference(item?.pageReference ?? "");
     setHighlightId(item?.highlightId ? String(item.highlightId) : "");
+    setIsPrivate(!!item?.isPrivate);
     setPhoto(null);
     setError("");
     setEntryMode("manual");
@@ -218,7 +245,18 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
             {highlightError && <p role='alert' className='text-sm text-dr-danger'>{highlightError}. Reopen this page to try again.</p>}
             {busy && <p role='status' className='text-sm text-dr-text-muted'>{busy}</p>}
             {error && <p role='alert' className='text-sm text-dr-danger'>{error}</p>}
-            <div className='flex flex-wrap gap-2'>
+            <div className='flex flex-wrap items-center gap-2'>
+              <button
+                type='button'
+                onClick={() => setIsPrivate((value) => !value)}
+                disabled={!!busy}
+                aria-label={isPrivate ? "Make excerpt public" : "Make excerpt private"}
+                aria-pressed={isPrivate}
+                title={isPrivate ? "Private" : "Public"}
+                className='flex h-9 w-9 items-center justify-center rounded-lg border border-dr-border text-dr-accent disabled:opacity-50'
+              >
+                <ion-icon name={isPrivate ? "lock-closed-outline" : "lock-open-outline"} className='text-lg' />
+              </button>
               <Button primary type='submit' disabled={!!busy || !content.trim()} isLoading={saving} loadingColor='white' aria-busy={saving} aria-label={saving ? busy : undefined} className='min-w-28'>{editing ? "Save changes" : "Save excerpt"}</Button>
               {editing && <Button secondary type='button' disabled={!!busy} onClick={reset}>Cancel edit</Button>}
             </div>
@@ -230,13 +268,13 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
 
     {error && !entryMode && <p role='alert' className='text-sm text-dr-danger'>{error}</p>}
     {loading ? <p role='status' className='text-sm text-dr-text-muted'>Loading excerpts…</p> : loadError ? <p role='alert' className='text-sm text-dr-danger'>{loadError} <button type='button' onClick={() => load()} className='underline'>Retry</button></p> : filteredExcerpts.length ? <ol ref={listRef} className='grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3'>
-      {filteredExcerpts.map((item) => <ExcerptCard key={item.id} item={item} path={path} selected={String(item.id) === String(searchExcerptId)} busy={!!busy} onEdit={() => startManual(item)} onDelete={() => setDeleting(item)} onCommentSaved={(comment) => setExcerpts((current) => current.map((excerpt) => excerpt.id === item.id ? { ...excerpt, comment } : excerpt))} />)}
+      {filteredExcerpts.map((item) => <ExcerptCard key={item.id} item={item} path={path} selected={String(item.id) === String(searchExcerptId)} busy={!!busy} onEdit={() => startManual(item)} onDelete={() => setDeleting(item)} onTogglePrivate={togglePrivate} onCommentSaved={(comment) => setExcerpts((current) => current.map((excerpt) => excerpt.id === item.id ? { ...excerpt, comment } : excerpt))} />)}
     </ol> : <p role='status' className='rounded-xl border border-dashed border-dr-border p-5 text-sm text-dr-text-muted'>{excerpts.length ? "No quotes match your search." : "No excerpts yet."}</p>}
     <ConfirmationModal open={!!deleting} onClose={() => setDeleting(null)} onConfirm={remove} title='Delete excerpt?' message='Are you sure you want to delete this excerpt? This cannot be undone.' confirmText='Delete' confirmVariant='danger' isLoading={busy === "Deleting excerpt…"} />
   </section>;
 }
 
-function ExcerptCard({ item, path, selected, busy, onEdit, onDelete, onCommentSaved }) {
+function ExcerptCard({ item, path, selected, busy, onEdit, onDelete, onTogglePrivate, onCommentSaved }) {
   const [editingComment, setEditingComment] = useState(false);
   const [comment, setComment] = useState(item.comment || "");
   const [saving, setSaving] = useState(false);
@@ -260,6 +298,7 @@ function ExcerptCard({ item, path, selected, busy, onEdit, onDelete, onCommentSa
   return <li data-excerpt-id={item.id} style={colorStyle} className={`flex min-w-0 flex-col rounded-xl border border-amber-200 bg-amber-50 text-slate-800 shadow-sm ${selected ? "ring-2 ring-dr-accent" : ""}`}>
     <header className='flex min-h-12 items-center gap-2 border-b border-current/20 px-3 py-2'>
       <span className='min-w-0 flex-1 break-words text-xs font-semibold'>{item.pageReference || "Excerpt"}</span>
+      <button type='button' disabled={busy || saving || editingComment} onClick={() => onTogglePrivate(item)} aria-label={item.isPrivate ? "Make excerpt public" : "Make excerpt private"} aria-pressed={!!item.isPrivate} title={item.isPrivate ? "Private" : "Public"} className='flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-inherit transition-colors hover:bg-black/10 disabled:opacity-40'><ion-icon name={item.isPrivate ? "lock-closed-outline" : "lock-open-outline"} className='text-lg' aria-hidden='true' /></button>
       <button type='button' disabled={busy || saving || editingComment} onClick={onEdit} aria-label='Edit excerpt' title='Edit excerpt' className='flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-inherit transition-colors hover:bg-black/10 disabled:opacity-40'><ion-icon name='create-outline' className='text-lg' aria-hidden='true' /></button>
       <button type='button' disabled={busy || saving || editingComment} onClick={onDelete} aria-label='Delete excerpt' title='Delete excerpt' className='flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-inherit transition-colors hover:bg-black/10 disabled:opacity-40'><ion-icon name='trash-outline' className='text-lg' aria-hidden='true' /></button>
     </header>

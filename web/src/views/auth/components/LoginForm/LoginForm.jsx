@@ -20,6 +20,7 @@ export const LoginForm = () => {
     callback: (data) => {
       if (!data) return;
 
+      localStorage.removeItem("auth_vicarious");
       localStorage.setItem("auth", data.AuthToken.replace("Bearer ", ""));
 
       setupAuth();

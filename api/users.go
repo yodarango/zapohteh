@@ -18,6 +18,7 @@ type directoryUser struct {
 	IsSelf    bool    `json:"is_self"`
 	IsOnline  bool    `json:"is_online"`
 	LastSeen  *string `json:"last_seen"`
+	CanVisit  bool    `json:"can_visit"`
 }
 
 // UpdatePresence records server time for the authenticated account only.
@@ -25,6 +26,10 @@ func UpdatePresence(w http.ResponseWriter, r *http.Request) {
 	user, ok := r.Context().Value(constants.USER_CONTEXT_AUTH_KEY).(*models.AuthUser)
 	if !ok || user == nil {
 		sendJobResponse(w, http.StatusUnauthorized, nil, "Authentication required")
+		return
+	}
+	if user.IsVicarious {
+		sendJobResponse(w, http.StatusForbidden, nil, "Visiting another library does not update presence")
 		return
 	}
 	_, err := RouterConfig.DB.Conn.ExecContext(r.Context(), `
@@ -44,6 +49,15 @@ func ListUsers(w http.ResponseWriter, r *http.Request) {
 	if !ok || viewer == nil {
 		sendJobResponse(w, http.StatusUnauthorized, nil, "Authentication required")
 		return
+	}
+	visitAllowed := map[uint]bool{}
+	if !viewer.IsVicarious {
+		allowed, err := models.VisitAllowedOwners(r.Context(), viewer.Id)
+		if err != nil {
+			sendJobResponse(w, http.StatusInternalServerError, nil, "Could not load visitable profiles")
+			return
+		}
+		visitAllowed = allowed
 	}
 	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `
 		SELECT u.id, u.first_name, u.last_name, u.username, COALESCE(u.avatar, ''),
@@ -67,6 +81,7 @@ func ListUsers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		user.IsSelf = uint64(user.ID) == uint64(viewer.Id)
+		user.CanVisit = visitAllowed[uint(user.ID)]
 		users = append(users, user)
 	}
 	if rows.Err() != nil {

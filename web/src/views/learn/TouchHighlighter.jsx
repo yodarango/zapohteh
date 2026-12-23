@@ -28,12 +28,13 @@ export function TouchHighlighter({ readerRef, active, color, saving, onSave, onC
   const [message, setMessage] = useState("");
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState("");
+  const [isPrivate, setIsPrivate] = useState(false);
   const drag = useRef(null);
   const pointerDown = useRef(null);
   const selectionRef = useRef(null);
   selectionRef.current = selection;
 
-  useEffect(() => { setSelection(null); setGeometry(null); setMessage(""); setNoteOpen(false); setNote(""); }, [active, color]);
+  useEffect(() => { setSelection(null); setGeometry(null); setMessage(""); setNoteOpen(false); setNote(""); setIsPrivate(false); }, [active, color]);
 
   const updateGeometry = useCallback(() => {
     const current = selectionRef.current;
@@ -128,7 +129,7 @@ export function TouchHighlighter({ readerRef, active, color, saving, onSave, onC
     }
     text = text.trim();
     if (!text) { setMessage("Please select text to highlight."); return; }
-    if (await onSave(text, selection.chapterIndex, note.trim())) { setSelection(null); setGeometry(null); setMessage(""); setNoteOpen(false); setNote(""); }
+    if (await onSave(text, selection.chapterIndex, note.trim(), isPrivate)) { setSelection(null); setGeometry(null); setMessage(""); setNoteOpen(false); setNote(""); setIsPrivate(false); }
     else setMessage("Could not save the highlight. Please try again.");
   };
 
@@ -150,9 +151,22 @@ export function TouchHighlighter({ readerRef, active, color, saving, onSave, onC
       <div className='flex flex-col gap-4'>
         <GardenNoteInput value={note} onChange={setNote} aria-label='Highlight note' placeholder='Add a note (optional)...' minHeight={150} maxHeight={400} autoFocus className='w-full resize-y rounded-xl border border-dr-border bg-dr-surface p-3 text-dr-text' />
         {message && <p role='alert' className='text-sm text-dr-danger'>{message}</p>}
-        <div className='flex justify-end gap-2'>
-          <Button type='button' secondary disabled={saving} onClick={() => { setNoteOpen(false); setMessage(""); }}>Cancel</Button>
-          <Button type='button' primary disabled={saving} onClick={save} aria-busy={saving}>{saving ? <ion-icon name='sync-outline' className='animate-spin text-xl' /> : "Save highlight"}</Button>
+        <div className='flex items-center justify-between gap-2'>
+          <button
+            type='button'
+            onClick={() => setIsPrivate((value) => !value)}
+            disabled={saving}
+            aria-label={isPrivate ? "Make highlight public" : "Make highlight private"}
+            aria-pressed={isPrivate}
+            title={isPrivate ? "Private" : "Public"}
+            className='flex h-9 w-9 items-center justify-center rounded-lg border border-dr-border text-dr-accent disabled:opacity-50'
+          >
+            <ion-icon name={isPrivate ? "lock-closed-outline" : "lock-open-outline"} className='text-lg' />
+          </button>
+          <div className='flex gap-2'>
+            <Button type='button' secondary disabled={saving} onClick={() => { setNoteOpen(false); setMessage(""); }}>Cancel</Button>
+            <Button type='button' primary disabled={saving} onClick={save} aria-busy={saving}>{saving ? <ion-icon name='sync-outline' className='animate-spin text-xl' /> : "Save highlight"}</Button>
+          </div>
         </div>
       </div>
     </Modal>

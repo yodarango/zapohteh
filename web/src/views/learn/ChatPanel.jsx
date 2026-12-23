@@ -3,6 +3,7 @@ import { useState, useEffect, useRef, useImperativeHandle } from "react";
 import { marked } from "marked";
 import { Button, TextArea } from "@ds";
 import { API_GET_CHAT, API_POST_CHAT } from "@constants";
+import { getAuthToken } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 
 const CopyMessageButton = ({ content }) => {
@@ -84,7 +85,7 @@ export const ChatPanel = ({ topic, bookId, model, onBusyChange, initialConversat
   }));
 
   const authHeaders = () => ({
-    Authorization: "Bearer " + localStorage.getItem("auth"),
+    Authorization: "Bearer " + getAuthToken(),
   });
 
   useEffect(() => {

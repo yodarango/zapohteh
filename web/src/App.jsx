@@ -17,7 +17,7 @@ import {
   AudiblesView,
   AudibleFormView,
 } from "@views";
-import { MainLayout, ProtectedRoute, AuthRoute } from "@components";
+import { MainLayout, ProtectedRoute, AuthRoute, VicariousBanner } from "@components";
 import {
   createRoutesFromElements,
   createBrowserRouter,
@@ -47,9 +47,16 @@ import {
   ROUTE_LIBRARY_SHELVES,
 } from "@constants";
 
+const RootLayout = () => (
+  <>
+    <VicariousBanner />
+    <Outlet />
+  </>
+);
+
 const router = createBrowserRouter(
   createRoutesFromElements(
-    <Route element={<Outlet />}>
+    <Route element={<RootLayout />}>
       <Route element={<ProtectedRoute />}>
         <Route path={`${ROUTE_AUDIBLES}/:id/audioplayer`} element={<AudioPlayerView />} />
         <Route path={`${ROUTE_LEARN}/:topic/assets/:asset`} element={<LessonAssetView />} />

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { API_USERS } from "@constants";
-import { Loading } from "@ds";
+import { API_USERS, ROUTE_LIBRARY_BOOKS } from "@constants";
+import { Button, Loading } from "@ds";
 import { avatars } from "@images";
 import { authHeaders } from "@utils";
 
@@ -14,6 +14,31 @@ const formatLastSeen = (value) => {
 export const UsersView = () => {
   const [users, setUsers] = useState(null);
   const [error, setError] = useState("");
+  const [visitingId, setVisitingId] = useState(null);
+  const [visitError, setVisitError] = useState("");
+
+  const startVisit = async (user) => {
+    if (visitingId) return;
+    setVisitingId(user.id);
+    setVisitError("");
+    try {
+      const response = await fetch(`${API_USERS}/${user.id}/visit`, {
+        method: "POST",
+        headers: authHeaders(),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.errors || "Could not start library visit");
+      }
+      const token = String(result.data?.AuthToken || "").replace(/^Bearer\s+/, "");
+      if (!token) throw new Error("Could not start library visit");
+      localStorage.setItem("auth_vicarious", token);
+      window.location.assign(ROUTE_LIBRARY_BOOKS);
+    } catch (err) {
+      setVisitError(err.message || "Could not start library visit");
+      setVisitingId(null);
+    }
+  };
 
   useEffect(() => {
     let controller;
@@ -58,6 +83,7 @@ export const UsersView = () => {
         Everyone registered in Zapohteh{users ? ` (${users.length})` : ""}
       </p>
       {error && <p className='mb-4 text-sm text-dr-danger' role='alert'>{error}</p>}
+      {visitError && <p className='mb-4 text-sm text-dr-danger' role='alert'>{visitError}</p>}
       {!users && !error && <div className='flex justify-center py-12'><Loading size={64} color='var(--color-dr-accent)' aria-label='Loading users' /></div>}
       {users?.length === 0 && <p className='text-sm text-dr-text-muted'>No users registered yet.</p>}
       {users?.length > 0 && (
@@ -82,6 +108,18 @@ export const UsersView = () => {
                   <span className='rounded-full border border-dr-border px-2 py-1 font-semibold uppercase'>{user.status}</span>
                   <span>Joined {Number.isNaN(joined.getTime()) ? "unknown" : joined.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}</span>
                 </footer>
+                {user.can_visit && (
+                  <Button
+                    type='button'
+                    secondary
+                    className='w-full'
+                    isLoading={visitingId === user.id}
+                    disabled={Boolean(visitingId)}
+                    onClick={() => startVisit(user)}
+                  >
+                    Visit library
+                  </Button>
+                )}
               </article>
             );
           })}

@@ -211,7 +211,7 @@ func GetSharedCourse(token string, viewer *AuthUser) (*SharedCourse, error) {
 
 	// Notes are course-wide: the shared page shows every participant's notes,
 	// each with its author's username and avatar.
-	if notes, err := GetCourseNotesWithAuthors(courseID); err == nil {
+	if notes, err := GetCourseNotesWithAuthors(courseID, false); err == nil {
 		for _, n := range notes {
 			if viewer == nil || viewer.Id != n.UserID {
 				n.Body = garden.RedactMentions(n.Body)
@@ -235,7 +235,7 @@ func GetSharedCourse(token string, viewer *AuthUser) (*SharedCourse, error) {
 		SELECT ch.highlight_id, ch.chapter, ch.text, COALESCE(ch.note, ''), h.color, h.label
 		FROM course_highlights ch
 		JOIN highlights h ON h.id = ch.highlight_id
-		WHERE ch.user_id = ? AND ch.course_id = ?
+		WHERE ch.user_id = ? AND ch.course_id = ? AND ch.is_private = 0
 		ORDER BY ch.created_at
 	`, ownerID, courseID)
 	if err != nil {

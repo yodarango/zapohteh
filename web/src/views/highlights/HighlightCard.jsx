@@ -37,26 +37,19 @@ export const HighlightCard = ({
     highlight.highlightId || 0,
   );
   const [editNote, setEditNote] = useState(highlight.note || "");
+  const [editPrivate, setEditPrivate] = useState(!!highlight.isPrivate);
   const highlightColor = highlight.color || "#ffffff";
 
   const openEditModal = () => {
     setEditText(highlight.text || "");
     setEditHighlightId(highlight.highlightId || 0);
     setEditNote(highlight.note || "");
+    setEditPrivate(!!highlight.isPrivate);
     setShowEditModal(true);
   };
 
-  const handleSave = async () => {
-    if (!editHighlightId) {
-      showToast({ type: "danger", message: "Please select a highlight color" });
-      return;
-    }
-    setIsSaving(true);
-    const changes = { text: editText.trim(), highlightId: Number(editHighlightId), note: editNote.trim(), color: userHighlights.find((item) => item.id === Number(editHighlightId))?.color || highlight.color };
-    const rollback = onUpdate(highlight, changes);
-    setShowEditModal(false);
-    try {
-      await queueCourseSave(highlight.courseTitle, async () => {
+  const persist = async (changes) => {
+    await queueCourseSave(highlight.courseTitle, async () => {
       const res = await fetch(
         `${API_GET_COURSE_HIGHLIGHTS}?topic=${encodeURIComponent(highlight.courseTitle)}`,
         { headers: authHeaders() },
@@ -68,9 +61,10 @@ export const HighlightCard = ({
       const courseHighlights = result.data?.highlights || [];
       if (!findHighlightById(courseHighlights, highlight.id)) throw new Error("Highlight no longer exists. Refresh and try again.");
       const updatedHighlights = replaceHighlightById(courseHighlights, highlight.id, {
-        text: editText.trim(),
-        highlightId: Number(editHighlightId),
-        note: editNote.trim(),
+        text: changes.text,
+        highlightId: changes.highlightId,
+        note: changes.note,
+        isPrivate: changes.isPrivate,
       });
       const saveRes = await fetch(API_PUT_COURSE_HIGHLIGHTS, {
         method: "PUT",
@@ -84,8 +78,51 @@ export const HighlightCard = ({
       if (!saveRes.ok || !saveResult.success || saveResult.error || saveResult.errors) {
         throw new Error(saveResult.error || "Failed to save highlights");
       }
-      });
+    });
+  };
+
+  const handleSave = async () => {
+    if (!editHighlightId) {
+      showToast({ type: "danger", message: "Please select a highlight color" });
+      return;
+    }
+    setIsSaving(true);
+    const changes = {
+      text: editText.trim(),
+      highlightId: Number(editHighlightId),
+      note: editNote.trim(),
+      isPrivate: editPrivate,
+      color: userHighlights.find((item) => item.id === Number(editHighlightId))?.color || highlight.color,
+    };
+    const rollback = onUpdate(highlight, changes);
+    setShowEditModal(false);
+    try {
+      await persist(changes);
       showToast({ type: "success", message: "Highlight updated" });
+    } catch (err) {
+      rollback();
+      showToast({
+        type: "danger",
+        message: err.message || "Failed to update highlight",
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleTogglePrivate = async () => {
+    if (isSaving) return;
+    const next = !highlight.isPrivate;
+    const rollback = onUpdate(highlight, { isPrivate: next });
+    setIsSaving(true);
+    try {
+      await persist({
+        text: highlight.text,
+        highlightId: highlight.highlightId,
+        note: highlight.note,
+        isPrivate: next,
+      });
+      showToast({ type: "success", message: next ? "Highlight made private" : "Highlight made public" });
     } catch (err) {
       rollback();
       showToast({
@@ -162,6 +199,17 @@ export const HighlightCard = ({
           </div>
 
           <div className='flex shrink-0 gap-1'>
+            <button
+              type='button'
+              onClick={handleTogglePrivate}
+              disabled={isSaving}
+              className='flex h-8 w-8 items-center justify-center rounded-lg border-none bg-transparent p-0 text-dr-accent transition-colors hover:bg-dr-accent/10 disabled:opacity-50'
+              aria-label={highlight.isPrivate ? "Make highlight public" : "Make highlight private"}
+              aria-pressed={!!highlight.isPrivate}
+              title={highlight.isPrivate ? "Private" : "Public"}
+            >
+              <ion-icon name={highlight.isPrivate ? "lock-closed-outline" : "lock-open-outline"} className='text-lg'></ion-icon>
+            </button>
             <button
               type='button'
               onClick={openEditModal}
@@ -282,22 +330,35 @@ export const HighlightCard = ({
             minRows={2}
             className='w-full resize-y rounded-xl border border-dr-border bg-dr-surface p-3 text-sm text-dr-text'
           />
-          <div className='flex justify-end gap-2'>
-            <Button
-              secondary
-              onClick={() => setShowEditModal(false)}
+          <div className='flex items-center justify-between gap-2'>
+            <button
+              type='button'
+              onClick={() => setEditPrivate((value) => !value)}
               disabled={isSaving}
+              aria-label={editPrivate ? "Make highlight public" : "Make highlight private"}
+              aria-pressed={editPrivate}
+              title={editPrivate ? "Private" : "Public"}
+              className='flex h-8 w-8 items-center justify-center rounded-lg border border-dr-border text-dr-accent disabled:opacity-50'
             >
-              Cancel
-            </Button>
-            <Button
-              primary
-              disabled={!editHighlightId || isSaving}
-              isLoading={isSaving}
-              onClick={handleSave}
-            >
-              Save
-            </Button>
+              <ion-icon name={editPrivate ? "lock-closed-outline" : "lock-open-outline"} className='text-lg' />
+            </button>
+            <div className='flex gap-2'>
+              <Button
+                secondary
+                onClick={() => setShowEditModal(false)}
+                disabled={isSaving}
+              >
+                Cancel
+              </Button>
+              <Button
+                primary
+                disabled={!editHighlightId || isSaving}
+                isLoading={isSaving}
+                onClick={handleSave}
+              >
+                Save
+              </Button>
+            </div>
           </div>
         </div>
       </Modal>

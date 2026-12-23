@@ -22,6 +22,7 @@ import (
 	"zapohteh/internal/garden"
 	"zapohteh/internal/imagecompression"
 	"zapohteh/internal/lib"
+	"zapohteh/internal/models"
 	"zapohteh/internal/utils"
 )
 
@@ -32,6 +33,7 @@ type libraryExcerpt struct {
 	HighlightID    sql.NullInt64 `json:"-"`
 	HighlightColor string        `json:"highlightColor"`
 	Comment        string        `json:"comment"`
+	IsPrivate      bool          `json:"isPrivate"`
 }
 
 var libraryOCRRunning sync.Map
@@ -64,7 +66,7 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	user := libraryUser(r)
 	if r.Method == http.MethodGet {
-		rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT e.id, e.content, e.page_reference, e.highlight_id, COALESCE(h.color,''), e.comment_text FROM book_excerpts e LEFT JOIN highlights h ON h.id=e.highlight_id AND h.user_id=e.user_id WHERE e.user_id=? AND e.book_id=? ORDER BY e.id DESC`, user, bookID)
+		rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT e.id, e.content, e.page_reference, e.highlight_id, COALESCE(h.color,''), e.comment_text, e.is_private FROM book_excerpts e LEFT JOIN highlights h ON h.id=e.highlight_id AND h.user_id=e.user_id WHERE e.user_id=? AND e.book_id=? AND (e.is_private=0 OR ?=1) ORDER BY e.id DESC`, user, bookID, !models.IsVicarious(r.Context()))
 		if err != nil {
 			sendJobResponse(w, 500, nil, "Could not load excerpts")
 			return
@@ -73,7 +75,7 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 		excerpts := []map[string]any{}
 		for rows.Next() {
 			var item libraryExcerpt
-			if err := rows.Scan(&item.ID, &item.Content, &item.PageReference, &item.HighlightID, &item.HighlightColor, &item.Comment); err != nil {
+			if err := rows.Scan(&item.ID, &item.Content, &item.PageReference, &item.HighlightID, &item.HighlightColor, &item.Comment, &item.IsPrivate); err != nil {
 				sendJobResponse(w, 500, nil, "Could not read excerpts")
 				return
 			}
@@ -81,7 +83,7 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 			if item.HighlightID.Valid {
 				highlightID = item.HighlightID.Int64
 			}
-			excerpts = append(excerpts, map[string]any{"id": item.ID, "content": item.Content, "pageReference": item.PageReference, "highlightId": highlightID, "highlightColor": item.HighlightColor, "comment": item.Comment})
+			excerpts = append(excerpts, map[string]any{"id": item.ID, "content": item.Content, "pageReference": item.PageReference, "highlightId": highlightID, "highlightColor": item.HighlightColor, "comment": item.Comment, "isPrivate": item.IsPrivate})
 		}
 		if rows.Err() != nil {
 			sendJobResponse(w, 500, nil, "Could not read excerpts")
@@ -125,6 +127,7 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 			Content       string `json:"content"`
 			PageReference string `json:"pageReference"`
 			HighlightID   *int64 `json:"highlightId"`
+			IsPrivate     *bool  `json:"isPrivate"`
 		}
 		mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if r.Method == http.MethodPost && mediaType == "multipart/form-data" {
@@ -142,6 +145,14 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			input.Content, input.PageReference = r.FormValue("content"), r.FormValue("pageReference")
+			if value := r.FormValue("isPrivate"); value != "" {
+				private, parseErr := strconv.ParseBool(value)
+				if parseErr != nil {
+					sendJobResponse(w, 400, nil, "Invalid privacy setting")
+					return
+				}
+				input.IsPrivate = &private
+			}
 			if value := r.FormValue("highlightId"); value != "" {
 				id, parseErr := strconv.ParseInt(value, 10, 64)
 				if parseErr != nil || id < 0 {
@@ -206,8 +217,12 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 			}
 			input.Content = polished
 		}
+		isPrivate := false
+		if input.IsPrivate != nil {
+			isPrivate = *input.IsPrivate
+		}
 		if r.Method == http.MethodPost && photo != nil {
-			librarySaveExcerptPhoto(w, r, bookID, input.Content, input.PageReference, input.HighlightID, photo)
+			librarySaveExcerptPhoto(w, r, bookID, input.Content, input.PageReference, input.HighlightID, isPrivate, photo)
 			return
 		} else if r.Method == http.MethodPost {
 			tx, txErr := RouterConfig.DB.Conn.BeginTx(r.Context(), nil)
@@ -216,7 +231,7 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			defer tx.Rollback()
-			result, err = tx.ExecContext(r.Context(), "INSERT INTO book_excerpts(user_id,book_id,content,page_reference,highlight_id) SELECT user_id,id,?,?,NULLIF(?,0) FROM books WHERE id=? AND user_id=?", input.Content, input.PageReference, input.HighlightID, bookID, user)
+			result, err = tx.ExecContext(r.Context(), "INSERT INTO book_excerpts(user_id,book_id,content,page_reference,highlight_id,is_private) SELECT user_id,id,?,?,NULLIF(?,0),? FROM books WHERE id=? AND user_id=?", input.Content, input.PageReference, input.HighlightID, isPrivate, bookID, user)
 			if err == nil {
 				var inserted int64
 				inserted, err = result.LastInsertId()
@@ -248,7 +263,7 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if err == nil {
-				result, err = tx.ExecContext(r.Context(), "UPDATE book_excerpts SET content=?,page_reference=?,highlight_id=CASE WHEN ? THEN NULLIF(?,0) ELSE highlight_id END WHERE id=? AND user_id=? AND book_id=?", input.Content, input.PageReference, input.HighlightID != nil, input.HighlightID, excerptID, user, bookID)
+				result, err = tx.ExecContext(r.Context(), "UPDATE book_excerpts SET content=?,page_reference=?,highlight_id=CASE WHEN ? THEN NULLIF(?,0) ELSE highlight_id END,is_private=COALESCE(?,is_private) WHERE id=? AND user_id=? AND book_id=?", input.Content, input.PageReference, input.HighlightID != nil, input.HighlightID, input.IsPrivate, excerptID, user, bookID)
 			}
 			if err == nil {
 				err = tx.Commit()
@@ -296,7 +311,7 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // The photo and row are created together; a failed transaction removes the file.
-func librarySaveExcerptPhoto(w http.ResponseWriter, r *http.Request, bookID int64, content, pageReference string, highlightID *int64, photo []byte) {
+func librarySaveExcerptPhoto(w http.ResponseWriter, r *http.Request, bookID int64, content, pageReference string, highlightID *int64, isPrivate bool, photo []byte) {
 	user := libraryUser(r)
 	dir, err := utils.BookExcerptDir(user, bookID)
 	if err != nil {
@@ -318,7 +333,7 @@ func librarySaveExcerptPhoto(w http.ResponseWriter, r *http.Request, bookID int6
 		}
 		return
 	}
-	result, err := tx.ExecContext(r.Context(), "INSERT INTO book_excerpts(user_id,book_id,content,page_reference,highlight_id) VALUES(?,?,?,?,NULLIF(?,0))", user, bookID, content, pageReference, highlightID)
+	result, err := tx.ExecContext(r.Context(), "INSERT INTO book_excerpts(user_id,book_id,content,page_reference,highlight_id,is_private) VALUES(?,?,?,?,NULLIF(?,0),?)", user, bookID, content, pageReference, highlightID, isPrivate)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not save excerpt")
 		return

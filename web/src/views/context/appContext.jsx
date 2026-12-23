@@ -8,6 +8,7 @@ export const initialAppData = {
     isPending: false,
     isLoading: true,
     isActive: false,
+    isVicarious: false,
     toast: null,
     auth: {},
     user: {},
@@ -24,6 +25,7 @@ export const defaultAppContext = {
   setupAuth: () => {},
   showToast: () => {},
   logout: () => {},
+  exitVicarious: () => {},
 };
 
 export const AppContext = createContext(defaultAppContext);

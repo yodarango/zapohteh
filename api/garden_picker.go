@@ -30,8 +30,13 @@ func gardenAuthenticate(next http.HandlerFunc) http.HandlerFunc {
 			gardenError(w, http.StatusUnauthorized, "Authentication required")
 			return
 		}
-		if _, err := models.VerifyToken(strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))); err != nil {
+		user, err := models.VerifyToken(strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")))
+		if err != nil {
 			gardenError(w, http.StatusUnauthorized, "Authentication required")
+			return
+		}
+		if user.IsVicarious {
+			gardenError(w, http.StatusForbidden, "References are not available while visiting another library")
 			return
 		}
 		models.Authenticate(next)(w, r)

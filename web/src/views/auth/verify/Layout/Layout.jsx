@@ -23,6 +23,7 @@ export const Layout = () => {
     url: API_GET_VERIFY_EMAIL,
     callback: (responseData) => {
       if (responseData) {
+        localStorage.removeItem("auth_vicarious");
         localStorage.setItem(
           "auth",
           responseData.AuthToken.replace("Bearer ", ""),

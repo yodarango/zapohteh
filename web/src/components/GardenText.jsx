@@ -3,14 +3,14 @@ import { useEffect, useMemo, useState } from "react";
 import { marked } from "marked";
 import { useNavigate } from "react-router-dom";
 import { API_BASE } from "@constants";
-import { authHeaders } from "@utils";
+import { authHeaders, getAuthToken } from "@utils";
 import { parseGardenReferences } from "../utils/gardenReferences";
 import { gardenDestination } from "../utils/gardenNavigation";
 
 // Labels remain React text nodes; neither labels nor stored Markdown are HTML.
 export function GardenText({ text = "", owner = false, markdown = false, interactive = true }) {
   const navigate = useNavigate();
-  const storedToken = localStorage.getItem("auth");
+  const storedToken = getAuthToken();
   const references = useMemo(() => owner ? parseGardenReferences(text) : [], [text, owner]);
   const [resolved, setResolved] = useState({});
   const [version, setVersion] = useState(0);
@@ -18,7 +18,7 @@ export function GardenText({ text = "", owner = false, markdown = false, interac
   const [authToken, setAuthToken] = useState(storedToken);
   const visibleResolved = storedToken && storedToken === authToken ? resolved : {};
   useEffect(() => {
-    const refresh = () => { setAuthToken(localStorage.getItem("auth")); setVersion((n) => n + 1); };
+    const refresh = () => { setAuthToken(getAuthToken()); setVersion((n) => n + 1); };
     window.addEventListener("focus", refresh);
     window.addEventListener("storage", refresh);
     return () => { window.removeEventListener("focus", refresh); window.removeEventListener("storage", refresh); };
@@ -32,7 +32,7 @@ export function GardenText({ text = "", owner = false, markdown = false, interac
       const result = await response.json();
       if (!response.ok || !result.success || !Array.isArray(result.data)) throw new Error();
       return result.data;
-    }))).then((pages) => { if (!controller.signal.aborted && localStorage.getItem("auth") === authToken) setResolved(Object.fromEntries(pages.flat().map((item) => [`${item.id}|${item.part}`, item]))); }).catch(() => {});
+    }))).then((pages) => { if (!controller.signal.aborted && getAuthToken() === authToken) setResolved(Object.fromEntries(pages.flat().map((item) => [`${item.id}|${item.part}`, item]))); }).catch(() => {});
     return () => controller.abort();
   }, [references, version, authToken]);
 

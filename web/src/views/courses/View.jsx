@@ -19,7 +19,7 @@ import {
   isVirtualSource,
   VIRTUAL_MATERIAL_TYPES,
 } from "@constants";
-import { useGet, formatLocalTime } from "@utils";
+import { useGet, formatLocalTime, getAuthToken } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 import { useContentFilters } from "../useContentFilters";
 import { FilterSyncStatus } from "../FilterSyncStatus";
@@ -292,7 +292,7 @@ export const CoursesView = ({ virtuals = false }) => {
         {
           method: "POST",
           headers: {
-            Authorization: "Bearer " + localStorage.getItem("auth"),
+            Authorization: "Bearer " + getAuthToken(),
           },
         },
       );
@@ -382,7 +382,7 @@ export const CoursesView = ({ virtuals = false }) => {
         {
           method: "DELETE",
           headers: {
-            Authorization: "Bearer " + localStorage.getItem("auth"),
+            Authorization: "Bearer " + getAuthToken(),
           },
         },
       );

@@ -104,6 +104,8 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
   const backLabel = libraryBookMatch ? "Back to My Library" : virtualMatch ? "Back to Virtuals" : "Back to courses";
   const backTo = libraryBookMatch ? ROUTE_LIBRARY_BOOKS : virtualMatch ? ROUTE_VIRTUALS : ROUTE_HOME;
   const { state, logout } = useAppContext();
+  const isVicarious = !!state?.isVicarious;
+  const generalItems = isVicarious ? GENERAL.filter((item) => item.label !== "Create") : GENERAL;
   const user = state?.user || {};
   const name =
     [user.first_name, user.last_name].filter(Boolean).join(" ") || "Guest";
@@ -149,7 +151,7 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
         )}
         {!compact && <SectionLabel>General</SectionLabel>}
         <div className='flex flex-col gap-1'>
-          {GENERAL.map((item) => {
+          {generalItems.map((item) => {
             if (!item.children) return <NavItem key={item.label} item={item} onClick={onClose} compact={compact} />;
             const open = isMenuOpen(item);
             return (
@@ -193,47 +195,51 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
       </nav>
 
       <div className='border-t border-dr-border px-3 py-3'>
-        <NavItem item={{ label: "Settings", icon: "settings-outline" }} compact={compact} />
-        <button
-          type='button'
-          aria-label={compact ? `Account: ${name}` : undefined}
-          title={compact ? "Account" : undefined}
-          onClick={() => {
-            if (onClose) onClose();
-            navigate(ROUTE_USERS_ME);
-          }}
-          className={`mt-2 flex w-full items-center gap-3 rounded-xl py-2 text-left transition-colors hover:bg-dr-surface-light ${compact ? "justify-center px-0" : "px-3"}`}
-        >
-          <div className='flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-dr-accent-light text-sm font-semibold text-dr-accent'>
-            {chosenAvatar.image ? (
-              <img
-                src={chosenAvatar.image}
-                alt={name}
-                className='h-full w-full object-cover'
-              />
-            ) : (
-              name.charAt(0).toUpperCase()
-            )}
-          </div>
-          <div className={compact ? "sr-only" : "min-w-0"}>
-            <p className='truncate text-sm font-semibold text-dr-text'>
-              {name}
-            </p>
-            <p className='truncate text-xs text-dr-text-muted'>
-              {user.username || "Not signed in"}
-            </p>
-          </div>
-        </button>
+        {!isVicarious && (
+          <>
+            <NavItem item={{ label: "Settings", icon: "settings-outline" }} compact={compact} />
+            <button
+              type='button'
+              aria-label={compact ? `Account: ${name}` : undefined}
+              title={compact ? "Account" : undefined}
+              onClick={() => {
+                if (onClose) onClose();
+                navigate(ROUTE_USERS_ME);
+              }}
+              className={`mt-2 flex w-full items-center gap-3 rounded-xl py-2 text-left transition-colors hover:bg-dr-surface-light ${compact ? "justify-center px-0" : "px-3"}`}
+            >
+              <div className='flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-dr-accent-light text-sm font-semibold text-dr-accent'>
+                {chosenAvatar.image ? (
+                  <img
+                    src={chosenAvatar.image}
+                    alt={name}
+                    className='h-full w-full object-cover'
+                  />
+                ) : (
+                  name.charAt(0).toUpperCase()
+                )}
+              </div>
+              <div className={compact ? "sr-only" : "min-w-0"}>
+                <p className='truncate text-sm font-semibold text-dr-text'>
+                  {name}
+                </p>
+                <p className='truncate text-xs text-dr-text-muted'>
+                  {user.username || "Not signed in"}
+                </p>
+              </div>
+            </button>
 
-        <button
-          type='button'
-          onClick={logout}
-          title={compact ? "Log out" : undefined}
-          className={`mt-2 flex w-full items-center gap-3 rounded-xl py-2 text-left text-sm font-medium text-dr-danger transition-colors hover:bg-dr-danger/10 ${compact ? "justify-center px-0" : "px-3"}`}
-        >
-          <ion-icon name='log-out-outline' className='text-base'></ion-icon>
-          <span className={compact ? "sr-only" : ""}>Log out</span>
-        </button>
+            <button
+              type='button'
+              onClick={logout}
+              title={compact ? "Log out" : undefined}
+              className={`mt-2 flex w-full items-center gap-3 rounded-xl py-2 text-left text-sm font-medium text-dr-danger transition-colors hover:bg-dr-danger/10 ${compact ? "justify-center px-0" : "px-3"}`}
+            >
+              <ion-icon name='log-out-outline' className='text-base'></ion-icon>
+              <span className={compact ? "sr-only" : ""}>Log out</span>
+            </button>
+          </>
+        )}
         {studyMatch && (
           <button
             type='button'

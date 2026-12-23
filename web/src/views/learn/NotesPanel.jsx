@@ -31,6 +31,7 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
   const [filter, setFilter] = useState(0);
   const [choosingColor, setChoosingColor] = useState(false);
   const [newColor, setNewColor] = useState('');
+  const [newPrivate, setNewPrivate] = useState(false);
   const [creating, setCreating] = useState(false);
   const notesRef = useRef(null);
   const savesRef = useRef(new Map());
@@ -134,13 +135,14 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
   const createNote = async () => {
     if (creating || loading) return;
     setCreating(true);
-    const newNote = { body: '', color: newColor, comment: '' };
+    const newNote = { body: '', color: newColor, comment: '', isPrivate: newPrivate };
     const temporaryId = `pending-${Date.now()}-${Math.random()}`;
     const now = new Date().toISOString();
     confirmedRef.current.set(temporaryId, newNote);
     setNotes((prev) => [{ ...newNote, id: temporaryId, clientKey: temporaryId, userId: state.user?.id, authorUsername: state.user?.username || '', authorAvatar: state.user?.avatar || '', createdAt: now, updatedAt: now }, ...prev]);
     setChoosingColor(false);
     setNewColor('');
+    setNewPrivate(false);
     let resolveCreation;
     const creation = new Promise((resolve) => { resolveCreation = resolve; });
     creationsRef.current.set(temporaryId, creation);
@@ -171,7 +173,7 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
         authorUsername: state.user?.username || '',
         authorAvatar: state.user?.avatar || '',
       };
-      setNotes((prev) => prev.map((note) => note.id === temporaryId ? { ...created, body: note.body, comment: note.comment, color: note.color, clientKey: temporaryId } : note));
+      setNotes((prev) => prev.map((note) => note.id === temporaryId ? { ...created, body: note.body, comment: note.comment, color: note.color, isPrivate: newNote.isPrivate, clientKey: temporaryId } : note));
       confirmedRef.current.set(created.id, newNote);
       resolveCreation(created.id);
       showToast({ type: 'success', message: 'Note added' });
@@ -278,10 +280,22 @@ export const NotesPanel = ({ topic, bookId, searchNoteId }) => {
 
       {choosingColor && <div className='space-y-3 rounded-xl border border-dr-border bg-dr-surface p-3'>
         <p className='text-sm font-semibold'>Choose a note color</p>
-        <ColorPicker highlights={highlights} value={newColor} onChange={setNewColor} />
+        <div className='flex items-center justify-between gap-3'>
+          <ColorPicker highlights={highlights} value={newColor} onChange={setNewColor} />
+          <button
+            type='button'
+            onClick={() => setNewPrivate((value) => !value)}
+            aria-label={newPrivate ? 'Make note public' : 'Make note private'}
+            aria-pressed={newPrivate}
+            title={newPrivate ? 'Private' : 'Public'}
+            className='flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-dr-border text-dr-accent'
+          >
+            <ion-icon name={newPrivate ? 'lock-closed-outline' : 'lock-open-outline'} className='text-lg' />
+          </button>
+        </div>
         {!highlights.length && <p className='text-xs text-dr-text-muted'>Create colors on the Highlights page, or use the default.</p>}
         <div className='flex justify-end gap-3 text-sm'>
-          <button type='button' onClick={() => setChoosingColor(false)} disabled={creating}>Cancel</button>
+          <button type='button' onClick={() => { setChoosingColor(false); setNewPrivate(false); }} disabled={creating}>Cancel</button>
           <button type='button' onClick={createNote} disabled={creating || loading} className='font-semibold text-dr-accent disabled:opacity-50'>{creating ? 'Adding…' : 'Add note'}</button>
         </div>
       </div>}
@@ -438,6 +452,17 @@ const NoteCard = ({ note, selected, currentUserId, bookId, highlights, onDraft, 
         </div>
         {isOwn && (
           <div className='flex items-center gap-1'>
+            <button
+              type='button'
+              onClick={() => onUpdate(note.id, { isPrivate: !note.isPrivate })}
+              disabled={deleting}
+              aria-label={note.isPrivate ? 'Make note public' : 'Make note private'}
+              aria-pressed={!!note.isPrivate}
+              title={note.isPrivate ? 'Private' : 'Public'}
+              className={`flex h-6 w-6 items-center justify-center rounded hover:bg-black/10 disabled:opacity-50 ${colorStyle ? 'text-inherit' : 'text-dr-accent'}`}
+            >
+              <ion-icon name={note.isPrivate ? 'lock-closed-outline' : 'lock-open-outline'} />
+            </button>
             <button type='button' onClick={() => setEditingColor((value) => !value)} disabled={deleting} aria-label='Change note color' aria-expanded={editingColor} title='Change note color' className={`flex h-6 w-6 items-center justify-center rounded hover:bg-black/10 disabled:opacity-50 ${colorStyle ? 'text-inherit' : 'text-dr-accent'}`}><ion-icon name='color-palette-outline' /></button>
             <button
               type='button'

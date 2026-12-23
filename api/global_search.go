@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"zapohteh/internal/garden"
+	"zapohteh/internal/models"
 )
 
 type globalSearchResult struct {
@@ -28,17 +29,23 @@ func GlobalSearchHandler(w http.ResponseWriter, r *http.Request) {
 	user := libraryUser(r)
 	var query string
 	var args []any
+	privateNote, privateHighlight, privateExcerpt := "", "", ""
+	if models.IsVicarious(r.Context()) {
+		privateNote = " AND n.is_private=0"
+		privateHighlight = " AND ch.is_private=0"
+		privateExcerpt = " AND e.is_private=0"
+	}
 	access := `(c.user_id = ? OR EXISTS (SELECT 1 FROM course_collaborators cc WHERE cc.course_id = c.id AND cc.user_id = ? AND cc.status = 'accepted'))`
 	switch r.URL.Query().Get("kind") {
 	case "notes":
 		query = `SELECT id, title, source, book_id, '', snippet FROM (
 			SELECT n.id, c.title, c.source, 0 AS book_id, n.body AS snippet, n.updated_at
 			FROM notes n JOIN courses c ON c.id=n.course_id
-			WHERE n.user_id=? AND ` + access + ` AND LOCATE(LOWER(?), LOWER(n.body)) > 0
+			WHERE n.user_id=? AND ` + access + ` AND LOCATE(LOWER(?), LOWER(n.body)) > 0` + privateNote + `
 			UNION ALL
 			SELECT n.id, b.title, '' AS source, b.id AS book_id, n.body AS snippet, n.updated_at
 			FROM book_notes n JOIN books b ON b.id=n.book_id AND b.user_id=n.user_id
-			WHERE n.user_id=? AND b.review_required=0 AND LOCATE(LOWER(?), LOWER(n.body)) > 0
+			WHERE n.user_id=? AND b.review_required=0 AND LOCATE(LOWER(?), LOWER(n.body)) > 0` + privateNote + `
 		) AS matches ORDER BY updated_at DESC, id DESC LIMIT 6`
 		args = []any{user, user, user, term, user, term}
 	case "highlights":
@@ -46,13 +53,13 @@ func GlobalSearchHandler(w http.ResponseWriter, r *http.Request) {
 			CASE WHEN LOCATE(LOWER(?), LOWER(ch.text)) > 0 THEN ch.text ELSE COALESCE(ch.note,'') END
 			FROM course_highlights ch JOIN courses c ON c.id=ch.course_id
 			JOIN highlights h ON h.id=ch.highlight_id AND h.user_id=ch.user_id
-			WHERE ch.user_id=? AND ` + access + ` AND (LOCATE(LOWER(?), LOWER(ch.text)) > 0 OR LOCATE(LOWER(?), LOWER(COALESCE(ch.note,''))) > 0)
+			WHERE ch.user_id=? AND ` + access + ` AND (LOCATE(LOWER(?), LOWER(ch.text)) > 0 OR LOCATE(LOWER(?), LOWER(COALESCE(ch.note,''))) > 0)` + privateHighlight + `
 			ORDER BY ch.updated_at DESC, ch.id DESC LIMIT 6`
 		args = []any{term, user, user, user, term, term}
 	case "quotes":
 		query = `SELECT e.id, b.title, '', b.id, e.page_reference, SUBSTRING(e.content, GREATEST(1, LOCATE(LOWER(?), LOWER(e.content)) - 80), 240)
 			FROM book_excerpts e JOIN books b ON b.id=e.book_id AND b.user_id=e.user_id
-			WHERE e.user_id=? AND LOCATE(LOWER(?), LOWER(e.content)) > 0 ORDER BY e.updated_at DESC, e.id DESC LIMIT 6`
+			WHERE e.user_id=? AND LOCATE(LOWER(?), LOWER(e.content)) > 0` + privateExcerpt + ` ORDER BY e.updated_at DESC, e.id DESC LIMIT 6`
 		args = []any{term, user, term}
 	default:
 		sendJobResponse(w, http.StatusBadRequest, nil, "Unknown search type")

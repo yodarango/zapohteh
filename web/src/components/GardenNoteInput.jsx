@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { API_BASE, getLayerZIndex } from "@constants";
-import { authHeaders } from "@utils";
+import { authHeaders, getAuthToken } from "@utils";
 import { gardenTriggerAtCaret, isGardenId, parseGardenReferences } from "../utils/gardenReferences";
 import { GardenText } from "./GardenText";
 
@@ -54,7 +54,7 @@ export function GardenNoteInput({ value = "", onChange, textareaRef, onBlur, onK
     if (composing.current) return;
     const next = gardenTriggerAtCaret(el.value, el.selectionStart, el.selectionEnd);
     const candidate = next && { ...next, typed: el.value.slice(next.start, next.end) };
-    const token = localStorage.getItem("auth");
+    const token = getAuthToken();
     const changed = (draftChanged && (!!candidate || !!trigger)) || JSON.stringify(candidate) !== JSON.stringify(trigger) || token !== searchOwner.current;
     searchOwner.current = token;
     if (changed) { serial.current++; setSearchGeneration((n) => n + 1); setTrigger(candidate); }
@@ -89,7 +89,7 @@ export function GardenNoteInput({ value = "", onChange, textareaRef, onBlur, onK
 
   const insert = (item, part) => {
     const el = input.current;
-    if (!el?.isConnected || !trigger || searchOwner.current !== localStorage.getItem("auth") || !isGardenId(item.id) || !item.parts.includes(part) || currentValue.current.slice(trigger.start, trigger.end) !== trigger.typed || el.selectionStart !== trigger.end || el.selectionEnd !== trigger.end) { setTrigger(null); return; }
+    if (!el?.isConnected || !trigger || searchOwner.current !== getAuthToken() || !isGardenId(item.id) || !item.parts.includes(part) || currentValue.current.slice(trigger.start, trigger.end) !== trigger.typed || el.selectionStart !== trigger.end || el.selectionEnd !== trigger.end) { setTrigger(null); return; }
     const marker = `@[${item.id}|${part}]`;
     const next = currentValue.current.slice(0, trigger.start) + marker + " " + currentValue.current.slice(trigger.end);
     if (maxLength && next.length > maxLength) { setError("The reference would exceed the character limit."); return; }
@@ -168,7 +168,7 @@ export function GardenNoteInput({ value = "", onChange, textareaRef, onBlur, onK
     } catch { if (serial.current === request) setError("Could not load more references."); }
     finally { if (serial.current === request) setLoading(false); }
   };
-  const options = resultKey !== key || searchOwner.current !== localStorage.getItem("auth") ? [] : items;
+  const options = resultKey !== key || searchOwner.current !== getAuthToken() ? [] : items;
   return <div className='min-w-0 w-full'>
     <textarea {...props} ref={focusRef} value={value} maxLength={maxLength} rows={minRows || props.rows || 2} className={className} style={{ ...props.style, minHeight, maxHeight }}
       role='combobox' aria-multiline='true' aria-autocomplete='list' aria-expanded={!!trigger} aria-controls={trigger ? listId : undefined} aria-activedescendant={trigger && options.length ? `${listId}-${active}` : undefined}

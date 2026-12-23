@@ -40,6 +40,9 @@ func Router() http.Handler {
 	mux.HandleFunc("POST /api/garden/passages/ensure", gardenAuthenticate(GardenEnsurePassage))
 	mux.HandleFunc("GET /api/authors", models.Authenticate(SearchAuthors))
 	mux.HandleFunc("GET /api/users", models.Authenticate(ListUsers))
+	mux.HandleFunc("POST /api/users/{id}/visit", models.Authenticate(StartVicariousSession))
+	mux.HandleFunc("GET /api/profile-sharing", models.Authenticate(ProfileSharingHandler))
+	mux.HandleFunc("PUT /api/profile-sharing", models.Authenticate(ProfileSharingHandler))
 	mux.HandleFunc("GET /api/content-filters/{kind}", models.Authenticate(ContentFiltersHandler))
 	mux.HandleFunc("PUT /api/content-filters/{kind}", models.Authenticate(ContentFiltersHandler))
 	mux.HandleFunc("POST /api/presence", models.Authenticate(UpdatePresence))
@@ -690,7 +693,7 @@ func GetCourseHighlights(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	highlights, err := models.ReadHighlights(authUser.Id, topic)
+	highlights, err := models.ReadHighlights(authUser.Id, topic, !models.IsVicarious(r.Context()))
 	if err != nil {
 		httpResponse.Error = fmt.Sprintf("%v", err)
 		httpResponse.Success = false
@@ -745,7 +748,7 @@ func GetAllCourseHighlights(w http.ResponseWriter, r *http.Request) {
 		Years:    parseIntList(q.Get("year")),
 		Months:   parseIntList(q.Get("month")),
 	}
-	highlights, total, years, subjects, err := models.ListFilteredCourseHighlights(authUser.Id, limit, offset, filters)
+	highlights, total, years, subjects, err := models.ListFilteredCourseHighlights(authUser.Id, limit, offset, filters, !models.IsVicarious(r.Context()))
 	if err != nil {
 		httpResponse.Error = fmt.Sprintf("%v", err)
 		httpResponse.Success = false
@@ -1124,8 +1127,10 @@ func GetTopic(w http.ResponseWriter, r *http.Request) {
 
 	research := models.Research{Title: name, UserID: ownerId}
 	// Existing completed lessons are baselined without replaying a celebration.
-	if _, err := models.RecordLessonCompletion(authUser.Id, ownerId, courseID, name); err != nil {
-		log.Printf("Could not record existing lesson completion: %v", err)
+	if !models.IsVicarious(r.Context()) {
+		if _, err := models.RecordLessonCompletion(authUser.Id, ownerId, courseID, name); err != nil {
+			log.Printf("Could not record existing lesson completion: %v", err)
+		}
 	}
 	content, err := research.ReadContent()
 	if err != nil {
@@ -1172,7 +1177,7 @@ func GetTopic(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// only the owner manages the public share link
-	if role == models.CourseRoleOwner {
+	if role == models.CourseRoleOwner && !models.IsVicarious(r.Context()) {
 		data["shareToken"] = models.GetCourseShareToken(ownerId, name)
 	}
 	httpResponse.Data = data
@@ -2247,7 +2252,7 @@ func GetNotes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	notes, err := models.GetCourseNotesWithAuthors(courseId)
+	notes, err := models.GetCourseNotesWithAuthors(courseId, !models.IsVicarious(r.Context()))
 	if err != nil {
 		httpResponse.Error = fmt.Sprintf("%v", err)
 		httpResponse.Success = false
@@ -2257,7 +2262,7 @@ func GetNotes(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for i := range notes {
-		if notes[i].UserID != authUser.Id {
+		if models.IsVicarious(r.Context()) || notes[i].UserID != authUser.Id {
 			notes[i].Body = garden.RedactMentions(notes[i].Body)
 			notes[i].Comment = garden.RedactMentions(notes[i].Comment)
 		}

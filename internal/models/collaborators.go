@@ -376,19 +376,20 @@ type NoteWithAuthor struct {
 * participants (owner and collaborators), newest first, enriched with the author's
 * username, avatar and display name.
 **************************************************************************************/
-func GetCourseNotesWithAuthors(courseId int) ([]NoteWithAuthor, error) {
+func GetCourseNotesWithAuthors(courseId int, includePrivate bool) ([]NoteWithAuthor, error) {
 	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
 		return nil, fmt.Errorf("database is not available")
 	}
 
 	rows, err := ModelsRepo.DB.Conn.Query(`
-		SELECT n.id, n.user_id, n.course_id, n.body, n.color, n.comment_text, n.created_at, n.updated_at,
+		SELECT n.id, n.user_id, n.course_id, n.body, n.color, n.comment_text, n.is_private, n.created_at, n.updated_at,
 			u.username, COALESCE(u.avatar, ''), u.first_name, u.last_name
 		FROM notes n
 		JOIN users u ON u.id = n.user_id
 		WHERE n.course_id = ?
+		  AND (n.is_private = 0 OR ? = 1)
 		ORDER BY n.updated_at DESC
-	`, courseId)
+	`, courseId, includePrivate)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load notes: %w", err)
 	}
@@ -399,7 +400,7 @@ func GetCourseNotesWithAuthors(courseId int) ([]NoteWithAuthor, error) {
 		var n NoteWithAuthor
 		var firstName, lastName string
 		if err := rows.Scan(
-			&n.ID, &n.UserID, &n.CourseID, &n.Body, &n.Color, &n.Comment, &n.CreatedAt, &n.UpdatedAt,
+			&n.ID, &n.UserID, &n.CourseID, &n.Body, &n.Color, &n.Comment, &n.IsPrivate, &n.CreatedAt, &n.UpdatedAt,
 			&n.AuthorUsername, &n.AuthorAvatar, &firstName, &lastName,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan note: %w", err)

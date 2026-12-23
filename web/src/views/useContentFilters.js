@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { API_BASE } from "@constants";
+import { getAuthToken, VICARIOUS_AUTH_TOKEN_KEY } from "@utils";
 
 // Serialize writes for a user and view, including writes surviving navigation.
 const pendingWrites = new Map();
@@ -25,10 +26,12 @@ export function useContentFilters(kind, defaults) {
   const mounted = useRef(false);
   const sequence = useRef(0);
   const url = `${API_BASE}/content-filters/${kind}`;
-  const token = localStorage.getItem("auth");
+  const token = getAuthToken();
+  const readOnly = !!localStorage.getItem(VICARIOUS_AUTH_TOKEN_KEY);
   const key = `${token}:${kind}`;
 
   const save = useCallback((next) => {
+    if (readOnly) return;
     const version = ++sequence.current;
     const persisted = Object.fromEntries(Object.keys(initial.current).map((field) => [field, next[field]]));
     unsavedWrites.set(key, persisted);
@@ -45,7 +48,7 @@ export function useContentFilters(kind, defaults) {
     }, () => {
       if (version === sequence.current && mounted.current) setError("Could not save filters across devices. Retry to sync.");
     }).finally(() => { if (pendingWrites.get(key) === operation) pendingWrites.delete(key); });
-  }, [key, url, token]);
+  }, [key, url, token, readOnly]);
 
   useEffect(() => {
     mounted.current = true;

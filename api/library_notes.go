@@ -19,6 +19,7 @@ type bookNote struct {
 	Body           string    `json:"body"`
 	Color          string    `json:"color"`
 	Comment        string    `json:"comment"`
+	IsPrivate      bool      `json:"isPrivate"`
 	CreatedAt      time.Time `json:"createdAt"`
 	UpdatedAt      time.Time `json:"updatedAt"`
 	AuthorUsername string    `json:"authorUsername"`
@@ -49,8 +50,8 @@ func LibraryBookNotesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT n.id, n.user_id, n.book_id, n.body, n.color, n.comment_text, n.created_at, n.updated_at, u.username, COALESCE(u.avatar, '')
-			FROM book_notes n JOIN users u ON u.id=n.user_id WHERE n.user_id=? AND n.book_id=? ORDER BY n.updated_at DESC, n.id DESC`, user, bookID)
+		rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT n.id, n.user_id, n.book_id, n.body, n.color, n.comment_text, n.is_private, n.created_at, n.updated_at, u.username, COALESCE(u.avatar, '')
+			FROM book_notes n JOIN users u ON u.id=n.user_id WHERE n.user_id=? AND n.book_id=? AND (n.is_private=0 OR ?=1) ORDER BY n.updated_at DESC, n.id DESC`, user, bookID, !models.IsVicarious(r.Context()))
 		if err != nil {
 			sendJobResponse(w, 500, nil, "Could not load notes")
 			return
@@ -59,7 +60,7 @@ func LibraryBookNotesHandler(w http.ResponseWriter, r *http.Request) {
 		notes := []bookNote{}
 		for rows.Next() {
 			var note bookNote
-			if err := rows.Scan(&note.ID, &note.UserID, &note.BookID, &note.Body, &note.Color, &note.Comment, &note.CreatedAt, &note.UpdatedAt, &note.AuthorUsername, &note.AuthorAvatar); err != nil {
+			if err := rows.Scan(&note.ID, &note.UserID, &note.BookID, &note.Body, &note.Color, &note.Comment, &note.IsPrivate, &note.CreatedAt, &note.UpdatedAt, &note.AuthorUsername, &note.AuthorAvatar); err != nil {
 				sendJobResponse(w, 500, nil, "Could not read notes")
 				return
 			}
@@ -113,9 +114,9 @@ func LibraryBookNotesHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if r.Method == http.MethodPost {
-			result, err = tx.ExecContext(r.Context(), `INSERT INTO book_notes (user_id, book_id, body, color, comment_text) SELECT user_id, id, COALESCE(?, ''), COALESCE(?, ''), COALESCE(?, '') FROM books WHERE id=? AND user_id=? AND review_required=0`, input.Body, input.Color, input.Comment, bookID, user)
+			result, err = tx.ExecContext(r.Context(), `INSERT INTO book_notes (user_id, book_id, body, color, comment_text, is_private) SELECT user_id, id, COALESCE(?, ''), COALESCE(?, ''), COALESCE(?, ''), COALESCE(?, 0) FROM books WHERE id=? AND user_id=? AND review_required=0`, input.Body, input.Color, input.Comment, input.IsPrivate, bookID, user)
 		} else {
-			result, err = tx.ExecContext(r.Context(), `UPDATE book_notes SET body=COALESCE(?, body), color=COALESCE(?, color), comment_text=COALESCE(?, comment_text) WHERE id=? AND user_id=? AND book_id=?`, input.Body, input.Color, input.Comment, noteID, user, bookID)
+			result, err = tx.ExecContext(r.Context(), `UPDATE book_notes SET body=COALESCE(?, body), color=COALESCE(?, color), comment_text=COALESCE(?, comment_text), is_private=COALESCE(?, is_private) WHERE id=? AND user_id=? AND book_id=?`, input.Body, input.Color, input.Comment, input.IsPrivate, noteID, user, bookID)
 		}
 	}
 	if err != nil {
@@ -157,7 +158,7 @@ func LibraryBookNotesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPost {
 		var note bookNote
-		err = RouterConfig.DB.Conn.QueryRowContext(r.Context(), `SELECT n.id, n.user_id, n.book_id, n.body, n.color, n.comment_text, n.created_at, n.updated_at, u.username, COALESCE(u.avatar, '') FROM book_notes n JOIN users u ON u.id=n.user_id WHERE n.id=? AND n.user_id=? AND n.book_id=?`, noteID, user, bookID).Scan(&note.ID, &note.UserID, &note.BookID, &note.Body, &note.Color, &note.Comment, &note.CreatedAt, &note.UpdatedAt, &note.AuthorUsername, &note.AuthorAvatar)
+		err = RouterConfig.DB.Conn.QueryRowContext(r.Context(), `SELECT n.id, n.user_id, n.book_id, n.body, n.color, n.comment_text, n.is_private, n.created_at, n.updated_at, u.username, COALESCE(u.avatar, '') FROM book_notes n JOIN users u ON u.id=n.user_id WHERE n.id=? AND n.user_id=? AND n.book_id=?`, noteID, user, bookID).Scan(&note.ID, &note.UserID, &note.BookID, &note.Body, &note.Color, &note.Comment, &note.IsPrivate, &note.CreatedAt, &note.UpdatedAt, &note.AuthorUsername, &note.AuthorAvatar)
 		if err != nil {
 			sendJobResponse(w, 500, nil, "Could not read saved note")
 			return

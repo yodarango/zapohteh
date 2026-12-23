@@ -6,6 +6,7 @@
  * *************************************************************************************************
  */
 import { useState, useEffect, useCallback } from "react";
+import { getAuthToken } from "./authHeaders";
 
 export function useGet(props) {
   const {
@@ -42,7 +43,7 @@ export function useGet(props) {
         const response = await fetch(url, {
           headers: {
             ...options.headers,
-            Authorization: "Bearer " + localStorage.getItem("auth"),
+            Authorization: "Bearer " + getAuthToken(),
           },
           method: "GET",
           ...options,

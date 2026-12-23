@@ -4,6 +4,7 @@
  * *************************************************************************************************
  */
 import { useState } from "react";
+import { getAuthToken } from "./authHeaders";
 
 export function usePost(props) {
   const { callback, url, options = {} } = props;
@@ -22,7 +23,7 @@ export function usePost(props) {
         headers: {
           "Content-Type": "application/json",
           ...options.headers,
-          Authorization: "Bearer " + localStorage.getItem("auth"),
+          Authorization: "Bearer " + getAuthToken(),
         },
         method: "POST",
         body: JSON.stringify(body),

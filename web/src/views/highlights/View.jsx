@@ -84,7 +84,7 @@ export const HighlightsView = () => {
     const session = sessionRef.current;
     setHighlights((current) => current.map((highlight) => highlight.id === item.id ? { ...highlight, ...changes } : highlight));
     return () => {
-      if (sessionRef.current === session) setHighlights((current) => current.map((highlight) => highlight.id === item.id && highlight.text === changes.text && highlight.note === changes.note && highlight.highlightId === changes.highlightId ? item : highlight));
+      if (sessionRef.current === session) setHighlights((current) => current.map((highlight) => highlight.id === item.id && highlight.text === (changes.text ?? item.text) && highlight.note === (changes.note ?? item.note) && highlight.highlightId === (changes.highlightId ?? item.highlightId) && !!highlight.isPrivate === !!(changes.isPrivate ?? item.isPrivate) ? item : highlight));
     };
   };
 

@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Portal, Select } from "@ds";
 import { API_GET_CHAT } from "@constants";
+import { getAuthToken } from "@utils";
 import { ChatPanel } from "./ChatPanel";
 
 const MIN_W = 300;
@@ -47,7 +48,7 @@ export const ChatWidget = ({ topic, bookId }) => {
     if (!open) return;
     const controller = new AbortController();
     setModelStatus("loading");
-    fetch(`${API_GET_CHAT}/models`, { headers: { Authorization: "Bearer " + localStorage.getItem("auth") }, signal: controller.signal })
+    fetch(`${API_GET_CHAT}/models`, { headers: { Authorization: "Bearer " + getAuthToken() }, signal: controller.signal })
       .then(async (res) => {
         const result = await res.json();
         if (!res.ok || !result.success || !Array.isArray(result.data)) throw new Error("Could not load models");

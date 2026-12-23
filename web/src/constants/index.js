@@ -26,6 +26,7 @@ export const ROUTE_USERS = "/users";
 // api base
 export const API_BASE = import.meta.env.VITE_API_BASE || "/api";
 export const API_USERS = API_BASE + "/users";
+export const API_PROFILE_SHARING = API_BASE + "/profile-sharing";
 export const API_PRESENCE = API_BASE + "/presence";
 
 // api auth routes
