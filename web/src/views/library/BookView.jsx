@@ -43,13 +43,23 @@ export function LibraryBookView() {
     setLoading(true);
     setError("");
     try {
-      setData(await libraryRequest("", { signal }));
+      const [meta, book] = await Promise.all([
+        libraryRequest("", { signal }),
+        libraryRequest(`/books/${id}`, { signal }),
+      ]);
+      setData({
+        categories: meta.categories || [],
+        lists: meta.lists || [],
+        shelves: meta.shelves || [],
+        icons: meta.icons || [],
+        books: book?.book ? [book.book] : [],
+      });
     } catch (err) {
       if (err.name !== "AbortError") setError(err.message);
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, []);
+  }, [id]);
   useEffect(() => {
     const controller = new AbortController();
     load(controller.signal);

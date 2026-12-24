@@ -148,65 +148,6 @@ func libraryJSONLimit(w http.ResponseWriter, r *http.Request, target any, limit 
 
 func LibraryHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	user := libraryUser(r)
-	books := []libraryBook{}
-	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT b.id, b.title, b.author, b.description, b.isbn, b.publication_date, b.location, b.shelf_id, b.shelf_section_id, COALESCE(b.cover_image_id,''), COALESCE(b.original_image_id,''), COALESCE(i.kind,''), b.chapter_summaries, b.review_required, COALESCE(b.review_warning,''), EXISTS(SELECT 1 FROM asset_read_status ars WHERE ars.user_id=b.user_id AND ars.book_id=b.id), b.reading_started, b.current_page, b.total_pages, b.created_at, b.started_at, (SELECT ars.completed_at FROM asset_read_status ars WHERE ars.user_id=b.user_id AND ars.book_id=b.id) FROM books b LEFT JOIN library_images i ON i.id=b.cover_image_id AND i.user_id=b.user_id WHERE b.user_id=? ORDER BY b.created_at DESC, b.id DESC`, user)
-	if err != nil {
-		sendJobResponse(w, 500, nil, "Could not load library")
-		return
-	}
-	for rows.Next() {
-		var book libraryBook
-		var chapters sql.NullString
-		if err = rows.Scan(&book.ID, &book.Title, &book.Author, &book.Description, &book.ISBN, &book.PublicationDate, &book.Location, &book.ShelfID, &book.ShelfSectionID, &book.CoverImageID, &book.OriginalImageID, &book.CoverKind, &chapters, &book.ReviewRequired, &book.ReviewWarning, &book.IsRead, &book.ReadingStarted, &book.CurrentPage, &book.TotalPages, &book.CreatedAt, &book.StartedAt, &book.FinishedAt); err != nil {
-			break
-		}
-		items := []lib.BookChapter{}
-		if chapters.Valid {
-			if err = json.Unmarshal([]byte(chapters.String), &items); err != nil {
-				break
-			}
-		}
-		book.Chapters = &items
-		book.CategoryIDs, book.ListIDs = []int64{}, []int64{}
-		books = append(books, book)
-	}
-	rowErr := rows.Err()
-	rows.Close()
-	if err != nil || rowErr != nil {
-		sendJobResponse(w, 500, nil, "Could not read library")
-		return
-	}
-	indices := map[int64]int{}
-	for i, book := range books {
-		indices[book.ID] = i
-	}
-	for _, kind := range []string{"subject", "list"} {
-		rows, err = RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT book_id, `+kind+`_id FROM book_`+kind+`_memberships WHERE user_id=?`, user)
-		if err != nil {
-			sendJobResponse(w, 500, nil, "Could not load book memberships")
-			return
-		}
-		for rows.Next() {
-			var bookID, groupID int64
-			if err = rows.Scan(&bookID, &groupID); err != nil {
-				break
-			}
-			if i, ok := indices[bookID]; ok {
-				if kind == "subject" {
-					books[i].CategoryIDs = append(books[i].CategoryIDs, groupID)
-				} else {
-					books[i].ListIDs = append(books[i].ListIDs, groupID)
-				}
-			}
-		}
-		rowErr = rows.Err()
-		rows.Close()
-		if err != nil || rowErr != nil {
-			sendJobResponse(w, 500, nil, "Could not read memberships")
-			return
-		}
-	}
 	categories, err := libraryGroups(r, "categories")
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not load categories")
@@ -222,7 +163,7 @@ func LibraryHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 500, nil, "Could not load shelves")
 		return
 	}
-	sendJobResponse(w, 200, map[string]any{"books": books, "categories": categories, "lists": lists, "shelves": shelves, "icons": libraryIcons}, "")
+	sendJobResponse(w, 200, map[string]any{"categories": categories, "lists": lists, "shelves": shelves, "icons": libraryIcons}, "")
 }
 
 func libraryShelves(r *http.Request) ([]libraryShelf, error) {

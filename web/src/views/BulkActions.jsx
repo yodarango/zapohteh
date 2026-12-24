@@ -18,19 +18,23 @@ async function apiRequest(url, options = {}) {
   return result.data;
 }
 
-const bookPayload = (book, changes) => JSON.stringify({
-  title: book.title,
-  author: book.author,
-  description: book.description || "",
-  isbn: book.isbn || "",
-  publicationDate: book.publicationDate || "",
-  shelfId: "shelfId" in changes ? changes.shelfId : book.shelfId ?? null,
-  shelfSectionId: "shelfSectionId" in changes ? changes.shelfSectionId : book.shelfSectionId ?? null,
-  coverImageId: book.coverImageId || "",
-  originalImageId: book.originalImageId || "",
-  categoryIds: changes.categoryIds ?? book.categoryIds ?? [],
-  listIds: changes.listIds ?? book.listIds ?? [],
-});
+const fetchBook = (id) => apiRequest(`${API_LIBRARY}/books/${id}`).then((data) => data.book);
+const bookPayload = async (book, changes) => {
+  const full = await fetchBook(book.id);
+  return JSON.stringify({
+    title: full.title,
+    author: full.author,
+    description: full.description || "",
+    isbn: full.isbn || "",
+    publicationDate: full.publicationDate || "",
+    shelfId: "shelfId" in changes ? changes.shelfId : full.shelfId ?? null,
+    shelfSectionId: "shelfSectionId" in changes ? changes.shelfSectionId : full.shelfSectionId ?? null,
+    coverImageId: full.coverImageId || "",
+    originalImageId: full.originalImageId || "",
+    categoryIds: changes.categoryIds ?? full.categoryIds ?? [],
+    listIds: changes.listIds ?? full.listIds ?? [],
+  });
+};
 
 const completionPath = (entity, item) => {
   if (entity === "books") return `${API_BASE}/completion/book/${item.id}`;
@@ -114,8 +118,8 @@ export function BulkActions({ entity, items, subjects = [], lists = [], shelves 
 
   const applySubjects = () => {
     const ids = [...subjectSelection];
-    return run((item) => {
-      if (entity === "books") return apiRequest(`${API_LIBRARY}/books/${item.id}`, { method: "PUT", body: bookPayload(item, { categoryIds: ids }) });
+    return run(async (item) => {
+      if (entity === "books") return apiRequest(`${API_LIBRARY}/books/${item.id}`, { method: "PUT", body: await bookPayload(item, { categoryIds: ids }) });
       if (entity === "audibles") return apiRequest(`${API_BASE}/audibles/${item.id}`, { method: "PUT", body: JSON.stringify({ title: item.title, author: item.author || "", materialType: item.materialType, subjectIds: ids }) });
       return apiRequest(`${API_BASE}/courses/${encodeURIComponent(item.id)}`, {
         method: "PUT",
@@ -129,9 +133,9 @@ export function BulkActions({ entity, items, subjects = [], lists = [], shelves 
     }, (count) => `Subjects updated for ${entityLabel(entity, count)}.`, () => ({ action: "subjects", subjectIds: ids }));
   };
 
-  const applyList = (listId) => run((item) => apiRequest(`${API_LIBRARY}/books/${item.id}`, {
+  const applyList = (listId) => run(async (item) => apiRequest(`${API_LIBRARY}/books/${item.id}`, {
     method: "PUT",
-    body: bookPayload(item, { listIds: listId ? [listId] : [] }),
+    body: await bookPayload(item, { listIds: listId ? [listId] : [] }),
   }), (count) => `${entityLabel("books", count)} moved.`, () => ({ action: "lists", listIds: listId ? [listId] : [] }));
 
   const applyShelf = (shelfId, shelfSectionId = null) => {
@@ -140,9 +144,9 @@ export function BulkActions({ entity, items, subjects = [], lists = [], shelves 
       setError("Choose a section for this shelf.");
       return;
     }
-    return run((item) => apiRequest(`${API_LIBRARY}/books/${item.id}`, {
+    return run(async (item) => apiRequest(`${API_LIBRARY}/books/${item.id}`, {
       method: "PUT",
-      body: bookPayload(item, { shelfId, shelfSectionId }),
+      body: await bookPayload(item, { shelfId, shelfSectionId }),
     }), (count) => `${entityLabel("books", count)} moved.`, () => ({ action: "shelf", shelfId, shelfSectionId }));
   };
 

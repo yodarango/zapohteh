@@ -74,6 +74,7 @@ type responseRequest struct {
 	Input        []responseInputMessage `json:"input"`
 	Instructions string                 `json:"instructions,omitempty"`
 	Tools        []responseTool         `json:"tools,omitempty"`
+	Text         any                    `json:"text,omitempty"`
 }
 
 type responseOutputContent struct {

@@ -68,6 +68,8 @@ func Router() http.Handler {
 	mux.HandleFunc("PATCH /api/completion/{kind}/{id}", models.Authenticate(AssetCompletionHandler))
 	mux.HandleFunc("DELETE /api/completion/{kind}/{id}", models.Authenticate(AssetCompletionHandler))
 	mux.HandleFunc("GET /api/library", models.Authenticate(LibraryHandler))
+	mux.HandleFunc("GET /api/library/books", models.Authenticate(LibraryBooksHandler))
+	mux.HandleFunc("GET /api/library/books/{id}", models.Authenticate(LibraryBookGetHandler))
 	mux.HandleFunc("POST /api/library/books", models.Authenticate(LibraryBookHandler))
 	mux.HandleFunc("POST /api/library/books/{id}/auto-subjects", models.Authenticate(AutoBookSubjectsHandler))
 	mux.HandleFunc("POST /api/library/books/{id}/web-cover", models.Authenticate(LibraryBookWebCoverHandler))
@@ -189,6 +191,13 @@ func Router() http.Handler {
 	mux.HandleFunc(constants.ROUTE_GET_NOTES, models.Authenticate(NotesHandler))
 	mux.HandleFunc(constants.ROUTE_PUT_NOTES, models.Authenticate(UpdateNoteHandler))
 	mux.HandleFunc(constants.ROUTE_DELETE_NOTES, models.Authenticate(DeleteNoteHandler))
+	mux.HandleFunc("POST /api/notes/correct", models.Authenticate(CorrectNoteHandler))
+
+	// audible notes
+	mux.HandleFunc("GET /api/audibles/{id}/notes", models.Authenticate(AudibleNotesHandler))
+	mux.HandleFunc("POST /api/audibles/{id}/notes", models.Authenticate(AudibleNotesHandler))
+	mux.HandleFunc("PUT /api/audibles/{id}/notes/{noteId}", models.Authenticate(AudibleNotesHandler))
+	mux.HandleFunc("DELETE /api/audibles/{id}/notes/{noteId}", models.Authenticate(AudibleNotesHandler))
 
 	// Serve static files from the frontend build
 	staticPath := os.Getenv("STATIC_PATH")

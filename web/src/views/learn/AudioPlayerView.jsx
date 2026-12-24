@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { API_BASE, ROUTE_AUDIBLES, getLayerZIndex } from "@constants";
 import { authHeaders } from "@utils";
 import { notifyLinkedCompletion } from "@components/shared/linkedStatus";
+import { NotesPanel } from "./NotesPanel";
 
 const formatTime = (value) => {
   const seconds = Math.max(0, Math.floor(Number.isFinite(value) ? value : 0));
@@ -44,6 +45,8 @@ export const AudioPlayerView = () => {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(null);
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const notesDialog = useRef(null);
   const [privateAudio, setPrivateAudio] = useState(null);
   const [audioLoading, setAudioLoading] = useState(false);
   const [deletingAudible, setDeletingAudible] = useState(false);
@@ -61,6 +64,19 @@ export const AudioPlayerView = () => {
       document.body.style.overflow = previousOverflow;
     };
   }, [bookmarksOpen]);
+
+  useEffect(() => {
+    if (!notesOpen) return;
+    const dialog = notesDialog.current;
+    if (!dialog) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [notesOpen]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -246,6 +262,8 @@ export const AudioPlayerView = () => {
                 <div className='mx-auto grid w-full max-w-xl grid-cols-2 gap-3'>
                 <label className='flex min-h-14 items-center justify-center gap-2 rounded-2xl border border-dr-border bg-dr-surface px-3 text-sm font-semibold'><ion-icon name='speedometer-outline' className='text-xl text-dr-accent' /><span className='sr-only'>Playback speed</span><select value={speed} onChange={(event) => { const value = Number(event.target.value); setSpeed(value); if (audio.current) audio.current.playbackRate = value; }} className='cursor-pointer bg-transparent outline-none' aria-label='Playback speed'>{[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((value) => <option key={value} value={value}>{value}× speed</option>)}</select></label>
                 <button type='button' onClick={() => setBookmarksOpen(true)} aria-haspopup='dialog' aria-controls='audio-bookmarks' className='flex min-h-14 items-center justify-center gap-2 rounded-2xl border border-dr-border bg-dr-surface px-3 text-sm font-semibold hover:bg-dr-surface-light'><ion-icon name='bookmark-outline' className='text-xl text-dr-accent' /> Bookmarks <span className='text-dr-text-muted'>{player.bookmarks.length}</span></button>
+                <button type='button' onClick={() => setNotesOpen(true)} aria-haspopup='dialog' aria-controls='audio-notes' className='flex min-h-14 items-center justify-center gap-2 rounded-2xl border border-dr-border bg-dr-surface px-3 text-sm font-semibold hover:bg-dr-surface-light'><ion-icon name='document-text-outline' className='text-xl text-dr-accent' /> Notes</button>
+                <div className='hidden' />
                 </div>
               </div>
               {notice && !bookmarksOpen && <p role='status' className='mt-4 w-full rounded-xl bg-dr-accent-light p-3 text-sm text-dr-text'>{notice}</p>}
@@ -255,6 +273,12 @@ export const AudioPlayerView = () => {
                 <form onSubmit={addBookmark} className='mt-4 flex flex-col gap-2 sm:flex-row'><label className='sr-only' htmlFor='bookmark-label'>Bookmark label (optional)</label><input id='bookmark-label' maxLength={100} value={label} onChange={(event) => setLabel(event.target.value)} placeholder='Add a note (optional)' className='min-w-0 flex-1 rounded-xl border border-dr-border bg-dr-surface-light px-4 py-3 text-sm outline-none focus:border-dr-accent' /><button type='submit' disabled={saving || !duration} className='min-h-12 rounded-xl bg-dr-accent px-4 text-sm font-semibold text-white disabled:opacity-50'>{saving ? "Saving…" : `Save at ${formatTime(position)}`}</button></form>
                 {notice && <p role='status' className='mt-4 rounded-xl bg-dr-accent-light p-3 text-sm text-dr-text'>{notice}</p>}
                 {player.bookmarks.length === 0 ? <p className='py-7 text-center text-sm text-dr-text-muted'>No bookmarks yet. Save your first moment above.</p> : <ul className='mt-4 divide-y divide-dr-border'>{player.bookmarks.map((bookmark) => <li key={bookmark.id} className='flex items-center gap-2 py-2'><button type='button' onClick={() => seek(bookmark.position)} className='flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl px-2 text-left hover:bg-dr-surface-light'><span className='rounded-lg bg-dr-accent-light px-2 py-1 text-xs font-bold tabular-nums text-dr-accent'>{formatTime(bookmark.position)}</span><span className='truncate text-sm font-medium'>{bookmark.label || "Bookmark"}</span></button><button type='button' disabled={deleting !== null} onClick={() => deleteBookmark(bookmark.id)} aria-label={`Delete bookmark at ${formatTime(bookmark.position)}`} className={`${iconButton} text-dr-text-muted hover:text-dr-danger`}><ion-icon name='trash-outline' /></button></li>)}</ul>}
+              </dialog>
+              <dialog ref={notesDialog} id='audio-notes' aria-labelledby='audio-notes-title' onCancel={(event) => { event.preventDefault(); setNotesOpen(false); }} onClick={(event) => { const bounds = event.currentTarget.getBoundingClientRect(); if (event.target === event.currentTarget && (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)) setNotesOpen(false); }} style={{ zIndex: getLayerZIndex("modal") }} className='fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-3xl border border-dr-border bg-dr-surface p-5 text-dr-text shadow-xl backdrop:bg-dr-text/50 sm:p-6'>
+                <div className='flex items-start justify-between gap-3'><div><h2 id='audio-notes-title' className='text-lg font-bold'>Notes</h2><p className='mt-1 text-xs text-dr-text-muted'>Capture your thoughts while you listen.</p></div><button type='button' onClick={() => setNotesOpen(false)} aria-label='Close notes' className={iconButton}><ion-icon name='close-outline' /></button></div>
+                <div className='mt-4 min-h-0'>
+                  <NotesPanel audibleId={id} />
+                </div>
               </dialog>
             </section>
           </>

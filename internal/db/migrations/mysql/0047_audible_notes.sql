@@ -1,0 +1,13 @@
+CREATE TABLE audible_notes (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    audible_id BIGINT NOT NULL,
+    body LONGTEXT NOT NULL DEFAULT (''),
+    color VARCHAR(255) NOT NULL DEFAULT '',
+    comment_text LONGTEXT NOT NULL DEFAULT (''),
+    is_private TINYINT(1) NOT NULL DEFAULT 0,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    INDEX (user_id, audible_id, updated_at),
+    FOREIGN KEY (user_id, audible_id) REFERENCES audibles(user_id, id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

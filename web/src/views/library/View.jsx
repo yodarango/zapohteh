@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useMatch, useNavigate, useSearchParams } from "react-router-dom";
 import { ROUTE_CREATE, ROUTE_LIBRARY_BOOKS, ROUTE_LIBRARY_LISTS, ROUTE_LIBRARY_SHELVES, bookPath } from "@constants";
 import { Button } from "@ds";
@@ -14,10 +14,11 @@ import { useContentFilters } from "../useContentFilters";
 import { FilterSyncStatus } from "../FilterSyncStatus";
 import { ContentFilters, ContentTabs } from "../ContentFilters";
 import { BulkActions } from "../BulkActions";
-import { STATUS_OPTIONS, matchesContentFilters, parseContentFilters, parseContentSorts, sortContentItems } from "../contentFilterUtils";
+import { STATUS_OPTIONS } from "../contentFilterUtils";
 import { bulkStatusPatch, revertPatch } from "../bulkChanges";
 
-const empty = { books: [], categories: [], lists: [], shelves: [], icons: [] };
+const emptyMeta = { categories: [], lists: [], shelves: [], icons: [] };
+const PAGE_SIZE = 20;
 const BOOK_STATUS_OPTIONS = [...STATUS_OPTIONS, "Review"];
 const bookProgressPercent = (book) => (book.isRead ? 100 : book.totalPages > 0 ? Math.round((100 * book.currentPage) / book.totalPages) : 0);
 const cardIconButton = "inline-flex h-9 w-9 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light";
@@ -52,8 +53,17 @@ export function LibraryView() {
       return next;
     });
   };
-  const [data, setData] = useState(empty);
+  const [meta, setMeta] = useState(emptyMeta);
+  const [books, setBooks] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [filteredTotal, setFilteredTotal] = useState(0);
+  const [libraryTotal, setLibraryTotal] = useState(0);
+  const [listCounts, setListCounts] = useState({});
+  const [hasMore, setHasMore] = useState(false);
+  const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const { query, sort } = filters;
@@ -67,28 +77,90 @@ export function LibraryView() {
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewError, setReviewError] = useState("");
 
-  const load = useCallback(async (signal) => {
-    setLoading(true);
-    setError("");
-    try {
-      setData(await libraryRequest("", { signal }));
-    } catch (err) {
-      if (err.name !== "AbortError") setError(err.message);
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
+  const loadMeta = useCallback(async (signal) => {
+    const result = await libraryRequest("", { signal });
+    setMeta({
+      categories: result.categories || [],
+      lists: result.lists || [],
+      shelves: result.shelves || [],
+      icons: result.icons || [],
+    });
   }, []);
+
+  const booksPath = useCallback((pageOffset) => {
+    const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(pageOffset) });
+    if (list) params.set("list", list);
+    if (shelf) params.set("shelf", shelf);
+    if (query) params.set("query", query);
+    if (sort) params.set("sort", sort);
+    return `/books?${params.toString()}`;
+  }, [list, shelf, query, sort]);
+
+  const fetchBooks = useCallback(async (pageOffset, { append = false, signal } = {}) => {
+    const result = await libraryRequest(booksPath(pageOffset), { signal });
+    const next = result.books || [];
+    setBooks((current) => (append ? [...current, ...next] : next));
+    setTotal(result.total ?? 0);
+    setFilteredTotal(result.filteredTotal ?? 0);
+    setLibraryTotal(result.libraryTotal ?? 0);
+    setListCounts(result.listCounts ?? {});
+    setOffset(pageOffset + next.length);
+    setHasMore(!!result.hasMore);
+  }, [booksPath]);
+
+  const refresh = useCallback(() => setRefreshKey((value) => value + 1), []);
+
   useEffect(() => {
     const controller = new AbortController();
-    load(controller.signal);
+    loadMeta(controller.signal).catch((err) => {
+      if (err.name !== "AbortError") setError(err.message);
+    });
     return () => controller.abort();
-  }, [load]);
+  }, [loadMeta]);
+
+  useEffect(() => {
+    if (!filtersReady) return;
+    const controller = new AbortController();
+    setLoading(true);
+    setError("");
+    fetchBooks(0, { signal: controller.signal })
+      .catch((err) => {
+        if (err.name !== "AbortError") setError(err.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [filtersReady, fetchBooks, refreshKey]);
+
+  const loadMore = useCallback(async () => {
+    if (loading || loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      await fetchBooks(offset, { append: true });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loading, loadingMore, hasMore, offset, fetchBooks]);
+
+  const sentinelRef = useRef(null);
+  useEffect(() => {
+    const node = sentinelRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries[0].isIntersecting) loadMore();
+    }, { rootMargin: "400px" });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [loadMore]);
 
   useEffect(() => {
     const sync = (event) => {
       if (event.detail.kind !== "book") return;
       const { id, completed, started, currentPage, totalPages, firstCompletion } = event.detail;
-      setData((current) => ({ ...current, books: current.books.map((book) => String(book.id) === String(id) ? { ...book, isRead: completed, finishedAt: completed ? (book.finishedAt || (firstCompletion ? new Date().toISOString() : null)) : null, startedAt: started && !book.readingStarted ? new Date().toISOString() : book.startedAt, readingStarted: started ?? book.readingStarted, currentPage: currentPage ?? book.currentPage, totalPages: totalPages === undefined ? book.totalPages : totalPages } : book) }));
+      setBooks((current) => current.map((book) => String(book.id) === String(id) ? { ...book, isRead: completed, finishedAt: completed ? (book.finishedAt || (firstCompletion ? new Date().toISOString() : null)) : null, startedAt: started && !book.readingStarted ? new Date().toISOString() : book.startedAt, readingStarted: started ?? book.readingStarted, currentPage: currentPage ?? book.currentPage, totalPages: totalPages === undefined ? book.totalPages : totalPages } : book));
     };
     window.addEventListener("asset-completion-saved", sync);
     return () => window.removeEventListener("asset-completion-saved", sync);
@@ -97,14 +169,15 @@ export function LibraryView() {
   const saved = () => {
     setEditor(null);
     setNotice("Saved to My Library.");
-    load();
+    loadMeta();
+    refresh();
   };
   // Applies a bulk action optimistically to the local list and returns an undo function.
   const applyBookOptimistic = (item, change) => {
     const id = String(item.id);
     if (change.action === "delete") {
-      setData((current) => ({ ...current, books: current.books.filter((book) => String(book.id) !== id) }));
-      return () => setData((current) => (current.books.some((book) => String(book.id) === id) ? current : { ...current, books: [item, ...current.books] }));
+      setBooks((current) => current.filter((book) => String(book.id) !== id));
+      return () => setBooks((current) => (current.some((book) => String(book.id) === id) ? current : [item, ...current]));
     }
     const patch = change.action === "status" ? bulkStatusPatch(item, change.status, "readingStarted")
       : change.action === "subjects" ? { categoryIds: change.subjectIds }
@@ -112,41 +185,10 @@ export function LibraryView() {
           : change.action === "shelf" ? { shelfId: change.shelfId, shelfSectionId: change.shelfSectionId }
             : null;
     if (!patch) return undefined;
-    setData((current) => ({ ...current, books: current.books.map((book) => (String(book.id) === id ? { ...book, ...patch } : book)) }));
+    setBooks((current) => current.map((book) => (String(book.id) === id ? { ...book, ...patch } : book)));
     const restore = revertPatch(item, patch);
-    return () => setData((current) => ({ ...current, books: current.books.map((book) => (String(book.id) === id ? { ...book, ...restore } : book)) }));
+    return () => setBooks((current) => current.map((book) => (String(book.id) === id ? { ...book, ...restore } : book)));
   };
-  const parsedFilters = useMemo(() => parseContentFilters(query), [query]);
-  const sortClauses = useMemo(() => parseContentSorts(parsedFilters), [parsedFilters]);
-  const filteredByQuery = useMemo(
-    () =>
-      data.books.filter(
-        (book) =>
-          (!shelf || String(book.shelfId) === shelf) &&
-          matchesContentFilters(
-            { ...book, subjectIds: book.categoryIds, started: book.readingStarted },
-            parsedFilters,
-            data.categories,
-            { allowSort: true, shelves: data.shelves },
-          ),
-      ),
-    [data, parsedFilters, shelf],
-  );
-  const filtered = useMemo(() => {
-    const matching = filteredByQuery.filter((book) => !list || book.listIds.includes(Number(list)));
-    if (sortClauses.some((clause) => clause.field)) return sortContentItems(matching.map((book) => ({ ...book, name: book.title })), sortClauses);
-    return [...matching].sort((a, b) =>
-      sort === "title"
-        ? a.title.localeCompare(b.title)
-        : sort === "author"
-          ? a.author.localeCompare(b.author)
-          : b.id - a.id,
-    );
-  }, [filteredByQuery, list, sort, sortClauses]);
-  const listCounts = useMemo(
-    () => Object.fromEntries(data.lists.map((item) => [String(item.id), filteredByQuery.filter((book) => book.listIds.includes(item.id)).length])),
-    [data.lists, filteredByQuery],
-  );
 
   const remove = async () => {
     if (busy || !deleting) return;
@@ -171,7 +213,8 @@ export function LibraryView() {
             ? "Shelf deleted. Books are preserved; their shelf assignment is cleared."
             : "Deleted. Books are preserved when a list is removed.",
       );
-      load();
+      loadMeta();
+      refresh();
     } catch (err) {
       setDeleteError(err.message);
     } finally {
@@ -199,7 +242,7 @@ export function LibraryView() {
         }),
       });
       setNotice("Shelf copied.");
-      load();
+      loadMeta();
     } catch (err) {
       showToast({ type: "danger", message: err.message });
     } finally {
@@ -213,7 +256,7 @@ export function LibraryView() {
     setReviewError("");
     try {
       await libraryRequest(`/books/${reviewing.id}/review`, { method: "POST" });
-      setData((current) => ({ ...current, books: current.books.map((book) => book.id === reviewing.id ? { ...book, reviewRequired: false, reviewWarning: "" } : book) }));
+      setBooks((current) => current.map((book) => book.id === reviewing.id ? { ...book, reviewRequired: false, reviewWarning: "" } : book));
       setReviewing(null);
       showToast({ type: "success", message: "Book marked as reviewed." });
     } catch (err) {
@@ -243,7 +286,7 @@ export function LibraryView() {
                 aria-hidden='true'
               />
             </Link>
-            {selection.selecting && selection.selected.size > 0 && <BulkActions entity='books' items={data.books.filter((book) => selection.selected.has(String(book.id)))} subjects={data.categories} lists={data.lists} shelves={data.shelves} onOptimisticChange={applyBookOptimistic} onComplete={() => selection.finish()} />}
+            {selection.selecting && selection.selected.size > 0 && <BulkActions entity='books' items={books.filter((book) => selection.selected.has(String(book.id)))} subjects={meta.categories} lists={meta.lists} shelves={meta.shelves} onOptimisticChange={applyBookOptimistic} onComplete={() => selection.finish()} />}
           </div>
         </div>
       </header>
@@ -256,7 +299,7 @@ export function LibraryView() {
           {error}
           <button
             type='button'
-            onClick={() => load()}
+            onClick={() => { loadMeta(); refresh(); }}
             className='ml-3 underline'
           >
             Retry
@@ -290,8 +333,8 @@ export function LibraryView() {
               value={list}
               onChange={setList}
               options={[
-                { value: "", label: `All (${filteredByQuery.length})`, icon: "library-outline" },
-                ...data.lists.map((item) => ({
+                { value: "", label: `All (${filteredTotal})`, icon: "library-outline" },
+                ...meta.lists.map((item) => ({
                   value: String(item.id),
                   label: `${item.name} (${listCounts[String(item.id)] ?? 0})`,
                   icon: item.icon,
@@ -299,12 +342,12 @@ export function LibraryView() {
                 })),
               ]}
             />
-            <ContentFilters label='Filter books' value={query} onChange={setQuery} subjects={data.categories} shelves={data.shelves} statusOptions={BOOK_STATUS_OPTIONS} allowSort selectionPhase={selection.phase} onCycleSelecting={() => selection.cycleSelecting(filtered.map((book) => book.id))} />
+            <ContentFilters label='Filter books' value={query} onChange={setQuery} subjects={meta.categories} shelves={meta.shelves} statusOptions={BOOK_STATUS_OPTIONS} allowSort selectionPhase={selection.phase} onCycleSelecting={() => selection.cycleSelecting(books.map((book) => book.id))} />
             <p className='text-xs text-dr-text-muted'>
-              {filtered.length} {filtered.length === 1 ? "book" : "books"} shown
+              {total} {total === 1 ? "book" : "books"} shown
             </p>
             <div className='grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6' onClickCapture={selection.selectCapture}>
-              {filtered.map((book) => (
+              {books.map((book) => (
                 <article key={book.id} data-select-id={book.id} className={selection.cardClass(book.id, "flex min-w-0 flex-col rounded-xl")}>
                   <div className='relative'>
                     <Link
@@ -340,10 +383,10 @@ export function LibraryView() {
                   {!book.reviewRequired && (
                     <ContentProgress label='Reading progress' percent={bookProgressPercent(book)} />
                   )}
-                  {bookLocationLabel(book, data.shelves) && (
-                    <p title={bookLocationLabel(book, data.shelves)} className='mt-1 flex min-w-0 items-center gap-1 text-xs text-dr-text-muted'>
+                  {bookLocationLabel(book, meta.shelves) && (
+                    <p title={bookLocationLabel(book, meta.shelves)} className='mt-1 flex min-w-0 items-center gap-1 text-xs text-dr-text-muted'>
                       <ion-icon name='location-outline' className='shrink-0' aria-hidden='true' />
-                      <span className='truncate'>{bookLocationLabel(book, data.shelves)}</span>
+                      <span className='truncate'>{bookLocationLabel(book, meta.shelves)}</span>
                     </p>
                   )}
                   {!book.reviewRequired && (
@@ -359,7 +402,13 @@ export function LibraryView() {
                 </article>
               ))}
             </div>
-            {!filtered.length && (
+            <div ref={sentinelRef} aria-hidden='true' className='h-px' />
+            {loadingMore && (
+              <p role='status' className='py-6 text-center text-sm text-dr-text-muted'>
+                Loading more books…
+              </p>
+            )}
+            {!books.length && (
               <div className='rounded-2xl border border-dashed border-dr-border px-6 py-16 text-center'>
                 <ion-icon
                   name='book-outline'
@@ -367,12 +416,12 @@ export function LibraryView() {
                   aria-hidden='true'
                 />
                 <h2 className='mt-4 text-lg font-semibold'>
-                  {data.books.length
+                  {libraryTotal
                     ? "No matching books"
                     : "Your shelves start here"}
                 </h2>
                 <p className='mx-auto mt-2 max-w-md text-sm text-dr-text-muted'>
-                  {data.books.length
+                  {libraryTotal
                     ? "Try another search or clear your filters."
                     : "Add a book manually, from a reference, or by photographing its cover. Organize your physical library with locations, nested subjects, and personal lists."}
                 </p>
@@ -397,7 +446,7 @@ export function LibraryView() {
             </Button>
           </header>
           <div className='grid gap-4 md:grid-cols-2'>
-            {[...data.shelves]
+            {[...meta.shelves]
               .sort((a, b) => a.name.localeCompare(b.name))
               .map((item) => (
                 <article
@@ -480,7 +529,7 @@ export function LibraryView() {
                 </article>
               ))}
           </div>
-          {!data.shelves.length && (
+          {!meta.shelves.length && (
             <p className='rounded-2xl border border-dashed border-dr-border py-16 text-center text-dr-text-muted'>
               No shelves yet. Create your first one above.
             </p>
@@ -502,7 +551,7 @@ export function LibraryView() {
             </Button>
           </header>
           <div className='grid gap-4 md:grid-cols-2'>
-            {[...data.lists]
+            {[...meta.lists]
               .sort((a, b) => a.name.localeCompare(b.name))
               .map((item) => (
                 <article
@@ -557,7 +606,7 @@ export function LibraryView() {
                 </article>
               ))}
           </div>
-          {!data.lists.length && (
+          {!meta.lists.length && (
             <p className='rounded-2xl border border-dashed border-dr-border py-16 text-center text-dr-text-muted'>
               No lists yet. Create your first one above.
             </p>
@@ -578,30 +627,30 @@ export function LibraryView() {
       {editor?.kind === "books" && (
         <BookEditDialog
           key={editor.item.id}
-          book={data.books.find((item) => item.id === editor.item.id) || editor.item}
-          categories={data.categories}
-          lists={data.lists}
-          shelves={data.shelves}
+          book={books.find((item) => item.id === editor.item.id) || editor.item}
+          categories={meta.categories}
+          lists={meta.lists}
+          shelves={meta.shelves}
           onClose={() => setEditor(null)}
-          onSaved={(updated) => setData((current) => ({ ...current, books: current.books.map((item) => item.id === updated.id ? updated : item) }))}
+          onSaved={(updated) => setBooks((current) => current.map((item) => item.id === updated.id ? updated : item))}
           onDelete={() => { setEditor(null); askDelete("books", editor.item); }}
         />
       )}
       {editor?.kind === "shelves" && (
         <ShelfForm
           shelf={editor.item}
-          icons={data.icons}
+          icons={meta.icons}
           onClose={() => setEditor(null)}
           onSaved={saved}
-          onChanged={load}
+          onChanged={() => { loadMeta(); refresh(); }}
         />
       )}
       {editor && editor.kind !== "books" && editor.kind !== "shelves" && (
         <GroupForm
           kind={editor.kind}
           group={editor.item}
-          categories={data.categories}
-          icons={data.icons}
+          categories={meta.categories}
+          icons={meta.icons}
           onClose={() => setEditor(null)}
           onSaved={saved}
         />
