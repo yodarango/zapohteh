@@ -321,11 +321,7 @@ export function LibraryView() {
           </button>
         </p>
       )}
-      {loading ? (
-        <p role='status' className='py-12 text-center text-dr-text-muted'>
-          Loading your library…
-        </p>
-      ) : tab === "books" ? (
+      {tab === "books" ? (
         <div>
           <section className='min-w-0 space-y-4'>
             <ContentTabs
@@ -343,6 +339,12 @@ export function LibraryView() {
               ]}
             />
             <ContentFilters label='Filter books' value={query} onChange={setQuery} subjects={meta.categories} shelves={meta.shelves} statusOptions={BOOK_STATUS_OPTIONS} allowSort selectionPhase={selection.phase} onCycleSelecting={() => selection.cycleSelecting(books.map((book) => book.id))} />
+            {loading ? (
+              <p role='status' className='py-12 text-center text-dr-text-muted'>
+                Loading your library…
+              </p>
+            ) : (
+              <>
             <p className='text-xs text-dr-text-muted'>
               {total} {total === 1 ? "book" : "books"} shown
             </p>
@@ -426,6 +428,8 @@ export function LibraryView() {
                     : "Add a book manually, from a reference, or by photographing its cover. Organize your physical library with locations, nested subjects, and personal lists."}
                 </p>
               </div>
+            )}
+              </>
             )}
           </section>
         </div>
