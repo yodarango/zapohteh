@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types */
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button, Input, Modal } from "@ds";
 import { getLayerZIndex } from "@constants";
 import { CategoryTree } from "@components/shared/CategoryTree";
@@ -10,6 +10,7 @@ const SORT_DIRECTIONS = [{ value: "asc", label: "Ascending" }, { value: "desc", 
 const normalized = (text) => String(text || "").trim().toLocaleLowerCase();
 
 const SHELF_NONE = "None";
+const DEBOUNCE_MS = 2000;
 
 export function ContentFilters({ value, onChange, label = "Filter content", allowSort = false, subjects = [], shelves = [], statusOptions = STATUS_OPTIONS, selectionPhase = "off", onCycleSelecting }) {
   const inputRef = useRef(null);
@@ -24,17 +25,49 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
   const [helpOpen, setHelpOpen] = useState(false);
   const [subjectOpen, setSubjectOpen] = useState(false);
   const [subjectSelection, setSubjectSelection] = useState(() => new Set());
-  const entries = parseContentFilters(value);
+  const [draft, setDraft] = useState(value);
+  const committedRef = useRef(value);
+  const debounceRef = useRef(null);
+
+  // When the parent changes the value externally (initial load or a reset), mirror it.
+  useEffect(() => {
+    if (value !== committedRef.current) {
+      committedRef.current = value;
+      setDraft(value);
+    }
+  }, [value]);
+
+  useEffect(() => () => clearTimeout(debounceRef.current), []);
+
+  // Discrete edits (picking a suggestion, removing a chip, clearing) apply immediately.
+  const commit = (next) => {
+    if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
+    committedRef.current = next;
+    setDraft(next);
+    onChange(next);
+  };
+
+  // Typing is debounced so the list waits while the input stays responsive.
+  const queueCommit = (next) => {
+    setDraft(next);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      debounceRef.current = null;
+      committedRef.current = next;
+      onChange(next);
+    }, DEBOUNCE_MS);
+  };
+  const entries = parseContentFilters(draft);
   const invalidSorts = allowSort ? parseContentSorts(entries).filter((sort) => !sort.field) : [];
-  const remove = (index) => onChange(entries.filter((entry) => entry.index !== index).map((entry) => entry.text).join(", "));
-  const start = cursor > 0 ? value.lastIndexOf(",", cursor - 1) + 1 : 0;
-  const nextComma = value.indexOf(",", cursor);
-  const end = nextComma < 0 ? value.length : nextComma;
-  const segment = value.slice(start, end);
+  const remove = (index) => commit(entries.filter((entry) => entry.index !== index).map((entry) => entry.text).join(", "));
+  const start = cursor > 0 ? draft.lastIndexOf(",", cursor - 1) + 1 : 0;
+  const nextComma = draft.indexOf(",", cursor);
+  const end = nextComma < 0 ? draft.length : nextComma;
+  const segment = draft.slice(start, end);
   const colon = segment.indexOf(":");
   const inKey = colon < 0 || cursor <= start + colon;
   const activeKey = inKey ? null : contentFilterKey(segment.slice(0, colon));
-  const fragment = value.slice(start, cursor).trim().toLocaleLowerCase();
+  const fragment = draft.slice(start, cursor).trim().toLocaleLowerCase();
   const valueFragment = inKey ? "" : normalized(segment.slice(colon + 1));
   const keySuggestions = inKey
     ? [...CONTENT_FILTER_KEYS.filter((key) => key !== "shelf" || shelves.length), ...(allowSort ? ["sort"] : [])].filter((key) => key.startsWith(fragment))
@@ -77,7 +110,7 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
         valueOptions.push({ id: "shelf-none", label: SHELF_NONE, selected: valueFragment === normalized(SHELF_NONE), onSelect: () => applySegmentValue(SHELF_NONE, false) });
       }
     } else if (activeKey === "subject") {
-      valueOptions.push({ id: "subject-picker", label: "Choose subjects…", selected: false, onSelect: () => openSubjects(value, { start, end }) });
+      valueOptions.push({ id: "subject-picker", label: "Choose subjects…", selected: false, onSelect: () => openSubjects(draft, { start, end }) });
     }
   }
   const options = inKey
@@ -94,43 +127,43 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
     inputRef.current.setSelectionRange(position, position);
     setCursor(position);
     setDismissed(dismiss !== false);
-  }, [value]);
+  }, [draft]);
 
   function applySegmentValue(nextValue, keepOpen) {
-    const prefix = value.slice(0, start);
+    const prefix = draft.slice(0, start);
     const leading = segment.match(/^\s*/)?.[0] || "";
     const keyText = segment.slice(leading.length, colon + 1);
     const replacement = `${leading}${keyText} ${nextValue}`;
-    const next = prefix + replacement + value.slice(end);
+    const next = prefix + replacement + draft.slice(end);
     const position = prefix.length + replacement.length;
     setCursor(position);
     setDismissed(!keepOpen);
-    if (next === value) {
+    if (next === draft) {
       inputRef.current?.focus();
       inputRef.current?.setSelectionRange(position, position);
     } else {
       selectionRef.current = { position, dismiss: !keepOpen };
-      onChange(next);
+      commit(next);
     }
   }
 
   const selectKey = (key) => {
-    const prefix = value.slice(0, start);
+    const prefix = draft.slice(0, start);
     const leading = segment.match(/^\s*/)?.[0] || "";
     const existingValue = colon < 0 ? "" : segment.slice(colon + 1).trimStart();
     const replacement = `${leading}${key}: ${existingValue}`;
-    const next = prefix + replacement + value.slice(end);
+    const next = prefix + replacement + draft.slice(end);
     const position = prefix.length + leading.length + key.length + 2;
     const nextKey = contentFilterKey(key);
     const showPicker = nextKey === "status" || nextKey === "sort" || nextKey === "shelf";
     setCursor(position);
     setDismissed(!showPicker);
-    if (next === value) {
+    if (next === draft) {
       inputRef.current?.focus();
       inputRef.current?.setSelectionRange(position, position);
     } else {
       selectionRef.current = { position, dismiss: !showPicker };
-      onChange(next);
+      commit(next);
     }
     if (nextKey === "subject") {
       openSubjects(next, { start: prefix.length, end: prefix.length + replacement.length });
@@ -159,7 +192,7 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
 
   const closeSubjects = () => {
     const range = subjectRangeRef.current;
-    if (range) subjectDismissedRef.current = `${range.start}:${value.slice(range.start, range.end).indexOf(":")}`;
+    if (range) subjectDismissedRef.current = `${range.start}:${draft.slice(range.start, range.end).indexOf(":")}`;
     setSubjectOpen(false);
     inputRef.current?.focus();
   };
@@ -174,11 +207,11 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
   const applySubjects = () => {
     const range = subjectRangeRef.current;
     setSubjectOpen(false);
-    subjectDismissedRef.current = range ? `${range.start}:${value.slice(range.start, range.end).indexOf(":")}` : "";
+    subjectDismissedRef.current = range ? `${range.start}:${draft.slice(range.start, range.end).indexOf(":")}` : "";
     if (!range) return;
     const clauses = subjects.filter((subject) => subjectSelection.has(subject.id)).map((subject) => `subject: ${subject.name.replace(/,/g, " ")}`);
-    const prefix = value.slice(0, range.start);
-    const suffix = value.slice(range.end);
+    const prefix = draft.slice(0, range.start);
+    const suffix = draft.slice(range.end);
     const next = clauses.length
       ? `${prefix}${clauses.join(", ")}${suffix}`
       : `${prefix}${suffix}`.replace(/,\s*,/g, ", ").replace(/,\s*$/, "").replace(/^\s*,\s*/, "");
@@ -187,12 +220,12 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
     subjectDismissedRef.current = `${nextStart}:${next.slice(nextStart).indexOf(":")}`;
     setCursor(position);
     setDismissed(true);
-    if (next === value) {
+    if (next === draft) {
       inputRef.current?.focus();
       inputRef.current?.setSelectionRange(position, position);
     } else {
       selectionRef.current = { position, dismiss: true };
-      onChange(next);
+      commit(next);
     }
   };
 
@@ -216,7 +249,7 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
   return <div className='space-y-2'>
     <div className='flex items-stretch gap-2'>
       <div className='relative min-w-0 flex-1'>
-        <Input ref={inputRef} style={{ paddingRight: "2.5rem" }} role='combobox' aria-label={label} aria-autocomplete='list' aria-expanded={visibleOptions.length > 0} aria-controls={visibleOptions.length ? listId : undefined} aria-activedescendant={visibleOptions.length ? `${listId}-${selectedIndex}` : undefined} value={value} onChange={(event) => { updateCursor(event); onChange(event.target.value); }} onFocus={(event) => { setFocused(true); updateCursor(event); }} onBlur={() => setFocused(false)} onClick={updateCursor} onSelect={updateCursor} onKeyDown={onKeyDown} placeholder='status: in progress, author: a' />
+        <Input ref={inputRef} style={{ paddingRight: "2.5rem" }} role='combobox' aria-label={label} aria-autocomplete='list' aria-expanded={visibleOptions.length > 0} aria-controls={visibleOptions.length ? listId : undefined} aria-activedescendant={visibleOptions.length ? `${listId}-${selectedIndex}` : undefined} value={draft} onChange={(event) => { updateCursor(event); queueCommit(event.target.value); }} onFocus={(event) => { setFocused(true); updateCursor(event); }} onBlur={() => setFocused(false)} onClick={updateCursor} onSelect={updateCursor} onKeyDown={onKeyDown} placeholder='status: in progress, author: a' />
         <button type='button' aria-label='How filters work' title='How filters work' onClick={() => setHelpOpen(true)} className='absolute right-2 top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-dr-text-muted transition-colors hover:bg-dr-surface-light hover:text-dr-accent'><ion-icon name='information-circle-outline' className='text-xl' aria-hidden='true' /></button>
         {visibleOptions.length > 0 && <ul id={listId} role='listbox' aria-label={inKey ? "Available filter keys" : "Suggested filter values"} className='absolute left-0 right-0 top-full mt-1 max-h-60 overflow-y-auto rounded-xl border border-dr-border bg-dr-surface py-1 shadow-lg' style={{ zIndex: getLayerZIndex("overlay") }}>
           {visibleOptions.map((option, index) => <li id={`${listId}-${index}`} key={option.id} role='option' aria-selected={index === selectedIndex} onMouseDown={(event) => event.preventDefault()} onMouseMove={() => setActiveIndex(index)} onClick={option.onSelect} className={`cursor-pointer px-4 py-2 text-sm ${index === selectedIndex || option.selected ? "bg-dr-accent-light text-dr-accent" : "text-dr-text hover:bg-dr-surface-light"}`}>{option.label}</li>)}
@@ -237,7 +270,7 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
     </Modal>
     {entries.length > 0 && <div className='flex flex-wrap gap-2' aria-label='Active filters'>
       {entries.filter((entry) => entry.value).map((entry) => <span key={entry.index} className='inline-flex items-center gap-1 rounded-full bg-dr-accent-light px-2 py-1 text-xs text-dr-accent'>{entry.text}<button type='button' onClick={() => remove(entry.index)} aria-label={`Remove filter ${entry.text}`} className='flex items-center rounded-full hover:bg-dr-accent/20'><ion-icon name='close-outline' aria-hidden='true' /></button></span>)}
-      <button type='button' onClick={() => onChange("")} className='text-xs text-dr-accent underline'>Clear all</button>
+      <button type='button' onClick={() => commit("")} className='text-xs text-dr-accent underline'>Clear all</button>
     </div>}
     {invalidSorts.length > 0 && <p role='status' className='text-xs text-dr-danger'>Use sort: created asc or sort: name desc. Sort fields: name, author, created, started, finished, last read.</p>}
     <Modal open={helpOpen} onClose={() => setHelpOpen(false)} title='How filters work'>
