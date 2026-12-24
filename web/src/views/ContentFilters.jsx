@@ -12,7 +12,7 @@ const normalized = (text) => String(text || "").trim().toLocaleLowerCase();
 const SHELF_NONE = "None";
 const DEBOUNCE_MS = 2000;
 
-export function ContentFilters({ value, onChange, label = "Filter content", allowSort = false, subjects = [], shelves = [], statusOptions = STATUS_OPTIONS, selectionPhase = "off", onCycleSelecting }) {
+export function ContentFilters({ value, onChange, label = "Filter content", allowSort = false, subjects = [], shelves = [], statusOptions = STATUS_OPTIONS, selectionPhase = "off", onCycleSelecting, subjectsLoading = false, shelvesLoading = false, onNeedSubjects, onNeedShelves }) {
   const inputRef = useRef(null);
   const selectionRef = useRef(null);
   const subjectRangeRef = useRef(null);
@@ -76,6 +76,12 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
     ? SORT_FIELDS.find((field) => valueFragment === field || valueFragment.startsWith(`${field} `) || valueFragment.startsWith(`${field}:`))
     : null;
 
+  // Fetch shelf/subject data only once the user starts typing those filter keys.
+  useEffect(() => {
+    if (activeKey === "shelf") onNeedShelves?.();
+    else if (activeKey === "subject") onNeedSubjects?.();
+  }, [activeKey, onNeedShelves, onNeedSubjects]);
+
   const openSubjects = (text, range) => {
     const activeSegment = text.slice(range.start, range.end);
     const activeColon = activeSegment.indexOf(":");
@@ -102,15 +108,23 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
         valueOptions.push({ id: `sort-field-${field}`, label: field, selected: false, onSelect: () => applySegmentValue(`${field} `, true) });
       }
     } else if (activeKey === "shelf") {
-      const matching = shelves.filter((shelf) => !valueFragment || normalized(shelf.name).includes(valueFragment));
-      for (const shelfOption of matching) {
-        valueOptions.push({ id: `shelf-${shelfOption.id}`, label: shelfOption.name, selected: valueFragment === normalized(shelfOption.name), onSelect: () => applySegmentValue(shelfOption.name, false) });
-      }
-      if (!valueFragment || normalized(SHELF_NONE).includes(valueFragment)) {
-        valueOptions.push({ id: "shelf-none", label: SHELF_NONE, selected: valueFragment === normalized(SHELF_NONE), onSelect: () => applySegmentValue(SHELF_NONE, false) });
+      if (shelvesLoading) {
+        valueOptions.push({ id: "shelf-loading", label: "Loading…", selected: false, onSelect: () => {} });
+      } else {
+        const matching = shelves.filter((shelf) => !valueFragment || normalized(shelf.name).includes(valueFragment));
+        for (const shelfOption of matching) {
+          valueOptions.push({ id: `shelf-${shelfOption.id}`, label: shelfOption.name, selected: valueFragment === normalized(shelfOption.name), onSelect: () => applySegmentValue(shelfOption.name, false) });
+        }
+        if (!valueFragment || normalized(SHELF_NONE).includes(valueFragment)) {
+          valueOptions.push({ id: "shelf-none", label: SHELF_NONE, selected: valueFragment === normalized(SHELF_NONE), onSelect: () => applySegmentValue(SHELF_NONE, false) });
+        }
       }
     } else if (activeKey === "subject") {
-      valueOptions.push({ id: "subject-picker", label: "Choose subjects…", selected: false, onSelect: () => openSubjects(draft, { start, end }) });
+      if (subjectsLoading) {
+        valueOptions.push({ id: "subject-loading", label: "Loading…", selected: false, onSelect: () => {} });
+      } else {
+        valueOptions.push({ id: "subject-picker", label: "Choose subjects…", selected: false, onSelect: () => openSubjects(draft, { start, end }) });
+      }
     }
   }
   const options = inKey

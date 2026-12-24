@@ -54,6 +54,10 @@ export function LibraryView() {
     });
   };
   const [meta, setMeta] = useState(emptyMeta);
+  const [subjectsLoading, setSubjectsLoading] = useState(false);
+  const [shelvesLoading, setShelvesLoading] = useState(false);
+  const loadedPartsRef = useRef({});
+  const loadingPartsRef = useRef(new Set());
   const [books, setBooks] = useState([]);
   const [total, setTotal] = useState(0);
   const [filteredTotal, setFilteredTotal] = useState(0);
@@ -77,15 +81,30 @@ export function LibraryView() {
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewError, setReviewError] = useState("");
 
-  const loadMeta = useCallback(async (signal) => {
-    const result = await libraryRequest("", { signal });
-    setMeta({
-      categories: result.categories || [],
-      lists: result.lists || [],
-      shelves: result.shelves || [],
-      icons: result.icons || [],
-    });
+  // Fetch a single meta part on demand and cache it. Parts are re-requested only
+  // after a mutation forces a refresh.
+  const loadMetaPart = useCallback(async (part, { force = false } = {}) => {
+    if (!force && loadedPartsRef.current[part]) return;
+    if (loadingPartsRef.current.has(part)) return;
+    loadingPartsRef.current.add(part);
+    if (part === "categories") setSubjectsLoading(true);
+    if (part === "shelves") setShelvesLoading(true);
+    try {
+      const result = await libraryRequest(`?parts=${part}`);
+      setMeta((current) => ({ ...current, [part]: result[part] || [] }));
+      loadedPartsRef.current[part] = true;
+    } catch (err) {
+      if (err.name !== "AbortError") setError(err.message);
+    } finally {
+      loadingPartsRef.current.delete(part);
+      if (part === "categories") setSubjectsLoading(false);
+      if (part === "shelves") setShelvesLoading(false);
+    }
   }, []);
+
+  const refreshMetaPart = useCallback((part) => loadMetaPart(part, { force: true }), [loadMetaPart]);
+  const handleNeedSubjects = useCallback(() => loadMetaPart("categories"), [loadMetaPart]);
+  const handleNeedShelves = useCallback(() => loadMetaPart("shelves"), [loadMetaPart]);
 
   const booksPath = useCallback((pageOffset) => {
     const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(pageOffset) });
@@ -111,12 +130,25 @@ export function LibraryView() {
   const refresh = useCallback(() => setRefreshKey((value) => value + 1), []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    loadMeta(controller.signal).catch((err) => {
-      if (err.name !== "AbortError") setError(err.message);
-    });
-    return () => controller.abort();
-  }, [loadMeta]);
+    if (tab === "books") loadMetaPart("lists");
+    else if (tab === "shelves") loadMetaPart("shelves");
+    else if (tab === "lists") loadMetaPart("lists");
+  }, [tab, loadMetaPart]);
+
+  useEffect(() => {
+    if (editor?.kind === "books") {
+      loadMetaPart("categories");
+      loadMetaPart("shelves");
+      loadMetaPart("lists");
+    } else if (editor?.kind === "shelves" || editor?.kind === "lists") {
+      loadMetaPart("icons");
+    }
+    if (selection.selecting) {
+      loadMetaPart("categories");
+      loadMetaPart("shelves");
+      loadMetaPart("lists");
+    }
+  }, [editor?.kind, selection.selecting, loadMetaPart]);
 
   useEffect(() => {
     if (!filtersReady) return;
@@ -166,10 +198,10 @@ export function LibraryView() {
     return () => window.removeEventListener("asset-completion-saved", sync);
   }, []);
 
-  const saved = () => {
+  const saved = (part) => {
     setEditor(null);
     setNotice("Saved to My Library.");
-    loadMeta();
+    refreshMetaPart(part);
     refresh();
   };
   // Applies a bulk action optimistically to the local list and returns an undo function.
@@ -213,7 +245,8 @@ export function LibraryView() {
             ? "Shelf deleted. Books are preserved; their shelf assignment is cleared."
             : "Deleted. Books are preserved when a list is removed.",
       );
-      loadMeta();
+      if (deleting.kind === "shelves") refreshMetaPart("shelves");
+      else if (deleting.kind === "lists") refreshMetaPart("lists");
       refresh();
     } catch (err) {
       setDeleteError(err.message);
@@ -242,7 +275,7 @@ export function LibraryView() {
         }),
       });
       setNotice("Shelf copied.");
-      loadMeta();
+      refreshMetaPart("shelves");
     } catch (err) {
       showToast({ type: "danger", message: err.message });
     } finally {
@@ -299,7 +332,7 @@ export function LibraryView() {
           {error}
           <button
             type='button'
-            onClick={() => { loadMeta(); refresh(); }}
+            onClick={() => { refresh(); refreshMetaPart(tab === "shelves" ? "shelves" : "lists"); }}
             className='ml-3 underline'
           >
             Retry
@@ -338,7 +371,7 @@ export function LibraryView() {
                 })),
               ]}
             />
-            <ContentFilters label='Filter books' value={query} onChange={setQuery} subjects={meta.categories} shelves={meta.shelves} statusOptions={BOOK_STATUS_OPTIONS} allowSort selectionPhase={selection.phase} onCycleSelecting={() => selection.cycleSelecting(books.map((book) => book.id))} />
+            <ContentFilters label='Filter books' value={query} onChange={setQuery} subjects={meta.categories} shelves={meta.shelves} subjectsLoading={subjectsLoading} shelvesLoading={shelvesLoading} onNeedSubjects={handleNeedSubjects} onNeedShelves={handleNeedShelves} statusOptions={BOOK_STATUS_OPTIONS} allowSort selectionPhase={selection.phase} onCycleSelecting={() => selection.cycleSelecting(books.map((book) => book.id))} />
             {loading ? (
               <p role='status' className='py-12 text-center text-dr-text-muted'>
                 Loading your library…
@@ -645,8 +678,8 @@ export function LibraryView() {
           shelf={editor.item}
           icons={meta.icons}
           onClose={() => setEditor(null)}
-          onSaved={saved}
-          onChanged={() => { loadMeta(); refresh(); }}
+          onSaved={() => saved("shelves")}
+          onChanged={() => { refreshMetaPart("shelves"); refresh(); }}
         />
       )}
       {editor && editor.kind !== "books" && editor.kind !== "shelves" && (
@@ -656,7 +689,7 @@ export function LibraryView() {
           categories={meta.categories}
           icons={meta.icons}
           onClose={() => setEditor(null)}
-          onSaved={saved}
+          onSaved={() => saved("lists")}
         />
       )}
       {deleting && (

@@ -146,24 +146,55 @@ func libraryJSONLimit(w http.ResponseWriter, r *http.Request, target any, limit 
 	return true
 }
 
+// libraryParts parses the optional comma-separated ?parts= query parameter. When
+// empty, every part is returned for backward compatibility with callers that
+// still fetch the full library overview in one request.
+func libraryParts(r *http.Request) map[string]bool {
+	parts := map[string]bool{"categories": true, "lists": true, "shelves": true, "icons": true}
+	if raw := strings.TrimSpace(r.URL.Query().Get("parts")); raw != "" {
+		parts = map[string]bool{}
+		for _, part := range strings.Split(raw, ",") {
+			switch strings.TrimSpace(part) {
+			case "categories", "lists", "shelves", "icons":
+				parts[strings.TrimSpace(part)] = true
+			}
+		}
+	}
+	return parts
+}
+
 func LibraryHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	categories, err := libraryGroups(r, "categories")
-	if err != nil {
-		sendJobResponse(w, 500, nil, "Could not load categories")
-		return
+	parts := libraryParts(r)
+	response := map[string]any{}
+	if parts["categories"] {
+		categories, err := libraryGroups(r, "categories")
+		if err != nil {
+			sendJobResponse(w, 500, nil, "Could not load categories")
+			return
+		}
+		response["categories"] = categories
 	}
-	lists, err := libraryGroups(r, "lists")
-	if err != nil {
-		sendJobResponse(w, 500, nil, "Could not load lists")
-		return
+	if parts["lists"] {
+		lists, err := libraryGroups(r, "lists")
+		if err != nil {
+			sendJobResponse(w, 500, nil, "Could not load lists")
+			return
+		}
+		response["lists"] = lists
 	}
-	shelves, err := libraryShelves(r)
-	if err != nil {
-		sendJobResponse(w, 500, nil, "Could not load shelves")
-		return
+	if parts["shelves"] {
+		shelves, err := libraryShelves(r)
+		if err != nil {
+			sendJobResponse(w, 500, nil, "Could not load shelves")
+			return
+		}
+		response["shelves"] = shelves
 	}
-	sendJobResponse(w, 200, map[string]any{"categories": categories, "lists": lists, "shelves": shelves, "icons": libraryIcons}, "")
+	if parts["icons"] {
+		response["icons"] = libraryIcons
+	}
+	sendJobResponse(w, 200, response, "")
 }
 
 func libraryShelves(r *http.Request) ([]libraryShelf, error) {
