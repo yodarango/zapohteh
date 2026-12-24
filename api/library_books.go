@@ -82,9 +82,16 @@ func parseLibraryFilterClauses(query string) []libraryFilterClause {
 		if part == "" {
 			continue
 		}
-		if colon := strings.Index(part, ":"); colon >= 0 {
-			name := strings.ToLower(strings.TrimSpace(part[:colon]))
-			clauses = append(clauses, libraryFilterClause{key: libraryFilterKey(name), value: strings.TrimSpace(part[colon+1:])})
+		// Only @-prefixed segments are filters; bare text searches titles and
+		// authors, even when it contains a colon.
+		if strings.HasPrefix(part, "@") {
+			body := strings.TrimSpace(part[1:])
+			if colon := strings.Index(body, ":"); colon >= 0 {
+				name := strings.ToLower(strings.TrimSpace(body[:colon]))
+				clauses = append(clauses, libraryFilterClause{key: libraryFilterKey(name), value: strings.TrimSpace(body[colon+1:])})
+			} else {
+				clauses = append(clauses, libraryFilterClause{key: libraryFilterKey(body), value: ""})
+			}
 			continue
 		}
 		clauses = append(clauses, libraryFilterClause{key: "search", value: part})

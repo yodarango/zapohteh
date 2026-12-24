@@ -13,15 +13,30 @@ const keys = {
 };
 
 export function contentFilterKey(name) {
-  return keys[String(name || "").trim().toLocaleLowerCase()] || "invalid";
+  return keys[String(name || "").trim().toLocaleLowerCase().replace(/^@/, "")] || "invalid";
 }
 
 export function parseContentFilters(query) {
   return (query || "").split(",").map((part) => part.trim()).filter(Boolean).map((text, index) => {
-    const colon = text.indexOf(":");
-    if (colon < 0) return { index, text, key: "search", value: text };
-    const name = text.slice(0, colon).trim().toLocaleLowerCase();
-    return { index, text, key: keys[name] || "invalid", value: text.slice(colon + 1).trim() };
+    if (!text.startsWith("@")) return { index, text, key: "search", value: text };
+    const body = text.slice(1);
+    const colon = body.indexOf(":");
+    if (colon < 0) return { index, text, key: keys[body.trim().toLocaleLowerCase()] || "invalid", value: "" };
+    const name = body.slice(0, colon).trim().toLocaleLowerCase();
+    return { index, text, key: keys[name] || "invalid", value: body.slice(colon + 1).trim() };
+  });
+}
+
+// True when the query has an @-prefixed filter that still lacks a value, meaning
+// it must not be committed or fetched until the user finishes typing the value.
+export function hasIncompleteFilter(query) {
+  return (query || "").split(",").some((part) => {
+    const trimmed = part.trim();
+    if (!trimmed || !trimmed.startsWith("@")) return false;
+    const body = trimmed.slice(1);
+    const colon = body.indexOf(":");
+    if (colon < 0) return true;
+    return body.slice(colon + 1).trim() === "";
   });
 }
 

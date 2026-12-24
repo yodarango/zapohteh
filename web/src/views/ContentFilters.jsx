@@ -4,7 +4,7 @@ import { Button, Input, Modal } from "@ds";
 import { getLayerZIndex } from "@constants";
 import { CategoryTree } from "@components/shared/CategoryTree";
 
-import { CONTENT_FILTER_KEYS, STATUS_OPTIONS, contentFilterKey, parseContentFilters, parseContentSorts } from "./contentFilterUtils";
+import { CONTENT_FILTER_KEYS, STATUS_OPTIONS, contentFilterKey, hasIncompleteFilter, parseContentFilters, parseContentSorts } from "./contentFilterUtils";
 const SORT_FIELDS = ["created", "started", "finished", "last read", "name", "author"];
 const SORT_DIRECTIONS = [{ value: "asc", label: "Ascending" }, { value: "desc", label: "Descending" }];
 const normalized = (text) => String(text || "").trim().toLocaleLowerCase();
@@ -39,18 +39,23 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
 
   useEffect(() => () => clearTimeout(debounceRef.current), []);
 
-  // Discrete edits (picking a suggestion, removing a chip, clearing) apply immediately.
+  // Discrete edits (picking a suggestion, removing a chip, clearing) apply immediately,
+  // unless the result is an incomplete @filter (no value yet) that must not fetch.
   const commit = (next) => {
     if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
-    committedRef.current = next;
     setDraft(next);
+    if (hasIncompleteFilter(next)) return;
+    committedRef.current = next;
     onChange(next);
   };
 
-  // Typing is debounced so the list waits while the input stays responsive.
+  // Typing is debounced so the list waits while the input stays responsive, and an
+  // incomplete @filter never commits until the user finishes typing its value.
   const queueCommit = (next) => {
     setDraft(next);
     if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = null;
+    if (hasIncompleteFilter(next)) return;
     debounceRef.current = setTimeout(() => {
       debounceRef.current = null;
       committedRef.current = next;
@@ -64,13 +69,15 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
   const nextComma = draft.indexOf(",", cursor);
   const end = nextComma < 0 ? draft.length : nextComma;
   const segment = draft.slice(start, end);
+  const isFilter = segment.trimStart().startsWith("@");
   const colon = segment.indexOf(":");
-  const inKey = colon < 0 || cursor <= start + colon;
-  const activeKey = inKey ? null : contentFilterKey(segment.slice(0, colon));
+  const inKey = isFilter && (colon < 0 || cursor <= start + colon);
+  const activeKey = inKey ? null : (isFilter ? contentFilterKey(segment.slice(0, colon)) : null);
   const fragment = draft.slice(start, cursor).trim().toLocaleLowerCase();
-  const valueFragment = inKey ? "" : normalized(segment.slice(colon + 1));
+  const keyFragment = isFilter ? fragment.replace(/^@/, "") : "";
+  const valueFragment = !isFilter || inKey ? "" : normalized(segment.slice(colon + 1));
   const keySuggestions = inKey
-    ? [...CONTENT_FILTER_KEYS.filter((key) => key !== "shelf" || shelves.length), ...(allowSort ? ["sort"] : [])].filter((key) => key.startsWith(fragment))
+    ? [...CONTENT_FILTER_KEYS.filter((key) => key !== "shelf" || shelves.length), ...(allowSort ? ["sort"] : [])].filter((key) => key.startsWith(keyFragment))
     : [];
   const chosenSortField = activeKey === "sort" && allowSort
     ? SORT_FIELDS.find((field) => valueFragment === field || valueFragment.startsWith(`${field} `) || valueFragment.startsWith(`${field}:`))
@@ -128,7 +135,7 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
     }
   }
   const options = inKey
-    ? keySuggestions.map((key) => ({ id: key, label: `${key}:`, onSelect: () => selectKey(key) }))
+    ? keySuggestions.map((key) => ({ id: key, label: `@${key}:`, onSelect: () => selectKey(key) }))
     : valueOptions;
   const visibleOptions = focused && !dismissed ? options : [];
   const selectedIndex = Math.min(activeIndex, visibleOptions.length - 1);
@@ -165,9 +172,9 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
     const prefix = draft.slice(0, start);
     const leading = segment.match(/^\s*/)?.[0] || "";
     const existingValue = colon < 0 ? "" : segment.slice(colon + 1).trimStart();
-    const replacement = `${leading}${key}: ${existingValue}`;
+    const replacement = `${leading}@${key}: ${existingValue}`;
     const next = prefix + replacement + draft.slice(end);
-    const position = prefix.length + leading.length + key.length + 2;
+    const position = prefix.length + leading.length + key.length + 3;
     const nextKey = contentFilterKey(key);
     const showPicker = nextKey === "status" || nextKey === "sort" || nextKey === "shelf";
     setCursor(position);
@@ -223,7 +230,7 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
     setSubjectOpen(false);
     subjectDismissedRef.current = range ? `${range.start}:${draft.slice(range.start, range.end).indexOf(":")}` : "";
     if (!range) return;
-    const clauses = subjects.filter((subject) => subjectSelection.has(subject.id)).map((subject) => `subject: ${subject.name.replace(/,/g, " ")}`);
+    const clauses = subjects.filter((subject) => subjectSelection.has(subject.id)).map((subject) => `@subject: ${subject.name.replace(/,/g, " ")}`);
     const prefix = draft.slice(0, range.start);
     const suffix = draft.slice(range.end);
     const next = clauses.length
@@ -263,7 +270,7 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
   return <div className='space-y-2'>
     <div className='flex items-stretch gap-2'>
       <div className='relative min-w-0 flex-1'>
-        <Input ref={inputRef} style={{ paddingRight: "2.5rem" }} role='combobox' aria-label={label} aria-autocomplete='list' aria-expanded={visibleOptions.length > 0} aria-controls={visibleOptions.length ? listId : undefined} aria-activedescendant={visibleOptions.length ? `${listId}-${selectedIndex}` : undefined} value={draft} onChange={(event) => { updateCursor(event); queueCommit(event.target.value); }} onFocus={(event) => { setFocused(true); updateCursor(event); }} onBlur={() => setFocused(false)} onClick={updateCursor} onSelect={updateCursor} onKeyDown={onKeyDown} placeholder='status: in progress, author: a' />
+        <Input ref={inputRef} style={{ paddingRight: "2.5rem" }} role='combobox' aria-label={label} aria-autocomplete='list' aria-expanded={visibleOptions.length > 0} aria-controls={visibleOptions.length ? listId : undefined} aria-activedescendant={visibleOptions.length ? `${listId}-${selectedIndex}` : undefined} value={draft} onChange={(event) => { updateCursor(event); queueCommit(event.target.value); }} onFocus={(event) => { setFocused(true); updateCursor(event); }} onBlur={() => setFocused(false)} onClick={updateCursor} onSelect={updateCursor} onKeyDown={onKeyDown} placeholder='@status: in progress, @author: a' />
         <button type='button' aria-label='How filters work' title='How filters work' onClick={() => setHelpOpen(true)} className='absolute right-2 top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-dr-text-muted transition-colors hover:bg-dr-surface-light hover:text-dr-accent'><ion-icon name='information-circle-outline' className='text-xl' aria-hidden='true' /></button>
         {visibleOptions.length > 0 && <ul id={listId} role='listbox' aria-label={inKey ? "Available filter keys" : "Suggested filter values"} className='absolute left-0 right-0 top-full mt-1 max-h-60 overflow-y-auto rounded-xl border border-dr-border bg-dr-surface py-1 shadow-lg' style={{ zIndex: getLayerZIndex("overlay") }}>
           {visibleOptions.map((option, index) => <li id={`${listId}-${index}`} key={option.id} role='option' aria-selected={index === selectedIndex} onMouseDown={(event) => event.preventDefault()} onMouseMove={() => setActiveIndex(index)} onClick={option.onSelect} className={`cursor-pointer px-4 py-2 text-sm ${index === selectedIndex || option.selected ? "bg-dr-accent-light text-dr-accent" : "text-dr-text hover:bg-dr-surface-light"}`}>{option.label}</li>)}
@@ -286,13 +293,13 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
       {entries.filter((entry) => entry.value).map((entry) => <span key={entry.index} className='inline-flex items-center gap-1 rounded-full bg-dr-accent-light px-2 py-1 text-xs text-dr-accent'>{entry.text}<button type='button' onClick={() => remove(entry.index)} aria-label={`Remove filter ${entry.text}`} className='flex items-center rounded-full hover:bg-dr-accent/20'><ion-icon name='close-outline' aria-hidden='true' /></button></span>)}
       <button type='button' onClick={() => commit("")} className='text-xs text-dr-accent underline'>Clear all</button>
     </div>}
-    {invalidSorts.length > 0 && <p role='status' className='text-xs text-dr-danger'>Use sort: created asc or sort: name desc. Sort fields: name, author, created, started, finished, last read.</p>}
+    {invalidSorts.length > 0 && <p role='status' className='text-xs text-dr-danger'>Use @sort: created asc or @sort: name desc. Sort fields: name, author, created, started, finished, last read.</p>}
     <Modal open={helpOpen} onClose={() => setHelpOpen(false)} title='How filters work'>
       <div className='space-y-3 text-sm text-dr-text'>
-        <p>Type comma-separated filters in the search field to narrow the list. For example: <span className='font-semibold'>status: in progress, author: a</span>.</p>
-        <p><span className='font-semibold'>Available filters:</span> title, author, subject, {shelves.length ? "shelf, " : ""}status, created, started, finished{allowSort ? ", sort" : ""}.</p>
-        <p><span className='font-semibold'>Choose values:</span> start typing a filter key such as <span className='font-semibold'>status:</span> or <span className='font-semibold'>shelf:</span> and pick a suggestion from the dropdown. For subjects, select one or more in the subject picker.</p>
-        {allowSort && <p><span className='font-semibold'>Sorting:</span> use <span className='font-semibold'>sort: created desc</span> or <span className='font-semibold'>sort: name asc</span>. Sort fields: name, author, created, started, finished, last read.</p>}
+        <p>Type comma-separated filters in the search field to narrow the list. Start a filter with <span className='font-semibold'>@</span>; plain text searches titles and authors. For example: <span className='font-semibold'>@status: in progress, @author: a</span>.</p>
+        <p><span className='font-semibold'>Available filters:</span> @title, @author, @subject, {shelves.length ? "@shelf, " : ""}@status, @created, @started, @finished{allowSort ? ", @sort" : ""}.</p>
+        <p><span className='font-semibold'>Choose values:</span> type <span className='font-semibold'>@</span> then a filter key such as <span className='font-semibold'>@status</span> or <span className='font-semibold'>@shelf</span> and pick a suggestion from the dropdown. For subjects, select one or more in the subject picker.</p>
+        {allowSort && <p><span className='font-semibold'>Sorting:</span> use <span className='font-semibold'>@sort: created desc</span> or <span className='font-semibold'>@sort: name asc</span>. Sort fields: name, author, created, started, finished, last read.</p>}
         <p><span className='font-semibold'>Dates:</span> use YYYY, YYYY-MM or YYYY-MM-DD. Older start dates may be unavailable.</p>
       </div>
     </Modal>
