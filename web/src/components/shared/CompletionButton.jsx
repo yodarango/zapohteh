@@ -5,16 +5,24 @@ import { authHeaders } from "@utils";
 import { Confetti } from "@ds";
 import { isLinkedTarget, notifyLinkedCompletion } from "./linkedStatus";
 
-export function CompletionButton({ kind, id, byTitle = false, className = "", action = false, visible = true, showLabel = true, onStatusChange }) {
-  const [completed, setCompleted] = useState(false);
-  const [started, setStarted] = useState(false);
-  const [resolved, setResolved] = useState(null);
+export function CompletionButton({ kind, id, byTitle = false, className = "", action = false, visible = true, showLabel = true, onStatusChange, initialCompleted, initialStarted }) {
+  const seeded = initialCompleted !== undefined;
+  const [completed, setCompleted] = useState(seeded ? !!initialCompleted : false);
+  const [started, setStarted] = useState(seeded ? !!initialStarted : false);
+  const [resolved, setResolved] = useState(seeded ? String(id) : null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [celebrate, setCelebrate] = useState(false);
   const origin = useRef({});
   const path = `${API_BASE}/completion/${kind}/${encodeURIComponent(id)}${byTitle ? "?byTitle=1" : ""}`;
   useEffect(() => {
+    if (!seeded) return;
+    setCompleted(!!initialCompleted);
+    setStarted(!!initialStarted);
+    setResolved(String(id));
+  }, [seeded, initialCompleted, initialStarted, id]);
+  useEffect(() => {
+    if (seeded) return;
     const controller = new AbortController();
     setBusy(true); setError("");
     fetch(path, { headers: authHeaders(), signal: controller.signal }).then(async (response) => {
@@ -23,7 +31,7 @@ export function CompletionButton({ kind, id, byTitle = false, className = "", ac
       setCompleted(result.data.completed); setStarted(!!result.data.started); setResolved(result.data.id); onStatusChange?.(result.data.completed);
     }).catch((err) => { if (err.name !== "AbortError") setError(err.message); }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
     return () => controller.abort();
-  }, [path, onStatusChange]);
+  }, [seeded, path, onStatusChange]);
   useEffect(() => {
     const sync = (event) => {
       if (event.detail.kind !== kind || event.detail.origin === origin.current) return;

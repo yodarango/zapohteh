@@ -31,8 +31,10 @@ export function useContentCardLinks() {
   return groups;
 }
 
-export function ContentCardLinks({ kind, id, title, groups, includeLinked = true }) {
-  const group = includeLinked ? (groups[`${kind}:${id}`] || []).filter((item) => item.kind !== kind) : [];
+export function ContentCardLinks({ kind, id, title, groups, links, includeLinked = true }) {
+  const group = links
+    ? (links || []).filter((item) => item.kind !== kind)
+    : includeLinked ? (groups[`${kind}:${id}`] || []).filter((item) => item.kind !== kind) : [];
   if (!group.length) return null;
   return <nav aria-label={`Content formats for ${title}`} className='flex items-center justify-start gap-1'>
     {group.map((item) => {

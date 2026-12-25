@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useMatch, useNavigate, useSearchParams } from "react-router-dom";
 import { ROUTE_CREATE, ROUTE_LIBRARY_BOOKS, ROUTE_LIBRARY_LISTS, ROUTE_LIBRARY_SHELVES, bookPath } from "@constants";
 import { Button } from "@ds";
-import { CompletionButton, ContentRating, ContentCardBadge, ContentCardLinks, ContentDuration, ContentProgress, useContentCardLinks, useContentSelection } from "@components/shared";
+import { CompletionButton, ContentRating, ContentCardBadge, ContentCardLinks, ContentDuration, ContentProgress, useContentSelection } from "@components/shared";
 import { GroupForm } from "./GroupForm";
 import { ShelfForm } from "./ShelfForm";
 import { BookEditDialog } from "./BookEditDialog";
@@ -27,7 +27,6 @@ const cardDeleteButton = "inline-flex h-9 w-9 items-center justify-center rounde
 export function LibraryView() {
   const navigate = useNavigate();
   const { showToast } = useAppContext();
-  const linkGroups = useContentCardLinks();
   const [searchParams, setSearchParams] = useSearchParams();
   const listsMatch = useMatch(ROUTE_LIBRARY_LISTS);
   const shelvesMatch = useMatch(ROUTE_LIBRARY_SHELVES);
@@ -399,6 +398,8 @@ export function LibraryView() {
                     {book.reviewRequired ? <button type='button' onClick={() => { setReviewError(""); setReviewing(book); }} aria-label={`Review ${book.title}`} className='absolute right-2 top-2 z-10 rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent'>Review</button> : <CompletionButton
                       kind='book'
                       id={book.id}
+                      initialCompleted={book.isRead}
+                      initialStarted={book.readingStarted}
                       className='absolute right-2 top-2 z-10'
                     />}
                     {!book.reviewRequired && <button type='button' onClick={() => setEditor({ kind: "books", item: book })} aria-label={`Edit ${book.title}`} title='Edit book' className='absolute right-14 top-2 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white text-dr-accent shadow-sm transition-colors hover:bg-dr-accent-light focus-visible:outline-2 focus-visible:outline-dr-accent'><ion-icon name='create-outline' className='text-xl' aria-hidden='true' /></button>}
@@ -430,7 +431,7 @@ export function LibraryView() {
                     </div>
                   )}
                   <div className='mt-auto flex items-center justify-start gap-1 pt-2'>
-                    <ContentCardLinks kind='book' id={book.id} title={book.title} groups={linkGroups} />
+                    <ContentCardLinks kind='book' id={book.id} title={book.title} links={book.links} />
                     <button type='button' className='flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-dr-danger shadow-none focus-visible:outline-2 focus-visible:outline-dr-danger' onClick={() => askDelete("books", book)} aria-label={`Delete ${book.title}`} title={`Delete ${book.title}`}><ion-icon name='trash-outline' className='text-lg' aria-hidden='true' /></button>
                     <ContentDuration minutes={book.totalPages > 0 ? book.totalPages * 250 / 238 : null} estimated />
                   </div>

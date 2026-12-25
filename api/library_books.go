@@ -18,22 +18,23 @@ import (
 // image id, description, isbn, publication date) that is only needed once a
 // book is opened or edited.
 type libraryBookSummary struct {
-	ID             int64      `json:"id"`
-	Title          string     `json:"title"`
-	Author         string     `json:"author"`
-	CoverImageID   string     `json:"coverImageId"`
-	ReviewRequired bool       `json:"reviewRequired"`
-	ReviewWarning  string     `json:"reviewWarning"`
-	IsRead         bool       `json:"isRead"`
-	ReadingStarted bool       `json:"readingStarted"`
-	CurrentPage    int        `json:"currentPage"`
-	TotalPages     *int       `json:"totalPages"`
-	FinishedAt     *time.Time `json:"finishedAt"`
-	Location       string     `json:"location"`
-	ShelfID        *int64     `json:"shelfId"`
-	ShelfSectionID *int64     `json:"shelfSectionId"`
-	CategoryIDs    []int64    `json:"categoryIds"`
-	ListIDs        []int64    `json:"listIds"`
+	ID             int64               `json:"id"`
+	Title          string              `json:"title"`
+	Author         string              `json:"author"`
+	CoverImageID   string              `json:"coverImageId"`
+	ReviewRequired bool                `json:"reviewRequired"`
+	ReviewWarning  string              `json:"reviewWarning"`
+	IsRead         bool                `json:"isRead"`
+	ReadingStarted bool                `json:"readingStarted"`
+	CurrentPage    int                 `json:"currentPage"`
+	TotalPages     *int                `json:"totalPages"`
+	FinishedAt     *time.Time          `json:"finishedAt"`
+	Location       string              `json:"location"`
+	ShelfID        *int64              `json:"shelfId"`
+	ShelfSectionID *int64              `json:"shelfSectionId"`
+	CategoryIDs    []int64             `json:"categoryIds"`
+	ListIDs        []int64             `json:"listIds"`
+	Links          []contentLinkOption `json:"links"`
 }
 
 type libraryFilterClause struct {
@@ -112,6 +113,7 @@ func libraryPlaceholders(n int) string {
 	}
 	return strings.Join(parts, ",")
 }
+
 // libraryBookConditions builds the WHERE conditions shared by the book list,
 // count, and per-list count queries. shelfID and listID are optional scalar
 // filters (from the URL); clauses are the parsed query filters.
@@ -207,6 +209,7 @@ func libraryBookConditions(user uint, shelfID, listID *int64, clauses []libraryF
 	}
 	return conds, args, false
 }
+
 // librarySubjectDescendantIDs returns every subject whose name contains wanted
 // plus all of its descendants, matching the client-side subject filter.
 func librarySubjectDescendantIDs(subjects []libraryGroup, wanted string) []int64 {
@@ -318,6 +321,50 @@ func libraryOrderBy(clauses []librarySortClause, sort string) string {
 		return "b.created_at DESC, b.id DESC"
 	}
 }
+
+// libraryBookLinkedFormats returns the course, virtual, and audible items linked
+// to each book in bookIDs, keyed by book id. The book itself is intentionally
+// omitted so card links show only the other formats.
+func libraryBookLinkedFormats(r *http.Request, bookIDs []int64) (map[int64][]contentLinkOption, error) {
+	out := make(map[int64][]contentLinkOption, len(bookIDs))
+	if len(bookIDs) == 0 {
+		return out, nil
+	}
+	args := make([]any, 0, len(bookIDs)+1)
+	args = append(args, libraryUser(r))
+	for _, id := range bookIDs {
+		args = append(args, id)
+	}
+	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT l.book_id, c.id, c.title, v.id, v.title, a.id, a.title
+		FROM content_links l
+		LEFT JOIN courses c ON c.id=l.course_id AND c.user_id=l.user_id AND c.review_required=0 AND c.source NOT IN ('doc','web')
+		LEFT JOIN courses v ON v.id=l.virtual_id AND v.user_id=l.user_id AND v.review_required=0 AND v.source IN ('doc','web')
+		LEFT JOIN audibles a ON a.id=l.audible_id AND a.user_id=l.user_id
+		WHERE l.user_id=? AND l.book_id IN (`+libraryPlaceholders(len(bookIDs))+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var bookID int64
+		var ids [3]sql.NullInt64
+		var titles [3]sql.NullString
+		if err := rows.Scan(&bookID, &ids[0], &titles[0], &ids[1], &titles[1], &ids[2], &titles[2]); err != nil {
+			return nil, err
+		}
+		options := []contentLinkOption{}
+		for i, kind := range []string{"course", "virtual", "audible"} {
+			if ids[i].Valid && titles[i].Valid {
+				options = append(options, contentLinkOption{ID: ids[i].Int64, Kind: kind, Title: titles[i].String})
+			}
+		}
+		if len(options) > 0 {
+			out[bookID] = options
+		}
+	}
+	return out, rows.Err()
+}
+
 // LibraryBooksHandler returns a paginated, filtered, and sorted list of book
 // summaries. Heavy fields (chapter summaries, description, isbn, publication
 // date, original image id) are excluded so each page stays small.
@@ -493,6 +540,22 @@ func LibraryBooksHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			memberRows.Close()
+		}
+	}
+
+	bookIDs := make([]int64, 0, len(books))
+	for _, book := range books {
+		bookIDs = append(bookIDs, book.ID)
+	}
+	links, err := libraryBookLinkedFormats(r, bookIDs)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not load linked content")
+		return
+	}
+	for i := range books {
+		books[i].Links = links[books[i].ID]
+		if books[i].Links == nil {
+			books[i].Links = []contentLinkOption{}
 		}
 	}
 
