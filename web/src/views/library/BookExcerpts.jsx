@@ -3,6 +3,7 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState } from "r
 import { Button, ConfirmationModal, Select } from "@ds";
 import { API_GET_HIGHLIGHTS } from "@constants";
 import { authHeaders } from "@utils";
+import { useAppContext } from "@views/context/appContextProvider";
 import { noteColorStyle } from "../../utils/noteColor";
 import { LibraryField, libraryControl } from "./LibraryDialog";
 import { libraryRequest } from "./libraryApi";
@@ -23,7 +24,6 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
   const [deleting, setDeleting] = useState(null);
   const [content, setContent] = useState("");
   const [pageReference, setPageReference] = useState("");
-  const [photoPreview, setPhotoPreview] = useState("");
   const [photoReading, setPhotoReading] = useState(false);
   const [highlightId, setHighlightId] = useState("");
   const [isPrivate, setIsPrivate] = useState(false);
@@ -74,10 +74,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
     [...(listRef.current?.querySelectorAll('[data-excerpt-id]') || [])].find((item) => item.dataset.excerptId === String(searchExcerptId))?.scrollIntoView({ block: "center" });
   }, [searchExcerptId, loading, search, excerpts]);
 
-  // Revoke the preview object URL whenever it is replaced or the panel unmounts.
-  useEffect(() => () => { if (photoPreview) URL.revokeObjectURL(photoPreview); }, [photoPreview]);
   const clearPhoto = () => {
-    setPhotoPreview("");
     setPhotoReading(false);
   };
 
@@ -164,7 +161,6 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
     if (content.trim() && !window.confirm("Replace the current draft with text from this photo?")) return;
     const controller = new AbortController();
     imageToTextRequest.current = controller;
-    setPhotoPreview(URL.createObjectURL(file));
     setPhotoReading(true);
     setBusy("Preparing photo…");
     setError("");
@@ -189,7 +185,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
     }
   };
   const startManual = (item = null) => {
-    if (busy || (entryMode && (content.trim() || pageReference.trim() || photoPreview || highlightId) && !window.confirm("Discard your current excerpt draft?"))) return;
+    if (busy || (entryMode && (content.trim() || pageReference.trim() || photoReading || highlightId) && !window.confirm("Discard your current excerpt draft?"))) return;
     setEditing(item?.id ?? null);
     setContent(item?.content ?? "");
     setPageReference(item?.pageReference ?? "");
@@ -202,7 +198,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
   useImperativeHandle(ref, () => ({
     startEntry(mode) {
       if (entryMode === mode) {
-        if (busy || ((content.trim() || pageReference.trim() || photoPreview || highlightId) && !window.confirm("Discard your current excerpt draft?"))) return;
+        if (busy || ((content.trim() || pageReference.trim() || photoReading || highlightId) && !window.confirm("Discard your current excerpt draft?"))) return;
         reset();
         return;
       }
@@ -210,7 +206,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
         startManual();
         return;
       }
-      if (busy || (entryMode && (content.trim() || pageReference.trim() || photoPreview || highlightId) && !window.confirm("Discard your current excerpt draft?"))) return;
+      if (busy || (entryMode && (content.trim() || pageReference.trim() || photoReading || highlightId) && !window.confirm("Discard your current excerpt draft?"))) return;
       reset();
       setEntryMode("automatic");
       input.current?.click();
@@ -235,25 +231,10 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
         {entryMode === "automatic" ? (
           <div className='space-y-3'>
             {busy && <p role='status' className='text-sm text-dr-text-muted'>{busy}</p>}
-            <div className='flex flex-wrap items-center gap-2'>
-              {photoPreview && (
-                <div className='relative h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-dr-border bg-dr-surface'>
-                  <img src={photoPreview} alt='Excerpt photo' className={`h-full w-full object-cover ${photoReading ? "animate-pulse" : ""}`} />
-                  {photoReading && (
-                    <span className='absolute inset-0 flex items-center justify-center bg-black/40' aria-hidden='true'>
-                      <ion-icon name='sync-outline' className='animate-spin text-xl text-white' />
-                    </span>
-                  )}
-                  <button type='button' disabled={!!busy} onClick={clearPhoto} aria-label='Remove photo' title='Remove photo' className='absolute right-0 top-0 flex h-6 w-6 items-center justify-center rounded-bl-lg bg-black/50 text-white hover:bg-dr-danger disabled:opacity-50'>
-                    <ion-icon name='close-outline' className='text-sm' aria-hidden='true' />
-                  </button>
-                </div>
-              )}
-              <button type='button' disabled={!!busy} onClick={() => input.current?.click()} title='Add excerpt from photo' className='flex h-24 w-24 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-dr-border bg-dr-bg text-dr-text-muted transition-colors hover:border-dr-accent hover:text-dr-accent disabled:opacity-50'>
-                <ion-icon name='camera-outline' className='text-2xl' aria-hidden='true' />
-                <span className='px-1 text-center text-[10px] leading-tight'>Add from photo</span>
-              </button>
-            </div>
+            <button type='button' disabled={!!busy || photoReading} onClick={() => input.current?.click()} title='Add excerpt from photo' className='flex h-24 w-24 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-dr-border bg-dr-bg text-dr-text-muted transition-colors hover:border-dr-accent hover:text-dr-accent disabled:opacity-50'>
+              <ion-icon name={photoReading ? 'sync-outline' : 'camera-outline'} className={`text-2xl ${photoReading ? 'animate-spin' : ''}`} aria-hidden='true' />
+              <span className={`px-1 text-center text-[10px] leading-tight ${photoReading ? 'animate-pulse' : ''}`}>{photoReading ? 'annotating…' : 'Add from photo'}</span>
+            </button>
             <p className='text-xs text-dr-text-muted'>AI reads the highlighted text and page number from the photo. The photo is used only for reading and is not saved.</p>
           </div>
         ) : (
@@ -295,11 +276,26 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
 }
 
 function ExcerptCard({ item, path, selected, busy, onEdit, onDelete, onTogglePrivate, onCommentSaved }) {
+  const { showToast } = useAppContext();
   const [editingComment, setEditingComment] = useState(false);
   const [comment, setComment] = useState(item.comment || "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const copyTimer = useRef(null);
   const colorStyle = noteColorStyle(item.highlightColor);
+
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
+  const copyBody = async () => {
+    try {
+      await navigator.clipboard.writeText(item.content || "");
+      clearTimeout(copyTimer.current);
+      setCopied(true);
+      copyTimer.current = setTimeout(() => setCopied(false), 3000);
+    } catch {
+      showToast({ type: "danger", message: "Could not copy excerpt to clipboard" });
+    }
+  };
 
   const saveComment = async () => {
     if (saving) return;
@@ -318,6 +314,7 @@ function ExcerptCard({ item, path, selected, busy, onEdit, onDelete, onTogglePri
   return <li data-excerpt-id={item.id} style={colorStyle} className={`flex min-w-0 flex-col rounded-xl border border-amber-200 bg-amber-50 text-slate-800 shadow-sm ${selected ? "ring-2 ring-dr-accent" : ""}`}>
     <header className='flex min-h-12 items-center gap-2 border-b border-current/20 px-3 py-2'>
       <span className='min-w-0 flex-1 break-words text-xs font-semibold'>{item.pageReference || "Excerpt"}</span>
+      <button type='button' onClick={copyBody} aria-label={copied ? "Excerpt copied" : "Copy excerpt"} title={copied ? "Copied" : "Copy excerpt"} className='flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-inherit transition-colors hover:bg-black/10'><ion-icon name={copied ? "checkmark-outline" : "copy-outline"} className='text-lg' aria-hidden='true' /></button>
       <button type='button' disabled={busy || saving || editingComment} onClick={() => onTogglePrivate(item)} aria-label={item.isPrivate ? "Make excerpt public" : "Make excerpt private"} aria-pressed={!!item.isPrivate} title={item.isPrivate ? "Private" : "Public"} className='flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-inherit transition-colors hover:bg-black/10 disabled:opacity-40'><ion-icon name={item.isPrivate ? "lock-closed-outline" : "lock-open-outline"} className='text-lg' aria-hidden='true' /></button>
       <button type='button' disabled={busy || saving || editingComment} onClick={onEdit} aria-label='Edit excerpt' title='Edit excerpt' className='flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-inherit transition-colors hover:bg-black/10 disabled:opacity-40'><ion-icon name='create-outline' className='text-lg' aria-hidden='true' /></button>
       <button type='button' disabled={busy || saving || editingComment} onClick={onDelete} aria-label='Delete excerpt' title='Delete excerpt' className='flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-inherit transition-colors hover:bg-black/10 disabled:opacity-40'><ion-icon name='trash-outline' className='text-lg' aria-hidden='true' /></button>

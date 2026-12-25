@@ -276,6 +276,7 @@ export const LearnView = () => {
   const { pathname, state: locationState, key: locationKey } = useLocation();
   const outletContext = useOutletContext();
   const setReadingProgress = outletContext?.setReadingProgress;
+  const setContentHeader = outletContext?.setContentHeader;
   const {
     touchHighlightActive,
     setTouchHighlightActive,
@@ -1216,6 +1217,18 @@ export const LearnView = () => {
     openedEditLocation.current = locationKey;
     openEditModal();
   }, [loading, lessonError, routeTopic, role, locationState, locationKey, openEditModal]);
+
+  // Report the lesson title/author to the header; the pencil opens the owner edit modal.
+  useEffect(() => {
+    if (loading || lessonError || !topic) { setContentHeader?.(null); return; }
+    setContentHeader?.({
+      kind: "course",
+      title: topic,
+      author: isVirtual ? author : "",
+      editable: role === "owner" && !isVicarious && !creationReview,
+      onEdit: openEditModal,
+    });
+  }, [setContentHeader, loading, lessonError, topic, isVirtual, author, role, isVicarious, creationReview, openEditModal]);
 
   const createImage = async (chapter) => {
     setGenerating((prev) => new Set(prev).add(chapter));

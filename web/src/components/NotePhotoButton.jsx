@@ -57,16 +57,14 @@ async function restorePending(queueKey) {
 // NotePhotoButton lets the owner fill a note draft from a photograph of a typed
 // or handwritten note. It transcribes and corrects each photo via the server AI
 // and hands the resulting text to `onText`. Photos can be selected many at once;
-// each is read independently and shown as a thumbnail that blinks while reading
-// and then settles once its text is ready.
+// while any photo is being read the button shows a spinning wheel and a blinking
+// "annotating…" label and is disabled, with no preview thumbnail.
 export function NotePhotoButton({ onText, disabled = false, className = "", title = "Add note from photo", label = "Add from photo", multiple = true, queueKey = "note-photo" }) {
   const { showToast } = useAppContext();
   const input = useRef(null);
   const [items, setItems] = useState([]);
   const mounted = useRef(false);
   const restoring = useRef(true);
-  const itemsRef = useRef([]);
-  itemsRef.current = items;
   const onTextRef = useRef(onText);
   onTextRef.current = onText;
   const showToastRef = useRef(showToast);
@@ -85,10 +83,10 @@ export function NotePhotoButton({ onText, disabled = false, className = "", titl
       }
       if (!mounted.current) return;
       onTextRef.current(result.data.text);
-      setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, status: "done", file: null, error: "" } : entry));
+      setItems((current) => current.filter((entry) => entry.id !== item.id));
     } catch (err) {
       if (!mounted.current) return;
-      setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, status: "error", error: err.message } : entry));
+      setItems((current) => current.filter((entry) => entry.id !== item.id));
       showToastRef.current({ type: "danger", message: err.message || "Could not read the note photo" });
     }
   }, []);
@@ -97,13 +95,12 @@ export function NotePhotoButton({ onText, disabled = false, className = "", titl
   useEffect(() => {
     let cancelled = false;
     restoring.current = true;
-    itemsRef.current.forEach((entry) => URL.revokeObjectURL(entry.url));
     setItems([]);
     restorePending(queueKey).then((files) => {
       if (cancelled) return;
       restoring.current = false;
       if (!files.length) return;
-      const restored = files.map(({ id, name, file }) => ({ id, name, file, url: URL.createObjectURL(file), status: "reading", error: "" }));
+      const restored = files.map(({ id, name, file }) => ({ id, name, file, status: "reading", error: "" }));
       setItems((current) => [...restored, ...current]);
       restored.forEach((entry) => processItem(entry));
     });
@@ -118,64 +115,32 @@ export function NotePhotoButton({ onText, disabled = false, className = "", titl
 
   useEffect(() => {
     mounted.current = true;
-    return () => {
-      mounted.current = false;
-      itemsRef.current.forEach((entry) => URL.revokeObjectURL(entry.url));
-    };
+    return () => { mounted.current = false; };
   }, []);
 
   const addFiles = (files) => {
     const valid = Array.from(files || []).filter((file) => ["image/jpeg", "image/png"].includes(file.type) && file.size > 0);
     if (!valid.length) return;
-    const next = valid.map((file) => ({ id: crypto.randomUUID(), name: file.name, file, url: URL.createObjectURL(file), status: "reading", error: "" }));
+    const next = valid.map((file) => ({ id: crypto.randomUUID(), name: file.name, file, status: "reading", error: "" }));
     setItems((current) => [...current, ...next]);
     next.forEach((entry) => processItem(entry));
   };
 
-  const openPicker = () => { if (!disabled) input.current?.click(); };
+  const processing = items.some((entry) => entry.status === "reading");
+  const openPicker = () => { if (!disabled && !processing) input.current?.click(); };
   const handleFile = (event) => {
     const files = Array.from(event.target.files || []);
     event.target.value = "";
     if (files.length) addFiles(files);
   };
-  const removeItem = (id) => {
-    const target = items.find((entry) => entry.id === id);
-    if (target) URL.revokeObjectURL(target.url);
-    setItems((current) => current.filter((entry) => entry.id !== id));
-  };
 
   return (
     <>
-      <input ref={input} type="file" accept="image/jpeg,image/png" multiple={multiple} hidden onChange={handleFile} disabled={disabled} />
-      <div className="flex flex-wrap items-center gap-2">
-        {items.map((item) => (
-          <div key={item.id} className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-dr-border bg-dr-surface">
-            <img src={item.url} alt={item.name} title={item.name} className={`h-full w-full object-cover ${item.status === "reading" ? "animate-pulse" : ""}`} />
-            {item.status === "reading" && (
-              <span className="absolute inset-0 flex items-center justify-center bg-black/40" aria-hidden="true">
-                <ion-icon name="sync-outline" className="animate-spin text-xl text-white" />
-              </span>
-            )}
-            {item.status === "done" && (
-              <span className="absolute inset-x-0 bottom-0 flex items-center justify-center bg-black/50 py-0.5 text-white" aria-label="Read">
-                <ion-icon name="checkmark-outline" className="text-sm" aria-hidden="true" />
-              </span>
-            )}
-            {item.status === "error" && (
-              <button type="button" disabled={disabled} onClick={() => processItem(item)} aria-label={`Retry ${item.name}`} title={`Retry ${item.name}`} className="absolute inset-0 flex items-center justify-center bg-black/50 text-white disabled:opacity-50">
-                <ion-icon name="refresh-outline" className="text-xl" aria-hidden="true" />
-              </button>
-            )}
-            <button type="button" disabled={disabled} onClick={() => removeItem(item.id)} aria-label={`Remove ${item.name}`} title={`Remove ${item.name}`} className="absolute right-0 top-0 flex h-6 w-6 items-center justify-center rounded-bl-lg bg-black/50 text-white hover:bg-dr-danger disabled:opacity-50">
-              <ion-icon name="close-outline" className="text-sm" aria-hidden="true" />
-            </button>
-          </div>
-        ))}
-        <button type="button" onClick={openPicker} disabled={disabled} title={title} className={`flex h-20 w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-dr-border bg-dr-bg text-dr-text-muted transition-colors hover:border-dr-accent hover:text-dr-accent disabled:opacity-50 ${className}`}>
-          <ion-icon name="camera-outline" className="text-2xl" aria-hidden="true" />
-          <span className="px-1 text-center text-[10px] leading-tight">{label}</span>
-        </button>
-      </div>
+      <input ref={input} type="file" accept="image/jpeg,image/png" multiple={multiple} hidden onChange={handleFile} disabled={disabled || processing} />
+      <button type="button" onClick={openPicker} disabled={disabled || processing} title={title} className={`flex h-20 w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-dr-border bg-dr-bg text-dr-text-muted transition-colors hover:border-dr-accent hover:text-dr-accent disabled:opacity-50 ${className}`}>
+        <ion-icon name={processing ? "sync-outline" : "camera-outline"} className={`text-2xl ${processing ? "animate-spin" : ""}`} aria-hidden="true" />
+        <span className={`px-1 text-center text-[10px] leading-tight ${processing ? "animate-pulse" : ""}`}>{processing ? "annotating…" : label}</span>
+      </button>
     </>
   );
 }

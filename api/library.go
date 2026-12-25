@@ -59,6 +59,7 @@ type libraryBook struct {
 	CurrentPage     int                  `json:"currentPage"`
 	TotalPages      *int                 `json:"totalPages"`
 	ReviewWarning   string               `json:"reviewWarning"`
+	Rating          *float64             `json:"rating"`
 	BatchKey        string               `json:"batchKey,omitempty"`
 	Progress        *libraryBookProgress `json:"progress,omitempty"`
 }

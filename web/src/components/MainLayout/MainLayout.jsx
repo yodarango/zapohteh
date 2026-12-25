@@ -69,6 +69,7 @@ export const MainLayout = () => {
   const [desktopNavWidth, setDesktopNavWidth] = useState(MIN_SIDEBAR_WIDTH);
   const [mobileNavWidth, setMobileNavWidth] = useState(MIN_SIDEBAR_WIDTH);
   const [readingProgress, setReadingProgress] = useState(null);
+  const [contentHeader, setContentHeader] = useState(null);
   const [touchDevice, setTouchDevice] = useState(() => window.matchMedia("(any-pointer: coarse)").matches);
   const [touchPanelOpen, setTouchPanelOpen] = useState(false);
   const [touchHighlightActive, setTouchHighlightActive] = useState(false);
@@ -92,6 +93,7 @@ export const MainLayout = () => {
     setTouchPanelOpen(false);
     setTouchHighlightActive(false);
     setTouchHighlightData({ highlights: [], selectedId: null });
+    setContentHeader(null);
   }, [pathname]);
 
   useEffect(() => {
@@ -187,10 +189,12 @@ export const MainLayout = () => {
               }}
               isMenuOpen={mobileMenuOpen}
               readingProgress={isStudyPage && readingProgress?.pathname === pathname ? readingProgress : null}
+              contentHeader={contentHeader}
+              isContentPage={isStudyPage}
             />
           </div>
           <main className={isStudyPage ? 'w-full min-w-0 flex-1' : 'mx-auto w-full max-w-[100rem] min-w-0 flex-1 px-4 py-6 lg:px-8'}>
-            <Outlet context={{ setReadingProgress, touchHighlightActive: touchDevice && touchHighlightActive, setTouchHighlightActive, setTouchHighlightData }} />
+            <Outlet context={{ setReadingProgress, setContentHeader, touchHighlightActive: touchDevice && touchHighlightActive, setTouchHighlightActive, setTouchHighlightData }} />
           </main>
         </div>
       </div>

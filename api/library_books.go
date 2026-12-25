@@ -666,5 +666,15 @@ func loadLibraryBook(r *http.Request, id int64) (*libraryBook, error) {
 		}
 		memberRows.Close()
 	}
+
+	var rating sql.NullFloat64
+	if err := RouterConfig.DB.Conn.QueryRowContext(r.Context(), "SELECT rating FROM content_reviews WHERE user_id=? AND book_id=?", user, id).Scan(&rating); err != nil && err != sql.ErrNoRows {
+		return nil, err
+	}
+	if rating.Valid {
+		value := rating.Float64
+		book.Rating = &value
+	}
+
 	return &book, nil
 }

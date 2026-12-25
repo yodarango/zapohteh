@@ -117,7 +117,7 @@ func buildNoteCorrectionPayload(model, contextText string, notes []NoteInput, we
 		"model":        model,
 		"instructions": noteCorrectionInstructions,
 		"input":        []responseInputMessage{{Role: "user", Content: string(inputJSON)}},
-		"text":         format,
+		"text":         map[string]any{"format": format},
 	}
 	if webSearch {
 		body["tools"] = []responseTool{{Type: "web_search"}}

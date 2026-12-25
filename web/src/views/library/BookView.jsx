@@ -23,7 +23,9 @@ export function LibraryBookView() {
   const id = /^([1-9]\d*)-/.exec(bookName)?.[1];
   const navigate = useNavigate();
   const location = useLocation();
-  const setReadingProgress = useOutletContext()?.setReadingProgress;
+  const outletContext = useOutletContext();
+  const setReadingProgress = outletContext?.setReadingProgress;
+  const setContentHeader = outletContext?.setContentHeader;
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -123,6 +125,21 @@ export function LibraryBookView() {
   useEffect(() => {
     if (book?.reviewRequired) setReviewOpen(true);
   }, [book?.id, book?.reviewRequired]);
+
+  // Report the book title/author to the header so it can render them with an
+  // inline edit affordance next to the search bar.
+  useEffect(() => {
+    if (!book) { setContentHeader?.(null); return; }
+    setContentHeader?.({
+      kind: "book",
+      title: editor.draft?.title ?? book.title,
+      author: editor.draft?.author ?? book.author,
+      editable: !book.reviewRequired,
+      onSaveTitle: (title) => editor.change({ title }, true),
+      onSaveAuthor: (author) => editor.change({ author }, true),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [book, editor.draft?.title, editor.draft?.author, setContentHeader]);
   const hasBook = !!book;
   const currentPage = book?.currentPage ?? 0;
   const totalPages = book?.totalPages;
@@ -257,7 +274,7 @@ export function LibraryBookView() {
                 {!book.reviewRequired && <button type='button' onClick={() => { loadMetaPart("categories"); detailsRef.current?.openSubjects(); }} aria-label='Edit subjects' title='Edit subjects' className={iconButton}><ion-icon name='pencil-outline' aria-hidden='true' /></button>}
               </div>
               {!book.reviewRequired && <BookProgressEditor key={book.id} currentPage={editor.draft?.currentPage ?? book.currentPage} totalPages={editor.draft ? editor.draft.totalPages : book.totalPages} onChange={(progress) => editor.change(progress, false, 2000)} />}
-              {!book.reviewRequired && <div className='mt-2'><ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} /></div>}
+              {!book.reviewRequired && <div className='mt-2'><ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} initialRating={book.rating} /></div>}
               {!book.reviewRequired && <GardenBacklinks type='book' nativeId={book.id} />}
               {editor.error && <p role='alert' className='mt-2 text-sm text-dr-danger'>{editor.error} <button type='button' onClick={editor.save} className='underline'>Retry</button></p>}
             </div>
@@ -266,7 +283,7 @@ export function LibraryBookView() {
                 Review
               </Button>
             ) : (
-              <CompletionButton kind='book' id={book.id} />
+              <CompletionButton kind='book' id={book.id} initialCompleted={book.isRead} initialStarted={book.readingStarted} />
             )}
           </header>
           {metaError && (

@@ -461,8 +461,10 @@ const NoteCard = ({ note, selected, currentUserId, bookId, highlights, onDraft, 
   const [editingComment, setEditingComment] = useState(false);
   const [editingColor, setEditingColor] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [copied, setCopied] = useState(false);
   const debounceTimerRef = useRef(null);
   const pendingSaveRef = useRef(null);
+  const copyTimer = useRef(null);
   const textareaRef = useRef(null);
 
   // only the author manages (collapse/edit/delete) their note; notes of other
@@ -470,6 +472,18 @@ const NoteCard = ({ note, selected, currentUserId, bookId, highlights, onDraft, 
   const isOwn = note.userId === currentUserId;
   const chosenAvatar = avatars.find((a) => a.pathName === note.authorAvatar);
   const colorStyle = useMemo(() => noteColorStyle(note.color), [note.color]);
+  const { showToast } = useAppContext();
+
+  const copyBody = async () => {
+    try {
+      await navigator.clipboard.writeText(body || "");
+      clearTimeout(copyTimer.current);
+      setCopied(true);
+      copyTimer.current = setTimeout(() => setCopied(false), 3000);
+    } catch {
+      showToast({ type: "danger", message: "Could not copy note to clipboard" });
+    }
+  };
 
   useEffect(() => {
     if (!note.rollback) return;
@@ -479,6 +493,7 @@ const NoteCard = ({ note, selected, currentUserId, bookId, highlights, onDraft, 
 
   useEffect(() => {
     return () => {
+      clearTimeout(copyTimer.current);
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
       }
@@ -555,6 +570,15 @@ const NoteCard = ({ note, selected, currentUserId, bookId, highlights, onDraft, 
         </div>
         {isOwn && (
           <div className='flex items-center gap-1'>
+            <button
+              type='button'
+              onClick={copyBody}
+              aria-label={copied ? 'Note copied' : 'Copy note'}
+              title={copied ? 'Copied' : 'Copy note'}
+              className={`flex h-6 w-6 items-center justify-center rounded hover:bg-black/10 disabled:opacity-50 ${colorStyle ? 'text-inherit' : 'text-dr-accent'}`}
+            >
+              <ion-icon name={copied ? 'checkmark-outline' : 'copy-outline'} />
+            </button>
             <button
               type='button'
               onClick={() => onUpdate(note.id, { isPrivate: !note.isPrivate })}
