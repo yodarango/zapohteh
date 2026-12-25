@@ -1037,7 +1037,7 @@ func validateLibraryImage(data []byte) (image.Image, string, error) {
 	return decoded, "." + format, nil
 }
 
-// Some image workflows, including local OCR, use a validated PNG.
+// Some image workflows, including image-to-text reading, use a validated PNG.
 func libraryPNG(data []byte) ([]byte, error) {
 	decoded, _, err := validateLibraryImage(data)
 	if err != nil {

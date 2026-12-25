@@ -1,6 +1,6 @@
 /* eslint-disable react/prop-types */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { API_NOTE_OCR } from "@constants";
+import { API_NOTE_IMAGE_TO_TEXT } from "@constants";
 import { authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 import { prepareBookCover } from "../views/library/prepareBookCover";
@@ -78,7 +78,7 @@ export function NotePhotoButton({ onText, disabled = false, className = "", titl
       const prepared = await prepareBookCover(item.file);
       const body = new FormData();
       body.append("file", prepared);
-      const response = await fetch(API_NOTE_OCR, { method: "POST", headers: authHeaders(null), body });
+      const response = await fetch(API_NOTE_IMAGE_TO_TEXT, { method: "POST", headers: authHeaders(null), body });
       const result = await response.json();
       if (!response.ok || !result.success || result.error || result.errors || typeof result.data?.text !== "string") {
         throw new Error(result.error || result.errors || "Could not read the note photo");

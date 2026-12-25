@@ -88,7 +88,7 @@ func Router() http.Handler {
 	mux.HandleFunc("PUT /api/library/books/{id}/excerpts/{excerptId}", models.Authenticate(LibraryExcerptsHandler))
 	mux.HandleFunc("PUT /api/library/books/{id}/excerpts/{excerptId}/comment", models.Authenticate(LibraryExcerptCommentHandler))
 	mux.HandleFunc("DELETE /api/library/books/{id}/excerpts/{excerptId}", models.Authenticate(LibraryExcerptsHandler))
-	mux.HandleFunc("POST /api/library/books/{id}/excerpts/ocr", models.Authenticate(LibraryExcerptOCRHandler))
+	mux.HandleFunc("POST /api/library/books/{id}/excerpts/image-to-text", models.Authenticate(LibraryExcerptImageToTextHandler))
 	mux.HandleFunc("POST /api/library/groups/{kind}", models.Authenticate(LibraryGroupHandler))
 	mux.HandleFunc("PUT /api/library/groups/{kind}/{id}", models.Authenticate(LibraryGroupHandler))
 	mux.HandleFunc("DELETE /api/library/groups/{kind}/{id}", models.Authenticate(LibraryGroupHandler))
@@ -192,7 +192,7 @@ func Router() http.Handler {
 	mux.HandleFunc(constants.ROUTE_PUT_NOTES, models.Authenticate(UpdateNoteHandler))
 	mux.HandleFunc(constants.ROUTE_DELETE_NOTES, models.Authenticate(DeleteNoteHandler))
 	mux.HandleFunc("POST /api/notes/correct", models.Authenticate(CorrectNoteHandler))
-	mux.HandleFunc("POST /api/notes/ocr", models.Authenticate(NoteOCRHandler))
+	mux.HandleFunc("POST /api/notes/image-to-text", models.Authenticate(NoteImageToTextHandler))
 
 	// audible notes
 	mux.HandleFunc("GET /api/audibles/{id}/notes", models.Authenticate(AudibleNotesHandler))

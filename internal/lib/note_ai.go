@@ -154,11 +154,11 @@ func (s *OpenAIService) CorrectNotes(ctx context.Context, contextText string, no
 	return result.Corrections, nil
 }
 
-// NotePhotoOCR transcribes a photograph of a typed or handwritten note and
+// NotePhotoImageToText transcribes a photograph of a typed or handwritten note and
 // corrects its structural, grammatical and semantic issues, with special
 // attention to Italian, German, and languages other than English or Spanish. It
 // returns only the corrected note text.
-func (s *OpenAIService) NotePhotoOCR(ctx context.Context, imageData []byte, mimeType string) (string, error) {
+func (s *OpenAIService) NotePhotoImageToText(ctx context.Context, imageData []byte, mimeType string) (string, error) {
 	if s.APIKey == "" {
 		return "", fmt.Errorf("OpenAI API key is not configured; type the note manually")
 	}

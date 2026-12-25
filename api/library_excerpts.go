@@ -34,8 +34,8 @@ type libraryExcerpt struct {
 	IsPrivate      bool          `json:"isPrivate"`
 }
 
-var libraryOCRRunning sync.Map
-var libraryOCRSlots = make(chan struct{}, 2)
+var libraryImageToTextRunning sync.Map
+var libraryImageToTextSlots = make(chan struct{}, 2)
 
 func libraryExcerptBook(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -437,23 +437,23 @@ func LibraryExcerptCommentHandler(w http.ResponseWriter, r *http.Request) {
 	sendJobResponse(w, 200, map[string]string{"comment": *input.Comment}, "")
 }
 
-// LibraryExcerptOCRHandler sends a validated excerpt photo to the AI vision
+// LibraryExcerptImageToTextHandler sends a validated excerpt photo to the AI vision
 // model, which returns the highlighted passage and its page number. The draft is
 // not stored here; the client sends the photo again when the excerpt is saved.
-func LibraryExcerptOCRHandler(w http.ResponseWriter, r *http.Request) {
+func LibraryExcerptImageToTextHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if _, ok := libraryExcerptBook(w, r); !ok {
 		return
 	}
 	user := libraryUser(r)
-	if _, loaded := libraryOCRRunning.LoadOrStore(user, true); loaded {
+	if _, loaded := libraryImageToTextRunning.LoadOrStore(user, true); loaded {
 		sendJobResponse(w, 429, nil, "An excerpt image is already being processed")
 		return
 	}
-	defer libraryOCRRunning.Delete(user)
+	defer libraryImageToTextRunning.Delete(user)
 	select {
-	case libraryOCRSlots <- struct{}{}:
-		defer func() { <-libraryOCRSlots }()
+	case libraryImageToTextSlots <- struct{}{}:
+		defer func() { <-libraryImageToTextSlots }()
 	default:
 		sendJobResponse(w, 429, nil, "Image text extraction is busy; please try again")
 		return

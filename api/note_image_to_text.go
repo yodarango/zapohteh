@@ -7,20 +7,20 @@ import (
 	"zapohteh/internal/lib"
 )
 
-// NoteOCRHandler transcribes and corrects a photographed note without saving it.
+// NoteImageToTextHandler transcribes and corrects a photographed note without saving it.
 // The client fills the returned text into its own note draft. It shares the
-// excerpt OCR concurrency guard so vision calls stay bounded across the app.
-func NoteOCRHandler(w http.ResponseWriter, r *http.Request) {
+// excerpt image-to-text concurrency guard so vision calls stay bounded across the app.
+func NoteImageToTextHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	user := libraryUser(r)
-	if _, loaded := libraryOCRRunning.LoadOrStore(user, true); loaded {
+	if _, loaded := libraryImageToTextRunning.LoadOrStore(user, true); loaded {
 		sendJobResponse(w, 429, nil, "An image is already being processed")
 		return
 	}
-	defer libraryOCRRunning.Delete(user)
+	defer libraryImageToTextRunning.Delete(user)
 	select {
-	case libraryOCRSlots <- struct{}{}:
-		defer func() { <-libraryOCRSlots }()
+	case libraryImageToTextSlots <- struct{}{}:
+		defer func() { <-libraryImageToTextSlots }()
 	default:
 		sendJobResponse(w, 429, nil, "Note transcription is busy; please try again")
 		return
@@ -50,7 +50,7 @@ func NoteOCRHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 400, nil, err.Error())
 		return
 	}
-	text, err := lib.NewOpenAIService().NotePhotoOCR(r.Context(), data, "image/png")
+	text, err := lib.NewOpenAIService().NotePhotoImageToText(r.Context(), data, "image/png")
 	if err != nil {
 		sendJobResponse(w, 502, nil, err.Error())
 		return

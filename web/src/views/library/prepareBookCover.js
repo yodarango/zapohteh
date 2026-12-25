@@ -1,5 +1,5 @@
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
-// Excerpt OCR also uses a PNG with a 10 MiB limit. Bounding pixels keeps even
+// Excerpt image-to-text reading also uses a PNG with a 10 MiB limit. Bounding pixels keeps even
 // an incompressible RGBA PNG below that limit.
 const MAX_PIXELS = 2_000_000;
 const MAX_DIMENSION = 4096;

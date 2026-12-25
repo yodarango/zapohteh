@@ -219,15 +219,15 @@ func (r *AudiobookRequest) Run() (*TransformResult, error) {
 			return nil, err
 		}
 
-		r.advanceStep("🔍 Extracting text from files with OCR...")
-		ocrText, err := r.ocrFiles()
+		r.advanceStep("🔍 Extracting text from files with image-to-text...")
+		extractedText, err := r.imageToTextFiles()
 		if err != nil {
 			return nil, err
 		}
 		if r.Text != "" {
-			r.Text = r.Text + "\n\n" + ocrText
+			r.Text = r.Text + "\n\n" + extractedText
 		} else {
-			r.Text = ocrText
+			r.Text = extractedText
 		}
 	} else {
 		r.currentStep = 2
@@ -342,7 +342,7 @@ func containsString(list []string, s string) bool {
 // saveFiles writes the uploaded files to the pending directory.
 func (r *AudiobookRequest) saveFiles() error {
 	for i, file := range r.Files {
-		// Image OCR uses the in-memory bytes; do not create a second image copy
+		// Image-to-text reading uses the in-memory bytes; do not create a second image copy
 		// in the temporary audiobook request directory.
 		if isImage(file.Name, file.MIMEType) {
 			continue
@@ -355,9 +355,9 @@ func (r *AudiobookRequest) saveFiles() error {
 	return nil
 }
 
-// ocrFiles extracts text from every uploaded file. Images are sent to OpenAI vision;
+// imageToTextFiles extracts text from every uploaded file. Images are sent to OpenAI vision;
 // PDFs are processed with a local PDF text extractor.
-func (r *AudiobookRequest) ocrFiles() (string, error) {
+func (r *AudiobookRequest) imageToTextFiles() (string, error) {
 	service := lib.NewOpenAIService()
 	var parts []string
 
@@ -370,12 +370,12 @@ func (r *AudiobookRequest) ocrFiles() (string, error) {
 		if isPDF(file.Name, file.MIMEType) {
 			text, err = r.extractPDFText(file.Data, i)
 		} else if isImage(file.Name, file.MIMEType) {
-			text, err = service.OCRImage(file.Data, detectImageMIME(file.Name, file.MIMEType))
+			text, err = service.ImageToText(file.Data, detectImageMIME(file.Name, file.MIMEType))
 		} else {
 			text = string(file.Data)
 		}
 		if err != nil {
-			return "", fmt.Errorf("OCR failed for %s: %w", file.Name, err)
+			return "", fmt.Errorf("image-to-text failed for %s: %w", file.Name, err)
 		}
 		parts = append(parts, text)
 	}
@@ -462,7 +462,7 @@ func (r *AudiobookRequest) cleanText() error {
 	}
 
 	system := `You are a text preprocessing assistant for text-to-speech.
-Clean up the following text. Fix obvious OCR errors, remove page headers/footers, page numbers, and formatting artifacts.
+Clean up the following text. Fix obvious transcription errors, remove page headers/footers, page numbers, and formatting artifacts.
 Preserve the narrative flow and structure as clean paragraphs suitable for reading aloud.
 Return only the cleaned text, with no commentary.`
 

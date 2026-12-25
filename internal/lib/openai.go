@@ -496,11 +496,11 @@ func (s *OpenAIService) TTS(text, voice string) ([]byte, error) {
 }
 
 /**************************************************************************************
-* OCRImage sends an image to a vision-enabled OpenAI model via the Responses API and
+* ImageToText sends an image to a vision-enabled OpenAI model via the Responses API and
 * asks it to extract all readable text. The returned string is the extracted text
 * without commentary.
 **************************************************************************************/
-func (s *OpenAIService) OCRImage(imageData []byte, mimeType string) (string, error) {
+func (s *OpenAIService) ImageToText(imageData []byte, mimeType string) (string, error) {
 	if s.APIKey == "" {
 		return "", fmt.Errorf("OpenAI API key is not configured")
 	}
@@ -523,12 +523,12 @@ func (s *OpenAIService) OCRImage(imageData []byte, mimeType string) (string, err
 
 	payload, err := json.Marshal(reqBody)
 	if err != nil {
-		return "", fmt.Errorf("failed to marshal OCR request: %w", err)
+		return "", fmt.Errorf("failed to marshal image-to-text request: %w", err)
 	}
 
 	req, err := http.NewRequest(http.MethodPost, getOpenAIResponsesURL(), bytes.NewBuffer(payload))
 	if err != nil {
-		return "", fmt.Errorf("failed to create OCR request: %w", err)
+		return "", fmt.Errorf("failed to create image-to-text request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+s.APIKey)
@@ -536,21 +536,21 @@ func (s *OpenAIService) OCRImage(imageData []byte, mimeType string) (string, err
 	client := &http.Client{Timeout: 120 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("failed to send OCR request: %w", err)
+		return "", fmt.Errorf("failed to send image-to-text request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", fmt.Errorf("failed to read OCR response: %w", err)
+		return "", fmt.Errorf("failed to read image-to-text response: %w", err)
 	}
 
 	text, err := extractResponseText(body)
 	if err != nil {
-		return "", fmt.Errorf("OCR failed: %w", err)
+		return "", fmt.Errorf("image-to-text failed: %w", err)
 	}
 	if text == "" {
-		return "", fmt.Errorf("OpenAI OCR returned no text output")
+		return "", fmt.Errorf("OpenAI image-to-text returned no text output")
 	}
 	return text, nil
 }

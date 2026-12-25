@@ -31,7 +31,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
   const [highlightError, setHighlightError] = useState("");
   const [highlightsLoading, setHighlightsLoading] = useState(true);
   const input = useRef(null);
-  const ocrRequest = useRef(null);
+  const imageToTextRequest = useRef(null);
   const listRef = useRef(null);
   const path = `/books/${bookId}/excerpts`;
 
@@ -49,7 +49,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
   useEffect(() => {
     const controller = new AbortController();
     load(controller.signal);
-    return () => { controller.abort(); ocrRequest.current?.abort(); };
+    return () => { controller.abort(); imageToTextRequest.current?.abort(); };
   }, [load]);
   useEffect(() => {
     const controller = new AbortController();
@@ -163,7 +163,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
     }
     if (content.trim() && !window.confirm("Replace the current draft with text from this photo?")) return;
     const controller = new AbortController();
-    ocrRequest.current = controller;
+    imageToTextRequest.current = controller;
     setPhotoPreview(URL.createObjectURL(file));
     setPhotoReading(true);
     setBusy("Preparing photo…");
@@ -173,7 +173,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
       setBusy("Reading photo with AI…");
       const body = new FormData();
       body.append("file", prepared);
-      const result = await libraryRequest(`${path}/ocr`, { method: "POST", body, signal: controller.signal });
+      const result = await libraryRequest(`${path}/image-to-text`, { method: "POST", body, signal: controller.signal });
       setContent(result.text);
       setPageReference(result.pageReference ?? "");
       clearPhoto();
@@ -182,7 +182,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
       if (err.name !== "AbortError") setError(err.message);
     } finally {
       if (!controller.signal.aborted) {
-        ocrRequest.current = null;
+        imageToTextRequest.current = null;
         setBusy("");
         setPhotoReading(false);
       }
