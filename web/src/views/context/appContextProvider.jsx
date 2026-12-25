@@ -3,7 +3,7 @@ import { initialAppData, AppContext } from "./appContext";
 import { useContext, useEffect, useState, useCallback, useRef } from "react";
 import update from "immutability-helper";
 import { Toast } from "@ds";
-import { playNotificationSound, getPrimaryAuthToken, getAuthToken, AUTH_TOKEN_KEY, VICARIOUS_AUTH_TOKEN_KEY } from "@utils";
+import { playNotificationSound, getPrimaryAuthToken, getAuthToken, clearLibraryImages, AUTH_TOKEN_KEY, VICARIOUS_AUTH_TOKEN_KEY } from "@utils";
 import { refreshGardenTags } from "../../utils/gardenCatalog";
 
 const decodeToken = (token) => {
@@ -197,6 +197,7 @@ export const AppContextProvider = (props) => {
   function logout() {
     localStorage.removeItem(AUTH_TOKEN_KEY);
     localStorage.removeItem(VICARIOUS_AUTH_TOKEN_KEY);
+    clearLibraryImages();
     notificationCursor.current = { token: null, latestId: null, request: 0, applied: 0 };
     setUnreadNotifications(0);
     setState((prevState) =>
