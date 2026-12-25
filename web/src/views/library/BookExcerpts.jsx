@@ -213,6 +213,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
       if (busy || (entryMode && (content.trim() || pageReference.trim() || photoPreview || highlightId) && !window.confirm("Discard your current excerpt draft?"))) return;
       reset();
       setEntryMode("automatic");
+      input.current?.click();
     },
   }));
 
@@ -222,6 +223,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
 
   return <section aria-label='Excerpts' className='space-y-5'>
     <input type='search' aria-label='Search quotes' placeholder='Search quotes…' value={search} onChange={(event) => setSearch(event.target.value)} className={libraryControl} />
+    <input ref={input} type='file' accept='image/jpeg,image/png' className='sr-only' aria-label='Upload excerpt photo' disabled={!!busy} onChange={(event) => { extract(event.target.files?.[0]); event.target.value = ""; }} />
 
     {entryMode ? (
       <div className='space-y-4 rounded-xl border border-dr-border bg-dr-surface p-4'>
@@ -234,7 +236,6 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
           <div className='space-y-3'>
             {busy && <p role='status' className='text-sm text-dr-text-muted'>{busy}</p>}
             <div className='flex flex-wrap items-center gap-2'>
-              <input ref={input} type='file' accept='image/jpeg,image/png' className='sr-only' aria-label='Upload excerpt photo' disabled={!!busy} onChange={(event) => { extract(event.target.files?.[0]); event.target.value = ""; }} />
               {photoPreview && (
                 <div className='relative h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-dr-border bg-dr-surface'>
                   <img src={photoPreview} alt='Excerpt photo' className={`h-full w-full object-cover ${photoReading ? "animate-pulse" : ""}`} />
