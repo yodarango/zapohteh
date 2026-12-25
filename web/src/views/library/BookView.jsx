@@ -14,6 +14,7 @@ import { BookPageDetails } from "./BookPageDetails";
 import { BookProgressEditor } from "./BookProgressEditor";
 import { BookListPicker, InlineBookField, iconButton, useBookPageEditor } from "./BookPageEditor";
 import { BookExcerpts } from "./BookExcerpts";
+import { ReadingMode } from "./ReadingMode";
 import { LibraryDialog } from "./LibraryDialog";
 import { categoryPath, libraryRequest } from "./libraryApi";
 import { GardenBacklinks } from "../../components/GardenBacklinks";
@@ -31,6 +32,7 @@ export function LibraryBookView() {
   const [error, setError] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [readingModeOpen, setReadingModeOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [tab, setTab] = useState("summary");
@@ -125,6 +127,17 @@ export function LibraryBookView() {
   useEffect(() => {
     if (book?.reviewRequired) setReviewOpen(true);
   }, [book?.id, book?.reviewRequired]);
+
+  const handleReadingPage = (page) => {
+    if (!Number.isInteger(page) || page < 0) return;
+    const total = book.totalPages > 0 ? book.totalPages : 800;
+    const next = Math.max(0, Math.min(total, page));
+    editor.change(
+      { currentPage: next, ...(book.totalPages > 0 ? {} : { totalPages: total }) },
+      false,
+      2000,
+    );
+  };
 
   // Report the book title/author to the header so it can render them with an
   // inline edit affordance next to the search bar.
@@ -283,7 +296,12 @@ export function LibraryBookView() {
                 Review
               </Button>
             ) : (
-              <CompletionButton kind='book' id={book.id} initialCompleted={book.isRead} initialStarted={book.readingStarted} />
+              <div className='flex shrink-0 items-center gap-2'>
+                <Button secondary type='button' onClick={() => setReadingModeOpen(true)}>
+                  Reading mode
+                </Button>
+                <CompletionButton kind='book' id={book.id} initialCompleted={book.isRead} initialStarted={book.readingStarted} />
+              </div>
             )}
           </header>
           {metaError && (
@@ -474,6 +492,13 @@ export function LibraryBookView() {
         </div>
       </main>
       <ChatWidget key={book.id} bookId={book.id} />
+      {readingModeOpen && !book.reviewRequired && (
+        <ReadingMode
+          book={book}
+          onPageChange={handleReadingPage}
+          onClose={() => setReadingModeOpen(false)}
+        />
+      )}
       {book.reviewRequired && reviewOpen && (
         <LibraryDialog title={`Review ${book.title}`} busy={busy} onClose={() => setReviewOpen(false)}>
           <div className='space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900'>

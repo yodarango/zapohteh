@@ -1,0 +1,543 @@
+/* eslint-disable react/prop-types */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button, Portal, Select, Tabs, TabItem, TabContent } from "@ds";
+import { API_GET_HIGHLIGHTS, API_NOTE_IMAGE_TO_TEXT, getLayerZIndex } from "@constants";
+import { authHeaders } from "@utils";
+import { useAppContext } from "@views/context/appContextProvider";
+import { LibraryImage } from "./LibraryImage";
+import { libraryRequest } from "./libraryApi";
+import { prepareBookCover } from "./prepareBookCover";
+
+const READ_ACTIONS = [
+  { id: "note", label: "Note", icon: "document-text-outline" },
+  { id: "excerpt", label: "Excerpt", icon: "bookmark-outline" },
+  { id: "excerptNote", label: "Excerpt note", icon: "chatbox-ellipses-outline" },
+];
+
+const iconButton =
+  "flex h-10 w-10 items-center justify-center rounded-full text-2xl transition hover:bg-dr-accent-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent disabled:opacity-40";
+
+// Transcribes and corrects a photographed note without saving it. This shares the
+// same server endpoint as the note panel's photo button.
+async function noteImageToText(file) {
+  const prepared = await prepareBookCover(file);
+  const body = new FormData();
+  body.append("file", prepared);
+  const response = await fetch(API_NOTE_IMAGE_TO_TEXT, {
+    method: "POST",
+    headers: authHeaders(null),
+    body,
+  });
+  const result = await response.json();
+  if (
+    !response.ok ||
+    !result.success ||
+    result.error ||
+    result.errors ||
+    typeof result.data?.text !== "string"
+  ) {
+    throw new Error(result.error || result.errors || "Could not read the note photo");
+  }
+  return result.data.text;
+}
+
+function excerptLabel(item) {
+  const reference = item.pageReference ? `${item.pageReference} · ` : "";
+  const text = String(item.content || "").replace(/\s+/g, " ").trim().slice(0, 48);
+  return `${reference}${text || "Excerpt"}`;
+}
+
+function CapturePanel({ bookId, action, highlights, colorsError, excerpts, excerptsLoading, excerptsError, onClose, onSaved }) {
+  const { showToast } = useAppContext();
+  const [tab, setTab] = useState(0);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [color, setColor] = useState("");
+  const [excerptId, setExcerptId] = useState("");
+  const [content, setContent] = useState("");
+  const [pageReference, setPageReference] = useState("");
+  const fileRef = useRef(null);
+
+  const colorOptions = useMemo(() => {
+    const seen = new Set();
+    const options = [];
+    for (const highlight of highlights || []) {
+      if (!highlight?.color || seen.has(highlight.color)) continue;
+      seen.add(highlight.color);
+      options.push({
+        value: highlight.color,
+        label: highlight.label || highlight.color,
+        color: highlight.color,
+      });
+    }
+    return options;
+  }, [highlights]);
+
+  const excerptOptions = useMemo(
+    () =>
+      (excerpts || []).map((item) => ({
+        value: String(item.id),
+        label: excerptLabel(item),
+      })),
+    [excerpts],
+  );
+
+  // Default the excerpt note to the latest excerpt (the list is newest first).
+  useEffect(() => {
+    if (!excerpts?.length) return;
+    setExcerptId((current) => current || String(excerpts[0].id));
+  }, [excerpts]);
+
+  const title = action === "note" ? "Book note" : action === "excerpt" ? "Excerpt" : "Excerpt note";
+  const needsColor = action === "note";
+  const needsExcerpt = action === "excerptNote";
+
+  const runAutomatic = async (file) => {
+    if (busy || !file) return;
+    if (!["image/jpeg", "image/png"].includes(file.type) || !file.size) {
+      setError("Choose a nonempty JPEG or PNG photograph. Export HEIC photos as JPEG first.");
+      return;
+    }
+    if (needsColor && !color) {
+      setError("Choose a note color first.");
+      return;
+    }
+    if (needsExcerpt && !excerptId) {
+      setError("Choose an excerpt first.");
+      return;
+    }
+    setError("");
+    try {
+      if (action === "note") {
+        setBusy("Reading note with AI…");
+        const text = await noteImageToText(file);
+        setBusy("Saving note…");
+        await libraryRequest(`/books/${bookId}/notes`, {
+          method: "POST",
+          body: JSON.stringify({ body: text, color, comment: "", isPrivate: false }),
+        });
+        showToast({ type: "success", message: "Note saved" });
+      } else if (action === "excerpt") {
+        setBusy("Reading excerpt with AI…");
+        const prepared = await prepareBookCover(file);
+        const reading = new FormData();
+        reading.append("file", prepared);
+        const result = await libraryRequest(`/books/${bookId}/excerpts/image-to-text`, {
+          method: "POST",
+          body: reading,
+        });
+        setBusy("Saving excerpt…");
+        const saveBody = new FormData();
+        saveBody.append("file", prepared);
+        saveBody.append("content", result.text || "");
+        saveBody.append("pageReference", result.pageReference || "");
+        await libraryRequest(`/books/${bookId}/excerpts`, { method: "POST", body: saveBody });
+        showToast({ type: "success", message: "Excerpt saved" });
+        onSaved();
+      } else {
+        setBusy("Reading note with AI…");
+        const text = await noteImageToText(file);
+        setBusy("Saving excerpt note…");
+        await libraryRequest(`/books/${bookId}/excerpts/${excerptId}/comment`, {
+          method: "PUT",
+          body: JSON.stringify({ comment: text }),
+        });
+        showToast({ type: "success", message: "Excerpt note saved" });
+        onSaved();
+      }
+      onClose();
+    } catch (err) {
+      setError(err.message || "Could not process the photo");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const runManual = async () => {
+    if (busy) return;
+    setError("");
+    if (needsColor && !color) {
+      setError("Choose a note color first.");
+      return;
+    }
+    if (needsExcerpt && !excerptId) {
+      setError("Choose an excerpt first.");
+      return;
+    }
+    if (!content.trim()) {
+      setError(action === "excerpt" ? "Write an excerpt first." : "Write a note first.");
+      return;
+    }
+    try {
+      if (action === "note") {
+        setBusy("Saving note…");
+        await libraryRequest(`/books/${bookId}/notes`, {
+          method: "POST",
+          body: JSON.stringify({ body: content.trim(), color, comment: "", isPrivate: false }),
+        });
+        showToast({ type: "success", message: "Note saved" });
+      } else if (action === "excerpt") {
+        setBusy("Saving excerpt…");
+        await libraryRequest(`/books/${bookId}/excerpts`, {
+          method: "POST",
+          body: JSON.stringify({ content: content.trim(), pageReference: pageReference.trim() }),
+        });
+        showToast({ type: "success", message: "Excerpt saved" });
+        onSaved();
+      } else {
+        setBusy("Saving excerpt note…");
+        await libraryRequest(`/books/${bookId}/excerpts/${excerptId}/comment`, {
+          method: "PUT",
+          body: JSON.stringify({ comment: content.trim() }),
+        });
+        showToast({ type: "success", message: "Excerpt note saved" });
+        onSaved();
+      }
+      onClose();
+    } catch (err) {
+      setError(err.message || "Could not save");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const canSubmitPhoto =
+    !busy && (!needsColor || !!color) && (!needsExcerpt || !!excerptId);
+
+  const automatic = (
+    <div className='space-y-4'>
+      {needsColor && (
+        <Select
+          label='Note color (required)'
+          placeholder='Choose a note color'
+          value={color}
+          onChange={setColor}
+          disabled={!!busy || !colorOptions.length}
+          options={colorOptions}
+          aria-label='Note color'
+        />
+      )}
+      {needsColor && !colorOptions.length && (
+        <p className='text-xs text-dr-text-muted'>
+          {colorsError || "No note colors yet. Create highlight colors on the Highlights page first."}
+        </p>
+      )}
+      {needsExcerpt && (
+        <Select
+          label='Excerpt'
+          placeholder={excerptsLoading ? "Loading excerpts…" : "Choose an excerpt"}
+          value={excerptId}
+          onChange={setExcerptId}
+          disabled={!!busy || excerptsLoading || !excerptOptions.length}
+          options={excerptOptions}
+          aria-label='Excerpt'
+        />
+      )}
+      {needsExcerpt && !excerptsLoading && !excerptOptions.length && (
+        <p className='text-xs text-dr-text-muted'>
+          {excerptsError || "No excerpts yet. Add an excerpt first."}
+        </p>
+      )}
+      <div className='flex flex-col items-center gap-3 rounded-xl border border-dashed border-dr-border p-5'>
+        <input
+          ref={fileRef}
+          type='file'
+          accept='image/jpeg,image/png'
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) runAutomatic(file);
+          }}
+        />
+        <button
+          type='button'
+          disabled={!canSubmitPhoto}
+          onClick={() => fileRef.current?.click()}
+          title='Add from photo'
+          className='flex h-24 w-24 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-dr-border bg-dr-bg text-dr-text-muted transition-colors hover:border-dr-accent hover:text-dr-accent disabled:opacity-50'
+        >
+          <ion-icon
+            name={busy ? "sync-outline" : "camera-outline"}
+            className={`text-2xl ${busy ? "animate-spin" : ""}`}
+            aria-hidden='true'
+          />
+          <span className={`px-1 text-center text-[10px] leading-tight ${busy ? "animate-pulse" : ""}`}>
+            {busy || "Add from photo"}
+          </span>
+        </button>
+        <p className='text-center text-xs text-dr-text-muted'>
+          The photo is read by AI and the result is saved automatically. The photo is used only
+          for reading and is not kept unless it is an excerpt.
+        </p>
+      </div>
+    </div>
+  );
+
+  const manual = (
+    <div className='space-y-4'>
+      {needsColor && (
+        <Select
+          label='Note color (required)'
+          placeholder='Choose a note color'
+          value={color}
+          onChange={setColor}
+          disabled={!!busy || !colorOptions.length}
+          options={colorOptions}
+          aria-label='Note color'
+        />
+      )}
+      {needsColor && !colorOptions.length && (
+        <p className='text-xs text-dr-text-muted'>
+          {colorsError || "No note colors yet. Create highlight colors on the Highlights page first."}
+        </p>
+      )}
+      {needsExcerpt && (
+        <Select
+          label='Excerpt'
+          placeholder={excerptsLoading ? "Loading excerpts…" : "Choose an excerpt"}
+          value={excerptId}
+          onChange={setExcerptId}
+          disabled={!!busy || excerptsLoading || !excerptOptions.length}
+          options={excerptOptions}
+          aria-label='Excerpt'
+        />
+      )}
+      <label className='flex flex-col gap-1.5 text-sm font-medium'>
+        {action === "excerpt" ? "Excerpt" : "Note"}
+        <textarea
+          required
+          maxLength={10000}
+          rows={4}
+          value={content}
+          onChange={(event) => setContent(event.target.value)}
+          disabled={!!busy}
+          placeholder={action === "excerpt" ? "Write an excerpt…" : "Write your note…"}
+          className='w-full resize-y rounded-xl border border-dr-border bg-dr-surface px-3 py-2.5 text-sm text-dr-text outline-none focus:border-dr-accent focus:ring-2 focus:ring-dr-accent/20 disabled:opacity-50'
+        />
+      </label>
+      {action === "excerpt" && (
+        <label className='flex flex-col gap-1.5 text-sm font-medium'>
+          Page or location (optional)
+          <input
+            maxLength={100}
+            value={pageReference}
+            onChange={(event) => setPageReference(event.target.value)}
+            disabled={!!busy}
+            placeholder='e.g. page 42'
+            className='w-full rounded-xl border border-dr-border bg-dr-surface px-3 py-2.5 text-sm text-dr-text outline-none focus:border-dr-accent focus:ring-2 focus:ring-dr-accent/20 disabled:opacity-50'
+          />
+        </label>
+      )}
+      <Button primary type='button' disabled={!!busy || !content.trim()} onClick={runManual} className='w-full'>
+        {busy ? busy : "Save"}
+      </Button>
+    </div>
+  );
+
+  return (
+    <Portal>
+      <div
+        className='fixed inset-0 flex items-end justify-center sm:items-center'
+        style={{ zIndex: getLayerZIndex("nestedModal") }}
+      >
+        <div
+          className='absolute inset-0 bg-black/50'
+          onClick={() => {
+            if (!busy) onClose();
+          }}
+          aria-hidden='true'
+        />
+        <section
+          role='dialog'
+          aria-modal='true'
+          aria-label={title}
+          className='relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-dr-border bg-dr-surface p-5 text-dr-text shadow-xl sm:rounded-3xl'
+        >
+          <header className='mb-2 flex items-center justify-between gap-4'>
+            <h2 className='text-lg font-bold'>{title}</h2>
+            <button type='button' onClick={onClose} disabled={!!busy} aria-label='Close' className={iconButton}>
+              <ion-icon name='close-outline' aria-hidden='true' />
+            </button>
+          </header>
+          <Tabs aria-label={`${title} entry method`} activeIndex={tab} onChange={setTab} compact>
+            <TabItem>Automatic</TabItem>
+            <TabItem>Manual</TabItem>
+            <TabContent>{automatic}</TabContent>
+            <TabContent>{manual}</TabContent>
+          </Tabs>
+          {error && (
+            <p role='alert' className='mt-2 rounded-xl bg-dr-danger/10 p-3 text-sm text-dr-danger'>
+              {error}
+            </p>
+          )}
+        </section>
+      </div>
+    </Portal>
+  );
+}
+export function ReadingMode({ book, onPageChange, onClose }) {
+  const [action, setAction] = useState(null);
+  const [page, setPage] = useState(String(book?.currentPage ?? ""));
+  const [highlights, setHighlights] = useState([]);
+  const [highlightsError, setHighlightsError] = useState("");
+  const [excerpts, setExcerpts] = useState(null);
+  const [excerptsLoading, setExcerptsLoading] = useState(false);
+  const [excerptsError, setExcerptsError] = useState("");
+
+  useEffect(() => {
+    setPage(String(book?.currentPage ?? ""));
+  }, [book?.currentPage]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const response = await fetch(API_GET_HIGHLIGHTS, {
+          headers: authHeaders(),
+          signal: controller.signal,
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success || !Array.isArray(result.data)) {
+          throw new Error("Could not load note colors");
+        }
+        setHighlights(result.data);
+      } catch (err) {
+        if (err.name !== "AbortError") setHighlightsError(err.message || "Could not load note colors");
+      }
+    })();
+    return () => controller.abort();
+  }, []);
+
+  // Load excerpts only when the excerpt-note action needs them.
+  useEffect(() => {
+    if (action !== "excerptNote" || excerpts !== null) return undefined;
+    const controller = new AbortController();
+    setExcerptsLoading(true);
+    setExcerptsError("");
+    libraryRequest(`/books/${book.id}/excerpts`, { signal: controller.signal })
+      .then((data) => setExcerpts(Array.isArray(data) ? data : []))
+      .catch((err) => {
+        if (err.name !== "AbortError") setExcerptsError(err.message || "Could not load excerpts");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setExcerptsLoading(false);
+      });
+    return () => controller.abort();
+  }, [action, excerpts, book.id]);
+
+  const refreshExcerpts = useCallback(() => {
+    libraryRequest(`/books/${book.id}/excerpts`)
+      .then((data) => setExcerpts(Array.isArray(data) ? data : []))
+      .catch(() => {});
+  }, [book.id]);
+
+  useEffect(() => {
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, []);
+
+  const commitPage = () => {
+    const value = Number(page);
+    if (!Number.isInteger(value) || value < 0) {
+      setPage(String(book?.currentPage ?? ""));
+      return;
+    }
+    onPageChange?.(value);
+  };
+
+  return (
+    <Portal>
+      <div
+        className='fixed inset-0 overflow-y-auto bg-dr-bg text-dr-text'
+        style={{ zIndex: getLayerZIndex("modal") }}
+      >
+        <div className='mx-auto flex min-h-full w-full max-w-md flex-col px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]'>
+          <header className='flex items-center justify-between'>
+            <p className='text-[10px] font-bold uppercase tracking-[0.22em] text-dr-text-muted'>
+              Reading mode
+            </p>
+            <button type='button' onClick={onClose} aria-label='Close reading mode' className={iconButton}>
+              <ion-icon name='close-outline' aria-hidden='true' />
+            </button>
+          </header>
+
+          <div className='mx-auto mt-4 w-full max-w-[200px]'>
+            <LibraryImage
+              id={book?.coverImageId}
+              alt={`Cover of ${book?.title || "book"}`}
+              className='aspect-[2/3] w-full rounded-2xl bg-dr-surface shadow-lg'
+            />
+          </div>
+
+          <h1
+            className='mt-5 truncate whitespace-nowrap text-center text-2xl font-bold leading-tight'
+            title={book?.title}
+          >
+            {book?.title}
+          </h1>
+          <p className='mt-1 truncate text-center text-sm text-dr-text-muted' title={book?.author}>
+            {book?.author}
+          </p>
+
+          <label className='mt-6 flex items-center justify-between gap-3 rounded-2xl border border-dr-border bg-dr-surface p-4'>
+            <span className='text-sm font-semibold'>Page</span>
+            <span className='flex items-baseline gap-1'>
+              <input
+                type='number'
+                inputMode='numeric'
+                min='0'
+                value={page}
+                onChange={(event) => setPage(event.target.value)}
+                onBlur={commitPage}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    event.currentTarget.blur();
+                  }
+                }}
+                aria-label='Current page'
+                className='w-24 rounded-xl border border-dr-border bg-dr-bg px-3 py-2 text-right text-lg font-semibold tabular-nums outline-none focus:border-dr-accent'
+              />
+              {book?.totalPages > 0 && (
+                <span className='text-sm tabular-nums text-dr-text-muted'>/ {book.totalPages}</span>
+              )}
+            </span>
+          </label>
+
+          <div className='mt-auto grid grid-cols-3 gap-3 pt-6'>
+            {READ_ACTIONS.map((item) => (
+              <button
+                key={item.id}
+                type='button'
+                onClick={() => setAction(item.id)}
+                className='flex min-h-20 flex-col items-center justify-center gap-2 rounded-2xl border border-dr-border bg-dr-surface px-2 text-sm font-semibold text-dr-text transition-colors hover:bg-dr-surface-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent'
+              >
+                <ion-icon name={item.icon} className='text-2xl text-dr-accent' aria-hidden='true' />
+                <span className='text-center leading-tight'>{item.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {action && (
+        <CapturePanel
+          key={action}
+          bookId={book.id}
+          action={action}
+          highlights={highlights}
+          colorsError={highlightsError}
+          excerpts={excerpts}
+          excerptsLoading={excerptsLoading}
+          excerptsError={excerptsError}
+          onClose={() => setAction(null)}
+          onSaved={refreshExcerpts}
+        />
+      )}
+    </Portal>
+  );
+}
