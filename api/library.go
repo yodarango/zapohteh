@@ -1249,6 +1249,9 @@ func LibraryImageHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", contentType)
+		// A known length lets the proxy in front of this server forward the body
+		// without chunked framing.
+		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Write(data)
 		return

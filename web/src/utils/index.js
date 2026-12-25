@@ -12,3 +12,12 @@ export {
   VICARIOUS_AUTH_TOKEN_KEY,
 } from "./authHeaders";
 export { initSounds, playToastSound, playNotificationSound } from "./sounds";
+export {
+  cachedLibraryImage,
+  clearLibraryImages,
+  hideLibraryImage,
+  loadLibraryImage,
+  releaseLibraryImage,
+  showLibraryImage,
+  wantLibraryImage,
+} from "./libraryImages";
