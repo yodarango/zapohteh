@@ -61,6 +61,7 @@ import { indexVirtualWords } from "./virtualWords";
 import { GardenNoteInput } from "../../components/GardenNoteInput";
 import { GardenText } from "../../components/GardenText";
 import { GardenBacklinks } from "../../components/GardenBacklinks";
+import { NotePhotoButton } from "../../components/NotePhotoButton";
 import { findHighlightMatches } from "./highlightMatches";
 import { findHighlightById, removeHighlightById, replaceHighlightById } from "./highlightIdentity";
 import { ChatWidget } from "./ChatWidget";
@@ -2168,6 +2169,9 @@ export const LearnView = () => {
                         </button>
                       );
                     })}
+                  </div>
+                  <div className='flex items-center justify-end'>
+                    <NotePhotoButton onText={setHighlightNote} className='flex items-center gap-1.5 text-xs font-medium text-dr-accent disabled:opacity-50' label='Add from photo' />
                   </div>
                   <GardenNoteInput
                     value={highlightNote}

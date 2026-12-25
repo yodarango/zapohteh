@@ -14,6 +14,7 @@ import {
 import { GardenNoteInput } from '../../components/GardenNoteInput';
 import { GardenText } from '../../components/GardenText';
 import { GardenBacklinks } from '../../components/GardenBacklinks';
+import { NotePhotoButton } from '../../components/NotePhotoButton';
 import { Tabs, TabItem } from '@ds';
 import { authHeaders } from '@utils';
 import { noteColorStyle } from '../../utils/noteColor';
@@ -144,10 +145,10 @@ export const NotesPanel = ({ topic, bookId, audibleId, searchNoteId }) => {
     };
   }, [collectionURL, showToast]);
 
-  const createNote = async () => {
+  const createNote = async (body = '') => {
     if (creating || loading) return;
     setCreating(true);
-    const newNote = { body: '', color: newColor, comment: '', isPrivate: newPrivate };
+    const newNote = { body, color: newColor, comment: '', isPrivate: newPrivate };
     const temporaryId = `pending-${Date.now()}-${Math.random()}`;
     const now = new Date().toISOString();
     confirmedRef.current.set(temporaryId, newNote);
@@ -354,15 +355,24 @@ export const NotesPanel = ({ topic, bookId, audibleId, searchNoteId }) => {
             {correctingAll ? 'Correcting…' : 'Correct all'}
           </button>
         )}
-        <button
-          type='button'
-          onClick={() => setChoosingColor((value) => !value)}
-          disabled={loading}
-          className='ml-auto flex items-center justify-end gap-2 text-sm font-medium text-dr-accent disabled:opacity-50'
-        >
-          <ion-icon name='add-outline' className='text-lg'></ion-icon>
-          Add note
-        </button>
+        <div className='ml-auto flex items-center justify-end gap-2'>
+          <NotePhotoButton
+            onText={(text) => createNote(text)}
+            disabled={creating || loading}
+            className='flex items-center gap-2 text-sm font-medium text-dr-accent disabled:opacity-50'
+            title='Add note from photo'
+            label='Photo'
+          />
+          <button
+            type='button'
+            onClick={() => setChoosingColor((value) => !value)}
+            disabled={loading}
+            className='flex items-center justify-end gap-2 text-sm font-medium text-dr-accent disabled:opacity-50'
+          >
+            <ion-icon name='add-outline' className='text-lg'></ion-icon>
+            Add note
+          </button>
+        </div>
       </div>
 
       {choosingColor && <div className='space-y-3 rounded-xl border border-dr-border bg-dr-surface p-3'>
@@ -383,7 +393,7 @@ export const NotesPanel = ({ topic, bookId, audibleId, searchNoteId }) => {
         {!highlights.length && <p className='text-xs text-dr-text-muted'>Create colors on the Highlights page, or use the default.</p>}
         <div className='flex justify-end gap-3 text-sm'>
           <button type='button' onClick={() => { setChoosingColor(false); setNewPrivate(false); }} disabled={creating}>Cancel</button>
-          <button type='button' onClick={createNote} disabled={creating || loading} className='font-semibold text-dr-accent disabled:opacity-50'>{creating ? 'Adding…' : 'Add note'}</button>
+          <button type='button' onClick={() => createNote()} disabled={creating || loading} className='font-semibold text-dr-accent disabled:opacity-50'>{creating ? 'Adding…' : 'Add note'}</button>
         </div>
       </div>}
 

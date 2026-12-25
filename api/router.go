@@ -192,6 +192,7 @@ func Router() http.Handler {
 	mux.HandleFunc(constants.ROUTE_PUT_NOTES, models.Authenticate(UpdateNoteHandler))
 	mux.HandleFunc(constants.ROUTE_DELETE_NOTES, models.Authenticate(DeleteNoteHandler))
 	mux.HandleFunc("POST /api/notes/correct", models.Authenticate(CorrectNoteHandler))
+	mux.HandleFunc("POST /api/notes/ocr", models.Authenticate(NoteOCRHandler))
 
 	// audible notes
 	mux.HandleFunc("GET /api/audibles/{id}/notes", models.Authenticate(AudibleNotesHandler))

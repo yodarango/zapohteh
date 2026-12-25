@@ -10,6 +10,7 @@ import { prepareBookCover } from "./prepareBookCover";
 import { GardenNoteInput } from "../../components/GardenNoteInput";
 import { GardenText } from "../../components/GardenText";
 import { GardenBacklinks } from "../../components/GardenBacklinks";
+import { NotePhotoButton } from "../../components/NotePhotoButton";
 
 export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcerptId }) {
   const [excerpts, setExcerpts] = useState([]);
@@ -174,6 +175,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
       body.append("file", prepared);
       const result = await libraryRequest(`${path}/ocr`, { method: "POST", body, signal: controller.signal });
       setContent(result.text);
+      setPageReference(result.pageReference ?? "");
       setPhoto(prepared);
       setEntryMode("manual");
     } catch (err) {
@@ -305,6 +307,9 @@ function ExcerptCard({ item, path, selected, busy, onEdit, onDelete, onTogglePri
     <blockquote className='research-content min-w-0 flex-1 break-words p-4 text-sm leading-6'><GardenText text={item.content} owner markdown breaks /></blockquote>
     <footer className='border-t border-current/20 px-3 py-2'>
       {editingComment ? <div className='space-y-2'>
+        <div className='flex items-center justify-end'>
+          <NotePhotoButton onText={setComment} disabled={saving} className='flex items-center gap-1.5 text-xs font-medium text-inherit disabled:opacity-50' label='Add from photo' />
+        </div>
         <GardenNoteInput autoFocus aria-label='Excerpt comment' maxLength={10000} rows={2} disabled={saving} value={comment} onChange={setComment} placeholder='Add a comment…' className='w-full resize-y border-0 bg-transparent p-0 text-sm italic text-inherit opacity-70 outline-none focus:ring-0' />
         {error && <p role='alert' className='text-sm font-medium'>{error}</p>}
         <div className='flex justify-end gap-3 text-xs font-semibold'><button type='button' disabled={saving} onClick={() => { setComment(item.comment || ""); setError(""); setEditingComment(false); }}>Cancel</button><button type='button' disabled={saving} onClick={saveComment}>{saving ? "Saving…" : "Save"}</button></div>

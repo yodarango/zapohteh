@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, Modal, Tooltip } from "@ds";
 import { GardenNoteInput } from "../../components/GardenNoteInput";
+import { NotePhotoButton } from "../../components/NotePhotoButton";
 import { indexVirtualWords } from "./virtualWords";
 
 function wordAtPoint(index, x, y) {
@@ -149,6 +150,9 @@ export function TouchHighlighter({ readerRef, active, color, saving, onSave, onC
     </div>}
     <Modal open={noteOpen} onClose={() => { if (!saving) { setNoteOpen(false); setMessage(""); } }} title='Highlight note' closeOnBackdropClick={!saving} showCloseButton={!saving}>
       <div className='flex flex-col gap-4'>
+        <div className='flex items-center justify-end'>
+          <NotePhotoButton onText={setNote} disabled={saving} className='flex items-center gap-1.5 text-xs font-medium text-dr-accent disabled:opacity-50' label='Add from photo' />
+        </div>
         <GardenNoteInput value={note} onChange={setNote} aria-label='Highlight note' placeholder='Add a note (optional)...' minHeight={150} maxHeight={400} autoFocus className='w-full resize-y rounded-xl border border-dr-border bg-dr-surface p-3 text-dr-text' />
         {message && <p role='alert' className='text-sm text-dr-danger'>{message}</p>}
         <div className='flex items-center justify-between gap-2'>

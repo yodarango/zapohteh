@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -11,7 +10,6 @@ import (
 	"mime"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -377,9 +375,6 @@ func librarySaveExcerptPhoto(w http.ResponseWriter, r *http.Request, bookID int6
 	sendJobResponse(w, 200, map[string]int64{"id": id}, "")
 }
 
-// OCR uses the same local Tesseract engine as the PDF importer. Images are
-// validated and decoded before being passed on stdin. The draft is not stored here;
-// the client sends the photo again when the excerpt is saved.
 // LibraryExcerptCommentHandler updates only the comment, independently of quote edits.
 func LibraryExcerptCommentHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -442,6 +437,9 @@ func LibraryExcerptCommentHandler(w http.ResponseWriter, r *http.Request) {
 	sendJobResponse(w, 200, map[string]string{"comment": *input.Comment}, "")
 }
 
+// LibraryExcerptOCRHandler sends a validated excerpt photo to the AI vision
+// model, which returns the highlighted passage and its page number. The draft is
+// not stored here; the client sends the photo again when the excerpt is saved.
 func LibraryExcerptOCRHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if _, ok := libraryExcerptBook(w, r); !ok {
@@ -458,10 +456,6 @@ func LibraryExcerptOCRHandler(w http.ResponseWriter, r *http.Request) {
 		defer func() { <-libraryOCRSlots }()
 	default:
 		sendJobResponse(w, 429, nil, "Image text extraction is busy; please try again")
-		return
-	}
-	if _, err := exec.LookPath("tesseract"); err != nil {
-		sendJobResponse(w, 503, nil, "Image text extraction is unavailable; install Tesseract with English language data or enter the excerpt manually")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 11<<20)
@@ -489,27 +483,22 @@ func LibraryExcerptOCRHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 400, nil, err.Error())
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "tesseract", "stdin", "stdout", "-l", "eng", "--psm", "3")
-	cmd.Stdin = bytes.NewReader(data)
-	output, err := cmd.Output()
+	extraction, err := lib.NewOpenAIService().ExtractExcerptPhoto(r.Context(), data, "image/png")
 	if err != nil {
-		if ctx.Err() != nil {
-			sendJobResponse(w, 504, nil, "Image text extraction timed out or was cancelled")
-		} else {
-			sendJobResponse(w, 502, nil, "Could not extract text; check that Tesseract English data is installed or enter the excerpt manually")
-		}
+		sendJobResponse(w, 502, nil, err.Error())
 		return
 	}
-	text := strings.TrimSpace(string(output))
-	if !utf8.ValidString(text) || utf8.RuneCountInString(text) > 10000 || len(text) > 40000 {
+	if extraction.Text == "" || extraction.Page == "" {
+		sendJobResponse(w, 422, nil, "Could not find the highlighted text and page number in the photo; try a clearer photo or enter the excerpt manually")
+		return
+	}
+	if !utf8.ValidString(extraction.Text) || utf8.RuneCountInString(extraction.Text) > 10000 || len(extraction.Text) > 40000 {
 		sendJobResponse(w, 400, nil, "Extracted text is too long; photograph a smaller passage")
 		return
 	}
-	if text == "" {
-		sendJobResponse(w, 422, nil, "No text found; try a clearer, well-lit photo or enter the excerpt manually")
+	if utf8.RuneCountInString(extraction.Page) > 100 {
+		sendJobResponse(w, 400, nil, "Detected page number is too long")
 		return
 	}
-	sendJobResponse(w, 200, map[string]string{"text": text}, "")
+	sendJobResponse(w, 200, map[string]string{"text": extraction.Text, "pageReference": extraction.Page}, "")
 }

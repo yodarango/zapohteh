@@ -1,3 +1,4 @@
+/* eslint-disable react/prop-types */
 import { useState } from "react";
 import { ConfirmationModal, Modal, Button, TextArea } from "@ds";
 import {
@@ -11,6 +12,7 @@ import { findHighlightById, replaceHighlightById } from "../learn/highlightIdent
 import { GardenNoteInput } from "../../components/GardenNoteInput";
 import { GardenText } from "../../components/GardenText";
 import { GardenBacklinks } from "../../components/GardenBacklinks";
+import { NotePhotoButton } from "../../components/NotePhotoButton";
 
 const courseSaves = new Map();
 function queueCourseSave(course, operation) {
@@ -323,6 +325,9 @@ export const HighlightCard = ({
               })}
             </div>
           )}
+          <div className='flex items-center justify-end'>
+            <NotePhotoButton onText={setEditNote} className='flex items-center gap-1.5 text-xs font-medium text-dr-accent disabled:opacity-50' label='Add from photo' />
+          </div>
           <GardenNoteInput
             value={editNote}
             onChange={setEditNote}
