@@ -72,11 +72,14 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
   const isFilter = segment.trimStart().startsWith("@");
   const colon = segment.indexOf(":");
   const inKey = isFilter && (colon < 0 || cursor <= start + colon);
+  // When the current segment is empty (e.g. a just-focused, empty search bar),
+  // offer the full list of filter keys so a filter can be chosen immediately.
+  const showKeys = inKey || (!isFilter && segment.trim() === "");
   const activeKey = inKey ? null : (isFilter ? contentFilterKey(segment.slice(0, colon)) : null);
   const fragment = draft.slice(start, cursor).trim().toLocaleLowerCase();
   const keyFragment = isFilter ? fragment.replace(/^@/, "") : "";
   const valueFragment = !isFilter || inKey ? "" : normalized(segment.slice(colon + 1));
-  const keySuggestions = inKey
+  const keySuggestions = showKeys
     ? [...CONTENT_FILTER_KEYS.filter((key) => key !== "shelf" || shelves.length), ...(allowSort ? ["sort"] : [])].filter((key) => key.startsWith(keyFragment))
     : [];
   const chosenSortField = activeKey === "sort" && allowSort
@@ -134,7 +137,7 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
       }
     }
   }
-  const options = inKey
+  const options = showKeys
     ? keySuggestions.map((key) => ({ id: key, label: `@${key}:`, onSelect: () => selectKey(key) }))
     : valueOptions;
   const visibleOptions = focused && !dismissed ? options : [];
@@ -272,7 +275,7 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
       <div className='relative min-w-0 flex-1'>
         <Input ref={inputRef} style={{ paddingRight: "2.5rem" }} role='combobox' aria-label={label} aria-autocomplete='list' aria-expanded={visibleOptions.length > 0} aria-controls={visibleOptions.length ? listId : undefined} aria-activedescendant={visibleOptions.length ? `${listId}-${selectedIndex}` : undefined} value={draft} onChange={(event) => { updateCursor(event); queueCommit(event.target.value); }} onFocus={(event) => { setFocused(true); updateCursor(event); }} onBlur={() => setFocused(false)} onClick={updateCursor} onSelect={updateCursor} onKeyDown={onKeyDown} placeholder='@status: in progress, @author: a' />
         <button type='button' aria-label='How filters work' title='How filters work' onClick={() => setHelpOpen(true)} className='absolute right-2 top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-dr-text-muted transition-colors hover:bg-dr-surface-light hover:text-dr-accent'><ion-icon name='information-circle-outline' className='text-xl' aria-hidden='true' /></button>
-        {visibleOptions.length > 0 && <ul id={listId} role='listbox' aria-label={inKey ? "Available filter keys" : "Suggested filter values"} className='absolute left-0 right-0 top-full mt-1 max-h-60 overflow-y-auto rounded-xl border border-dr-border bg-dr-surface py-1 shadow-lg' style={{ zIndex: getLayerZIndex("overlay") }}>
+        {visibleOptions.length > 0 && <ul id={listId} role='listbox' aria-label={showKeys ? "Available filter keys" : "Suggested filter values"} className='absolute left-0 right-0 top-full mt-1 max-h-60 overflow-y-auto rounded-xl border border-dr-border bg-dr-surface py-1 shadow-lg' style={{ zIndex: getLayerZIndex("overlay") }}>
           {visibleOptions.map((option, index) => <li id={`${listId}-${index}`} key={option.id} role='option' aria-selected={index === selectedIndex} onMouseDown={(event) => event.preventDefault()} onMouseMove={() => setActiveIndex(index)} onClick={option.onSelect} className={`cursor-pointer px-4 py-2 text-sm ${index === selectedIndex || option.selected ? "bg-dr-accent-light text-dr-accent" : "text-dr-text hover:bg-dr-surface-light"}`}>{option.label}</li>)}
         </ul>}
       </div>
