@@ -38,28 +38,48 @@ export function LibraryBookView() {
   const [unsavedChapters, setUnsavedChapters] = useState(null);
   const excerptsRef = useRef(null);
   const detailsRef = useRef(null);
+  const loadedMetaRef = useRef({});
+  const loadingMetaRef = useRef(new Set());
+  const [metaLoading, setMetaLoading] = useState({});
+  const [metaError, setMetaError] = useState("");
 
   const load = useCallback(async (signal) => {
     setLoading(true);
     setError("");
     try {
-      const [meta, book] = await Promise.all([
-        libraryRequest("", { signal }),
-        libraryRequest(`/books/${id}`, { signal }),
-      ]);
-      setData({
-        categories: meta.categories || [],
-        lists: meta.lists || [],
-        shelves: meta.shelves || [],
-        icons: meta.icons || [],
+      const book = await libraryRequest(`/books/${id}`, { signal });
+      setData((current) => ({
+        categories: current?.categories || [],
+        lists: current?.lists || [],
+        shelves: current?.shelves || [],
         books: book?.book ? [book.book] : [],
-      });
+      }));
     } catch (err) {
       if (err.name !== "AbortError") setError(err.message);
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
   }, [id]);
+
+  // Lazily load a single library meta part (categories, lists, or shelves) the
+  // first time the matching edit UI needs it, and cache it for the rest of the
+  // session. The book page never needs the icons catalog.
+  const loadMetaPart = useCallback(async (part) => {
+    if (loadedMetaRef.current[part] || loadingMetaRef.current.has(part)) return;
+    loadingMetaRef.current.add(part);
+    setMetaLoading((current) => ({ ...current, [part]: true }));
+    try {
+      const result = await libraryRequest(`?parts=${part}`);
+      setData((current) => (current ? { ...current, [part]: result[part] || [] } : current));
+      loadedMetaRef.current[part] = true;
+    } catch (err) {
+      if (err.name !== "AbortError") setMetaError(err.message);
+    } finally {
+      loadingMetaRef.current.delete(part);
+      setMetaLoading((current) => ({ ...current, [part]: false }));
+    }
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
     load(controller.signal);
@@ -232,9 +252,9 @@ export function LibraryBookView() {
               <InlineBookField label='title' value={editor.draft?.title ?? book.title} onSave={(title) => editor.change({ title }, true)} disabled={book.reviewRequired} className='mt-2 text-3xl font-bold text-dr-text' />
               <InlineBookField label='author' value={editor.draft?.author ?? book.author} onSave={(author) => editor.change({ author }, true)} disabled={book.reviewRequired} className='mt-2 text-dr-text-muted' />
               <div className='mt-2 flex flex-wrap items-center gap-2'>
-                <BookListPicker lists={data.lists} selectedIds={editor.draft?.listIds || book.listIds} disabled={book.reviewRequired} onChange={(listIds) => editor.change({ listIds }, true)} />
+                <BookListPicker lists={data.lists} selectedIds={editor.draft?.listIds || book.listIds} disabled={book.reviewRequired} onChange={(listIds) => editor.change({ listIds }, true)} onOpen={() => loadMetaPart("lists")} loading={metaLoading.lists} />
                 {(editor.draft?.categoryIds || book.categoryIds).map((id) => data.categories.find((category) => category.id === id)).filter(Boolean).map((category) => <span key={category.id} title={categoryPath(category, data.categories)} className='inline-flex items-center gap-1.5 text-xs'><span aria-hidden='true' className='h-2.5 w-2.5 shrink-0 rounded-full' style={{ backgroundColor: category.color }} /><span>{category.name}</span></span>)}
-                {!book.reviewRequired && <button type='button' onClick={() => detailsRef.current?.openSubjects()} aria-label='Edit subjects' title='Edit subjects' className={iconButton}><ion-icon name='pencil-outline' aria-hidden='true' /></button>}
+                {!book.reviewRequired && <button type='button' onClick={() => { loadMetaPart("categories"); detailsRef.current?.openSubjects(); }} aria-label='Edit subjects' title='Edit subjects' className={iconButton}><ion-icon name='pencil-outline' aria-hidden='true' /></button>}
               </div>
               {!book.reviewRequired && <BookProgressEditor key={book.id} currentPage={editor.draft?.currentPage ?? book.currentPage} totalPages={editor.draft ? editor.draft.totalPages : book.totalPages} onChange={(progress) => editor.change(progress, false, 2000)} />}
               {!book.reviewRequired && <div className='mt-2'><ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} /></div>}
@@ -249,6 +269,12 @@ export function LibraryBookView() {
               <CompletionButton kind='book' id={book.id} />
             )}
           </header>
+          {metaError && (
+            <p role='alert' className='flex items-center justify-between gap-3 rounded-xl bg-dr-danger/10 p-3 text-sm text-dr-danger'>
+              {metaError}
+              <button type='button' aria-label='Dismiss' onClick={() => setMetaError("")} className={iconButton}><ion-icon name='close-outline' aria-hidden='true' /></button>
+            </p>
+          )}
           <div className='grid min-w-0 gap-5 sm:grid-cols-[8rem_minmax(0,1fr)]'>
             <div className='border-l border-dr-border'>
               <div
@@ -408,13 +434,12 @@ export function LibraryBookView() {
                   </div>
                 )}
               </section>
-              <div
-                id='book-content-panel-excerpts'
-                role='tabpanel'
-                aria-labelledby='book-content-tab-excerpts'
-                hidden={activeTab !== "excerpts"}
-              >
-                {!book.reviewRequired && (
+              {activeTab === "excerpts" && !book.reviewRequired && (
+                <div
+                  id='book-content-panel-excerpts'
+                  role='tabpanel'
+                  aria-labelledby='book-content-tab-excerpts'
+                >
                   <BookExcerpts
                     key={book.id}
                     ref={excerptsRef}
@@ -425,8 +450,8 @@ export function LibraryBookView() {
                     }
                     searchExcerptId={location.state?.searchExcerptId}
                   />
-                )}
-              </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -449,6 +474,10 @@ export function LibraryBookView() {
         categories={data.categories}
         lists={data.lists}
         shelves={data.shelves || []}
+        onNeedMeta={loadMetaPart}
+        categoriesLoading={!!metaLoading.categories}
+        listsLoading={!!metaLoading.lists}
+        shelvesLoading={!!metaLoading.shelves}
         onChaptersGenerated={showGeneratedChapters}
         onChapterStatus={setChapterStatus}
         chapterSaving={chapterSaving}

@@ -77,7 +77,7 @@ export function useBookPageEditor(book, onSaved) {
   return { draft, change, save, error, status };
 }
 
-export function BookListPicker({ lists, selectedIds, onChange, disabled }) {
+export function BookListPicker({ lists, selectedIds, onChange, disabled, onOpen, loading = false }) {
   const [open, setOpen] = useState(false);
   const root = useRef(null);
   useEffect(() => {
@@ -87,8 +87,8 @@ export function BookListPicker({ lists, selectedIds, onChange, disabled }) {
   }, []);
   const selected = lists.find((list) => selectedIds.includes(list.id));
   return <div ref={root} className='relative shrink-0'>
-    <button type='button' disabled={disabled} aria-label='Choose book lists' title={selected ? `Lists: ${selected.name}` : "Choose book lists"} aria-expanded={open} onClick={() => setOpen(!open)} className={iconButton}><ion-icon name={selected?.icon || "list-outline"} className='text-xl' aria-hidden='true' /></button>
-    {open && <div className='absolute left-0 top-full w-56 space-y-2 rounded-xl border border-dr-border bg-dr-surface p-3 shadow-lg' style={{ zIndex: getLayerZIndex("overlay") }}><p className='text-sm font-semibold'>Lists</p>{lists.map((list) => <Checkbox key={list.id} checked={selectedIds.includes(list.id)} onChange={() => onChange(selectedIds.includes(list.id) ? selectedIds.filter((id) => id !== list.id) : [...selectedIds, list.id])} className='flex'><ion-icon name={list.icon} aria-hidden='true' />{list.name}</Checkbox>)}{!lists.length && <p className='text-sm text-dr-text-muted'>No lists yet.</p>}</div>}
+    <button type='button' disabled={disabled} aria-label='Choose book lists' title={selected ? `Lists: ${selected.name}` : "Choose book lists"} aria-expanded={open} onClick={() => { if (!open) onOpen?.(); setOpen(!open); }} className={iconButton}><ion-icon name={selected?.icon || "list-outline"} className='text-xl' aria-hidden='true' /></button>
+    {open && <div className='absolute left-0 top-full w-56 space-y-2 rounded-xl border border-dr-border bg-dr-surface p-3 shadow-lg' style={{ zIndex: getLayerZIndex("overlay") }}><p className='text-sm font-semibold'>Lists</p>{lists.map((list) => <Checkbox key={list.id} checked={selectedIds.includes(list.id)} onChange={() => onChange(selectedIds.includes(list.id) ? selectedIds.filter((id) => id !== list.id) : [...selectedIds, list.id])} className='flex'><ion-icon name={list.icon} aria-hidden='true' />{list.name}</Checkbox>)}{loading && !lists.length ? <p className='text-sm text-dr-text-muted'>Loading lists…</p> : !lists.length && <p className='text-sm text-dr-text-muted'>No lists yet.</p>}</div>}
   </div>;
 }
 

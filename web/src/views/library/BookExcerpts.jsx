@@ -23,7 +23,8 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
   const [deleting, setDeleting] = useState(null);
   const [content, setContent] = useState("");
   const [pageReference, setPageReference] = useState("");
-  const [photo, setPhoto] = useState(null);
+  const [photoPreview, setPhotoPreview] = useState("");
+  const [photoReading, setPhotoReading] = useState(false);
   const [highlightId, setHighlightId] = useState("");
   const [isPrivate, setIsPrivate] = useState(false);
   const [highlights, setHighlights] = useState([]);
@@ -73,11 +74,18 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
     [...(listRef.current?.querySelectorAll('[data-excerpt-id]') || [])].find((item) => item.dataset.excerptId === String(searchExcerptId))?.scrollIntoView({ block: "center" });
   }, [searchExcerptId, loading, search, excerpts]);
 
+  // Revoke the preview object URL whenever it is replaced or the panel unmounts.
+  useEffect(() => () => { if (photoPreview) URL.revokeObjectURL(photoPreview); }, [photoPreview]);
+  const clearPhoto = () => {
+    setPhotoPreview("");
+    setPhotoReading(false);
+  };
+
   const reset = () => {
     setEditing(null);
     setContent("");
     setPageReference("");
-    setPhoto(null);
+    clearPhoto();
     setHighlightId("");
     setIsPrivate(false);
     setError("");
@@ -86,7 +94,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
   const save = async (event) => {
     event.preventDefault();
     if (busy) return;
-    setBusy(!editing && !photo ? "Proofreading and saving excerpt…" : "Saving excerpt…");
+    setBusy(!editing ? "Proofreading and saving excerpt…" : "Saving excerpt…");
     setError("");
     const previous = editing ? excerpts.find((item) => item.id === editing) : null;
     if (previous) {
@@ -94,17 +102,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
       setExcerpts((current) => current.map((item) => item.id === editing ? { ...item, content, pageReference, isPrivate, ...(!highlightError && !highlightsLoading && { highlightId: selectedHighlight?.id || null, highlightColor: selectedHighlight?.color || "" }) } : item));
     }
     try {
-      let body;
-      if (!editing && photo) {
-        body = new FormData();
-        body.append("file", photo);
-        body.append("content", content);
-        body.append("pageReference", pageReference);
-        body.append("isPrivate", isPrivate ? "true" : "false");
-        if (!highlightError && !highlightsLoading) body.append("highlightId", highlightId || "0");
-      } else {
-        body = JSON.stringify({ content, pageReference, isPrivate, ...(!highlightError && !highlightsLoading && { highlightId: Number(highlightId || 0) }) });
-      }
+      const body = JSON.stringify({ content, pageReference, isPrivate, ...(!highlightError && !highlightsLoading && { highlightId: Number(highlightId || 0) }) });
       await libraryRequest(`${path}${editing ? `/${editing}` : ""}`, { method: editing ? "PUT" : "POST", body });
       reset();
       if (!previous) await load();
@@ -166,17 +164,19 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
     if (content.trim() && !window.confirm("Replace the current draft with text from this photo?")) return;
     const controller = new AbortController();
     ocrRequest.current = controller;
+    setPhotoPreview(URL.createObjectURL(file));
+    setPhotoReading(true);
     setBusy("Preparing photo…");
     setError("");
     try {
       const prepared = await prepareBookCover(file, { signal: controller.signal });
-      setBusy("Extracting text from photo…");
+      setBusy("Reading photo with AI…");
       const body = new FormData();
       body.append("file", prepared);
       const result = await libraryRequest(`${path}/ocr`, { method: "POST", body, signal: controller.signal });
       setContent(result.text);
       setPageReference(result.pageReference ?? "");
-      setPhoto(prepared);
+      clearPhoto();
       setEntryMode("manual");
     } catch (err) {
       if (err.name !== "AbortError") setError(err.message);
@@ -184,24 +184,25 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
       if (!controller.signal.aborted) {
         ocrRequest.current = null;
         setBusy("");
+        setPhotoReading(false);
       }
     }
   };
   const startManual = (item = null) => {
-    if (busy || (entryMode && (content.trim() || pageReference.trim() || photo || highlightId) && !window.confirm("Discard your current excerpt draft?"))) return;
+    if (busy || (entryMode && (content.trim() || pageReference.trim() || photoPreview || highlightId) && !window.confirm("Discard your current excerpt draft?"))) return;
     setEditing(item?.id ?? null);
     setContent(item?.content ?? "");
     setPageReference(item?.pageReference ?? "");
     setHighlightId(item?.highlightId ? String(item.highlightId) : "");
     setIsPrivate(!!item?.isPrivate);
-    setPhoto(null);
+    clearPhoto();
     setError("");
     setEntryMode("manual");
   };
   useImperativeHandle(ref, () => ({
     startEntry(mode) {
       if (entryMode === mode) {
-        if (busy || ((content.trim() || pageReference.trim() || photo || highlightId) && !window.confirm("Discard your current excerpt draft?"))) return;
+        if (busy || ((content.trim() || pageReference.trim() || photoPreview || highlightId) && !window.confirm("Discard your current excerpt draft?"))) return;
         reset();
         return;
       }
@@ -209,7 +210,7 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
         startManual();
         return;
       }
-      if (busy || (entryMode && (content.trim() || pageReference.trim() || photo || highlightId) && !window.confirm("Discard your current excerpt draft?"))) return;
+      if (busy || (entryMode && (content.trim() || pageReference.trim() || photoPreview || highlightId) && !window.confirm("Discard your current excerpt draft?"))) return;
       reset();
       setEntryMode("automatic");
     },
@@ -230,18 +231,34 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
         </div>
 
         {entryMode === "automatic" ? (
-          <div onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); extract(event.dataTransfer.files?.[0]); }}>
-            <input ref={input} type='file' accept='image/jpeg,image/png' className='sr-only' aria-label='Upload excerpt photo' disabled={!!busy} onChange={(event) => { extract(event.target.files?.[0]); event.target.value = ""; }} />
-            <button type='button' disabled={!!busy} onClick={() => input.current?.click()} className='flex h-[150px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-dr-border bg-dr-surface-light text-sm text-dr-text-muted transition-colors hover:border-dr-accent hover:text-dr-text disabled:opacity-50'>
-              <ion-icon name='cloud-upload-outline' className='text-2xl' />
-              {busy || "Click or drop a photo of the quote"}
-              <span className='text-xs'>JPEG or PNG · Large photos are resized in your browser · Text is extracted on the server; when saved, the photo is compressed by Morah and stored privately</span>
-            </button>
+          <div className='space-y-3'>
+            {busy && <p role='status' className='text-sm text-dr-text-muted'>{busy}</p>}
+            <div className='flex flex-wrap items-center gap-2'>
+              <input ref={input} type='file' accept='image/jpeg,image/png' className='sr-only' aria-label='Upload excerpt photo' disabled={!!busy} onChange={(event) => { extract(event.target.files?.[0]); event.target.value = ""; }} />
+              {photoPreview && (
+                <div className='relative h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-dr-border bg-dr-surface'>
+                  <img src={photoPreview} alt='Excerpt photo' className={`h-full w-full object-cover ${photoReading ? "animate-pulse" : ""}`} />
+                  {photoReading && (
+                    <span className='absolute inset-0 flex items-center justify-center bg-black/40' aria-hidden='true'>
+                      <ion-icon name='sync-outline' className='animate-spin text-xl text-white' />
+                    </span>
+                  )}
+                  <button type='button' disabled={!!busy} onClick={clearPhoto} aria-label='Remove photo' title='Remove photo' className='absolute right-0 top-0 flex h-6 w-6 items-center justify-center rounded-bl-lg bg-black/50 text-white hover:bg-dr-danger disabled:opacity-50'>
+                    <ion-icon name='close-outline' className='text-sm' aria-hidden='true' />
+                  </button>
+                </div>
+              )}
+              <button type='button' disabled={!!busy} onClick={() => input.current?.click()} title='Add excerpt from photo' className='flex h-24 w-24 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-dr-border bg-dr-bg text-dr-text-muted transition-colors hover:border-dr-accent hover:text-dr-accent disabled:opacity-50'>
+                <ion-icon name='camera-outline' className='text-2xl' aria-hidden='true' />
+                <span className='px-1 text-center text-[10px] leading-tight'>Add from photo</span>
+              </button>
+            </div>
+            <p className='text-xs text-dr-text-muted'>AI reads the highlighted text and page number from the photo. The photo is used only for reading and is not saved.</p>
           </div>
         ) : (
           <form onSubmit={save} className='space-y-4'>
             <LibraryField label='Quote'><textarea required maxLength={10000} rows={5} value={content} onChange={(event) => setContent(event.target.value)} disabled={!!busy} className={libraryControl} /></LibraryField>
-            {!editing && !photo && <p className='text-xs text-dr-text-muted'>When you save, the quote text is sent to OpenAI for corrections to grammar, structure, and clarity. Review the saved quote for accuracy; you can edit it afterward.</p>}
+            {!editing && <p className='text-xs text-dr-text-muted'>When you save, the quote text is sent to OpenAI for corrections to grammar, structure, and clarity. Review the saved quote for accuracy; you can edit it afterward.</p>}
             <LibraryField label='Page or location (optional)'><input maxLength={100} value={pageReference} onChange={(event) => setPageReference(event.target.value)} disabled={!!busy} placeholder='e.g. page 42' className={libraryControl} /></LibraryField>
             <Select label='Highlight category (optional)' value={highlightId} onChange={setHighlightId} disabled={!!busy || !!highlightError || highlightsLoading} options={[{ value: "", label: highlightsLoading ? "Loading highlight categories…" : "No highlight category" }, ...highlights.map((item) => ({ value: String(item.id), label: item.label, color: item.color }))]} />
             {highlightError && <p role='alert' className='text-sm text-dr-danger'>{highlightError}. Reopen this page to try again.</p>}
@@ -308,7 +325,7 @@ function ExcerptCard({ item, path, selected, busy, onEdit, onDelete, onTogglePri
     <footer className='border-t border-current/20 px-3 py-2'>
       {editingComment ? <div className='space-y-2'>
         <div className='flex items-center justify-end'>
-          <NotePhotoButton onText={setComment} disabled={saving} className='flex items-center gap-1.5 text-xs font-medium text-inherit disabled:opacity-50' label='Add from photo' />
+          <NotePhotoButton onText={setComment} disabled={saving} className='flex items-center gap-1.5 text-xs font-medium text-inherit disabled:opacity-50' label='Add from photo' queueKey={`excerpt-comment-photo-${path}`} />
         </div>
         <GardenNoteInput autoFocus aria-label='Excerpt comment' maxLength={10000} rows={2} disabled={saving} value={comment} onChange={setComment} placeholder='Add a comment…' className='w-full resize-y border-0 bg-transparent p-0 text-sm italic text-inherit opacity-70 outline-none focus:ring-0' />
         {error && <p role='alert' className='text-sm font-medium'>{error}</p>}

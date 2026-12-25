@@ -326,7 +326,7 @@ export const HighlightCard = ({
             </div>
           )}
           <div className='flex items-center justify-end'>
-            <NotePhotoButton onText={setEditNote} className='flex items-center gap-1.5 text-xs font-medium text-dr-accent disabled:opacity-50' label='Add from photo' />
+            <NotePhotoButton onText={setEditNote} className='flex items-center gap-1.5 text-xs font-medium text-dr-accent disabled:opacity-50' label='Add from photo' queueKey='highlight-note-photo' />
           </div>
           <GardenNoteInput
             value={editNote}

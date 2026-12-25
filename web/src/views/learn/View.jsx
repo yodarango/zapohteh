@@ -2171,7 +2171,7 @@ export const LearnView = () => {
                     })}
                   </div>
                   <div className='flex items-center justify-end'>
-                    <NotePhotoButton onText={setHighlightNote} className='flex items-center gap-1.5 text-xs font-medium text-dr-accent disabled:opacity-50' label='Add from photo' />
+                    <NotePhotoButton onText={setHighlightNote} className='flex items-center gap-1.5 text-xs font-medium text-dr-accent disabled:opacity-50' label='Add from photo' queueKey='highlight-note-photo' />
                   </div>
                   <GardenNoteInput
                     value={highlightNote}
