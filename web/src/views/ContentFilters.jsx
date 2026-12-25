@@ -80,7 +80,7 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
   const keyFragment = isFilter ? fragment.replace(/^@/, "") : "";
   const valueFragment = !isFilter || inKey ? "" : normalized(segment.slice(colon + 1));
   const keySuggestions = showKeys
-    ? [...CONTENT_FILTER_KEYS.filter((key) => key !== "shelf" || shelves.length), ...(allowSort ? ["sort"] : [])].filter((key) => key.startsWith(keyFragment))
+    ? [...CONTENT_FILTER_KEYS, ...(allowSort ? ["sort"] : [])].filter((key) => key.startsWith(keyFragment))
     : [];
   const chosenSortField = activeKey === "sort" && allowSort
     ? SORT_FIELDS.find((field) => valueFragment === field || valueFragment.startsWith(`${field} `) || valueFragment.startsWith(`${field}:`))
@@ -300,7 +300,7 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
     <Modal open={helpOpen} onClose={() => setHelpOpen(false)} title='How filters work'>
       <div className='space-y-3 text-sm text-dr-text'>
         <p>Type comma-separated filters in the search field to narrow the list. Start a filter with <span className='font-semibold'>@</span>; plain text searches titles and authors. For example: <span className='font-semibold'>@status: in progress, @author: a</span>.</p>
-        <p><span className='font-semibold'>Available filters:</span> @title, @author, @subject, {shelves.length ? "@shelf, " : ""}@status, @created, @started, @finished{allowSort ? ", @sort" : ""}.</p>
+        <p><span className='font-semibold'>Available filters:</span> @title, @author, @subject, @shelf, @status, @created, @started, @finished{allowSort ? ", @sort" : ""}.</p>
         <p><span className='font-semibold'>Choose values:</span> type <span className='font-semibold'>@</span> then a filter key such as <span className='font-semibold'>@status</span> or <span className='font-semibold'>@shelf</span> and pick a suggestion from the dropdown. For subjects, select one or more in the subject picker.</p>
         {allowSort && <p><span className='font-semibold'>Sorting:</span> use <span className='font-semibold'>@sort: created desc</span> or <span className='font-semibold'>@sort: name asc</span>. Sort fields: name, author, created, started, finished, last read.</p>}
         <p><span className='font-semibold'>Dates:</span> use YYYY, YYYY-MM or YYYY-MM-DD. Older start dates may be unavailable.</p>
