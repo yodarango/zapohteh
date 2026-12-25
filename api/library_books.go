@@ -35,6 +35,7 @@ type libraryBookSummary struct {
 	CategoryIDs    []int64             `json:"categoryIds"`
 	ListIDs        []int64             `json:"listIds"`
 	Links          []contentLinkOption `json:"links"`
+	Rating         *float64            `json:"rating"`
 }
 
 type libraryFilterClause struct {
@@ -365,6 +366,33 @@ func libraryBookLinkedFormats(r *http.Request, bookIDs []int64) (map[int64][]con
 	return out, rows.Err()
 }
 
+// libraryBookRatings returns each book's personal rating, keyed by book id.
+func libraryBookRatings(r *http.Request, bookIDs []int64) (map[int64]float64, error) {
+	out := make(map[int64]float64, len(bookIDs))
+	if len(bookIDs) == 0 {
+		return out, nil
+	}
+	args := make([]any, 0, len(bookIDs)+1)
+	args = append(args, libraryUser(r))
+	for _, id := range bookIDs {
+		args = append(args, id)
+	}
+	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), "SELECT book_id, rating FROM content_reviews WHERE user_id=? AND book_id IN ("+libraryPlaceholders(len(bookIDs))+")", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var bookID int64
+		var rating float64
+		if err := rows.Scan(&bookID, &rating); err != nil {
+			return nil, err
+		}
+		out[bookID] = rating
+	}
+	return out, rows.Err()
+}
+
 // LibraryBooksHandler returns a paginated, filtered, and sorted list of book
 // summaries. Heavy fields (chapter summaries, description, isbn, publication
 // date, original image id) are excluded so each page stays small.
@@ -552,10 +580,18 @@ func LibraryBooksHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 500, nil, "Could not load linked content")
 		return
 	}
+	ratings, err := libraryBookRatings(r, bookIDs)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not load ratings")
+		return
+	}
 	for i := range books {
 		books[i].Links = links[books[i].ID]
 		if books[i].Links == nil {
 			books[i].Links = []contentLinkOption{}
+		}
+		if value, ok := ratings[books[i].ID]; ok {
+			books[i].Rating = &value
 		}
 	}
 

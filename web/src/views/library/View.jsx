@@ -427,7 +427,7 @@ export function LibraryView() {
                   )}
                   {!book.reviewRequired && (
                     <div className='mt-2'>
-                      <ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} />
+                      <ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} initialRating={book.rating} />
                     </div>
                   )}
                   <div className='mt-auto flex items-center justify-start gap-1 pt-2'>

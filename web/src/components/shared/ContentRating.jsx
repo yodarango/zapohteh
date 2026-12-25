@@ -28,16 +28,18 @@ export function ContentRating({
   contentId,
   byTitle = false,
   label = "Your rating",
+  initialRating,
 }) {
   const path = `${contentType}/${encodeURIComponent(contentId)}${byTitle ? "?byTitle=1" : ""}`;
   // Keyed children keep old requests from updating a newly navigated item.
-  return <RatingEditor key={path} path={path} label={label} contentType={contentType} contentId={contentId} byTitle={byTitle} />;
+  return <RatingEditor key={path} path={path} label={label} contentType={contentType} contentId={contentId} byTitle={byTitle} initialRating={initialRating} />;
 }
 
-function RatingEditor({ path, label, contentType, contentId, byTitle }) {
-  const [rating, setRating] = useState(null);
-  const [draft, setDraft] = useState(null);
-  const [loading, setLoading] = useState(true);
+function RatingEditor({ path, label, contentType, contentId, byTitle, initialRating }) {
+  const seeded = initialRating !== undefined;
+  const [rating, setRating] = useState(seeded ? initialRating : null);
+  const [draft, setDraft] = useState(seeded ? initialRating : null);
+  const [loading, setLoading] = useState(!seeded);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -55,22 +57,28 @@ function RatingEditor({ path, label, contentType, contentId, byTitle }) {
   errorRef.current = error;
 
   useEffect(() => {
-    const controller = new AbortController();
+    let controller;
     let synced = false;
-    setLoading(true);
-    setError("");
-    requestRating(path, { signal: controller.signal })
-      .then((value) => {
-        if (synced) return;
-        setRating(value);
-        setDraft(value);
-      })
-      .catch((err) => {
-        if (err.name !== "AbortError") setError(err.message);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
+    if (seeded) {
+      setLoading(false);
+      setError("");
+    } else {
+      controller = new AbortController();
+      setLoading(true);
+      setError("");
+      requestRating(path, { signal: controller.signal })
+        .then((value) => {
+          if (synced) return;
+          setRating(value);
+          setDraft(value);
+        })
+        .catch((err) => {
+          if (err.name !== "AbortError") setError(err.message);
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false);
+        });
+    }
     const sync = (event) => {
       if (event.detail.path !== path || event.detail.origin === origin.current)
         return;
@@ -81,10 +89,10 @@ function RatingEditor({ path, label, contentType, contentId, byTitle }) {
     };
     window.addEventListener("content-rating-saved", sync);
     return () => {
-      controller.abort();
+      controller?.abort();
       window.removeEventListener("content-rating-saved", sync);
     };
-  }, [path, attempt]);
+  }, [path, attempt, seeded]);
 
   useEffect(() => {
     const refresh = (event) => {
