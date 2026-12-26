@@ -4,15 +4,24 @@ import { Portal } from "@ds";
 import { getLayerZIndex } from "@constants";
 import { CategoryTree } from "./CategoryTree";
 
-export function SubjectFilter({ subjects, selectedIds, onChange, multiple = true, className = "", icon = false }) {
+export function SubjectFilter({ subjects, selectedIds, onChange, multiple = true, className = "", icon = false, modalOnMobile = false }) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState({ top: 0, left: 0, width: 0, maxHeight: 0, flip: false });
+  const [isSmall, setIsSmall] = useState(() => window.matchMedia("(max-width: 799px)").matches);
   const trigger = useRef(null);
   const popup = useRef(null);
   const id = useId();
   const selected = selectedIds instanceof Set ? selectedIds : new Set(selectedIds);
   const selectedSubject = selected.size === 1 ? subjects.find((subject) => selected.has(subject.id)) : null;
   const label = selected.size > 1 ? `Subjects (${selected.size})` : selected.size === 1 ? `Subjects: ${selectedSubject?.name || "Selected subject"}` : "Subjects";
+  const modal = modalOnMobile && isSmall;
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 799px)");
+    const change = (event) => setIsSmall(event.matches);
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
+  }, []);
 
   const updatePosition = useCallback(() => {
     if (!trigger.current) return;
@@ -26,17 +35,20 @@ export function SubjectFilter({ subjects, selectedIds, onChange, multiple = true
 
   useEffect(() => {
     if (!open) return;
-    updatePosition();
-    const onScroll = (event) => { if (!popup.current?.contains(event.target)) updatePosition(); };
     const onOutside = (event) => { if (!trigger.current?.contains(event.target) && !popup.current?.contains(event.target)) setOpen(false); };
     const onKeyDown = (event) => { if (event.key === "Escape") { event.preventDefault(); setOpen(false); trigger.current?.focus(); } };
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", updatePosition);
     document.addEventListener("mousedown", onOutside);
     document.addEventListener("focusin", onOutside);
     document.addEventListener("keydown", onKeyDown);
+    if (modal) {
+      return () => { document.removeEventListener("mousedown", onOutside); document.removeEventListener("focusin", onOutside); document.removeEventListener("keydown", onKeyDown); };
+    }
+    updatePosition();
+    const onScroll = (event) => { if (!popup.current?.contains(event.target)) updatePosition(); };
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", updatePosition);
     return () => { window.removeEventListener("scroll", onScroll, true); window.removeEventListener("resize", updatePosition); document.removeEventListener("mousedown", onOutside); document.removeEventListener("focusin", onOutside); document.removeEventListener("keydown", onKeyDown); };
-  }, [open, updatePosition]);
+  }, [open, modal, updatePosition]);
 
   const toggle = (subjectId) => {
     const next = multiple ? new Set(selected) : new Set();
@@ -45,6 +57,14 @@ export function SubjectFilter({ subjects, selectedIds, onChange, multiple = true
     onChange(next);
     if (!multiple) { setOpen(false); trigger.current?.focus(); }
   };
+
+  const close = () => { setOpen(false); trigger.current?.focus(); };
+
+  const content = <>
+    {selected.size > 0 && <button type='button' onClick={() => onChange(new Set())} className='mb-3 text-sm font-medium text-dr-accent'>Clear subjects</button>}
+    <CategoryTree categories={subjects} selectedIds={selected} onToggle={toggle} autoFocusSearch stickySearch />
+    {!subjects.length && <p className='mt-2 text-sm text-dr-text-muted'>No subjects available.</p>}
+  </>;
 
   return <div className={className}>
     {icon ? (
@@ -56,10 +76,24 @@ export function SubjectFilter({ subjects, selectedIds, onChange, multiple = true
         <span className='truncate'>{label}</span><ion-icon name='chevron-down-outline' aria-hidden='true' className={`ml-2 shrink-0 text-dr-text-muted transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
     )}
-    {open && <Portal><div id={id} ref={popup} role='dialog' aria-label='Filter by subjects' className='fixed overflow-y-auto rounded-xl border border-dr-border bg-dr-surface p-3 shadow-lg' style={{ zIndex: getLayerZIndex("overlay"), top: position.top, left: position.left, width: position.width, maxHeight: position.maxHeight, transform: position.flip ? "translateY(-100%)" : undefined }}>
-      {selected.size > 0 && <button type='button' onClick={() => onChange(new Set())} className='mb-3 text-sm font-medium text-dr-accent'>Clear subjects</button>}
-      <CategoryTree categories={subjects} selectedIds={selected} onToggle={toggle} autoFocusSearch stickySearch />
-      {!subjects.length && <p className='mt-2 text-sm text-dr-text-muted'>No subjects available.</p>}
-    </div></Portal>}
+    {open && (modal ? (
+      <Portal>
+        <div className='fixed inset-0 flex justify-center overflow-y-auto bg-dr-accent/40 p-4' style={{ zIndex: getLayerZIndex("modal") }} onClick={close}>
+          <div id={id} ref={popup} role='dialog' aria-modal='true' aria-label='Filter by subjects' className='my-8 h-fit w-full max-w-md rounded-2xl border border-dr-border bg-dr-surface p-6 shadow-lg' onClick={(event) => event.stopPropagation()}>
+            <div className='mb-4 flex items-center justify-between gap-3'>
+              <h3 className='text-lg font-bold text-dr-text'>Subjects</h3>
+              <button type='button' onClick={close} aria-label='Close' className='flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-dr-text-muted transition-colors hover:bg-dr-surface-light hover:text-dr-text'>
+                <ion-icon name='close-outline' className='text-xl' aria-hidden='true' />
+              </button>
+            </div>
+            {content}
+          </div>
+        </div>
+      </Portal>
+    ) : (
+      <Portal><div id={id} ref={popup} role='dialog' aria-label='Filter by subjects' className='fixed overflow-y-auto rounded-xl border border-dr-border bg-dr-surface p-3 shadow-lg' style={{ zIndex: getLayerZIndex("overlay"), top: position.top, left: position.left, width: position.width, maxHeight: position.maxHeight, transform: position.flip ? "translateY(-100%)" : undefined }}>
+        {content}
+      </div></Portal>
+    ))}
   </div>;
 }

@@ -428,9 +428,10 @@ export function LibraryBookView() {
                 <InlineBookField label='title' value={editor.draft?.title ?? book.title} onSave={(title) => editor.change({ title }, true)} disabled={book.reviewRequired} className='text-3xl font-bold text-dr-text' />
                 <InlineBookField label='author' value={editor.draft?.author ?? book.author} onSave={(author) => editor.change({ author }, true)} disabled={book.reviewRequired} className='mt-2 text-dr-text-muted' />
                 <div className='mt-2 flex flex-wrap items-center justify-center gap-2 nav:justify-start'>
-                  <BookListPicker lists={data.lists} selectedIds={editor.draft?.listIds || book.listIds} disabled={book.reviewRequired} onChange={(listIds) => editor.change({ listIds }, true)} onOpen={() => loadMetaPart("lists")} loading={metaLoading.lists} />
+                  <BookListPicker lists={data.lists} selectedIds={editor.draft?.listIds || book.listIds} disabled={book.reviewRequired} onChange={(listIds) => editor.change({ listIds }, true)} onOpen={() => loadMetaPart("lists")} loading={metaLoading.lists} modalOnMobile />
                   <SubjectFilter
                     icon
+                    modalOnMobile
                     subjects={data.categories}
                     selectedIds={editor.draft?.categoryIds || book.categoryIds}
                     onChange={(ids) => editor.change({ categoryIds: [...ids] }, true)}

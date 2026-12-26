@@ -77,12 +77,11 @@ export function useBookPageEditor(book, onSaved) {
   return { draft, change, save, error, status };
 }
 
-export function BookListPicker({ lists, selectedIds, onChange, disabled, onOpen, loading = false }) {
+export function BookListPicker({ lists, selectedIds, onChange, disabled, onOpen, loading = false, modalOnMobile = false }) {
   const [open, setOpen] = useState(false);
   const root = useRef(null);
   const trigger = useRef(null);
   const popup = useRef(null);
-  const [position, setPosition] = useState({ top: 0, left: 0, width: 224 });
   const [isSmall, setIsSmall] = useState(() => window.matchMedia("(max-width: 799px)").matches);
 
   useEffect(() => {
@@ -92,45 +91,43 @@ export function BookListPicker({ lists, selectedIds, onChange, disabled, onOpen,
     return () => media.removeEventListener("change", change);
   }, []);
 
-  const updatePosition = useCallback(() => {
-    if (!trigger.current) return;
-    const rect = trigger.current.getBoundingClientRect();
-    const width = Math.min(224, Math.max(0, window.innerWidth - 16));
-    setPosition({ top: rect.bottom + 4, left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)), width });
-  }, []);
-
-  useEffect(() => {
-    if (!open || !isSmall) return;
-    updatePosition();
-    window.addEventListener("scroll", updatePosition, true);
-    window.addEventListener("resize", updatePosition);
-    return () => { window.removeEventListener("scroll", updatePosition, true); window.removeEventListener("resize", updatePosition); };
-  }, [open, isSmall, updatePosition]);
-
   useEffect(() => {
     const dismiss = (event) => { if (!root.current?.contains(event.target) && !popup.current?.contains(event.target)) setOpen(false); };
+    const onKeyDown = (event) => { if (event.key === "Escape") { event.preventDefault(); setOpen(false); trigger.current?.focus(); } };
     document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", onKeyDown);
+    return () => { document.removeEventListener("pointerdown", dismiss); document.removeEventListener("keydown", onKeyDown); };
   }, []);
 
   const selected = lists.find((list) => selectedIds.includes(list.id));
+  const modal = modalOnMobile && isSmall;
 
-  const panel = (
-    <div className='space-y-2 rounded-xl border border-dr-border bg-dr-surface p-3 shadow-lg'>
-      <p className='text-sm font-semibold'>Lists</p>
-      {lists.map((list) => <Checkbox key={list.id} checked={selectedIds.includes(list.id)} onChange={() => onChange(selectedIds.includes(list.id) ? selectedIds.filter((id) => id !== list.id) : [...selectedIds, list.id])} className='flex'><ion-icon name={list.icon} aria-hidden='true' />{list.name}</Checkbox>)}
-      {loading && !lists.length ? <p className='text-sm text-dr-text-muted'>Loading lists…</p> : !lists.length && <p className='text-sm text-dr-text-muted'>No lists yet.</p>}
-    </div>
-  );
+  const body = <>
+    {lists.map((list) => <Checkbox key={list.id} checked={selectedIds.includes(list.id)} onChange={() => onChange(selectedIds.includes(list.id) ? selectedIds.filter((id) => id !== list.id) : [...selectedIds, list.id])} className='flex'><ion-icon name={list.icon} aria-hidden='true' />{list.name}</Checkbox>)}
+    {loading && !lists.length ? <p className='text-sm text-dr-text-muted'>Loading lists…</p> : !lists.length && <p className='text-sm text-dr-text-muted'>No lists yet.</p>}
+  </>;
 
   return <div ref={root} className='relative shrink-0'>
-    <button ref={trigger} type='button' disabled={disabled} aria-label='Choose book lists' title={selected ? `Lists: ${selected.name}` : "Choose book lists"} aria-expanded={open} onClick={() => { if (!open) { onOpen?.(); updatePosition(); } setOpen(!open); }} className={iconButton}><ion-icon name={selected?.icon || "list-outline"} className='text-xl' aria-hidden='true' /></button>
-    {open && (isSmall ? (
+    <button ref={trigger} type='button' disabled={disabled} aria-label='Choose book lists' title={selected ? `Lists: ${selected.name}` : "Choose book lists"} aria-expanded={open} onClick={() => { if (!open) onOpen?.(); setOpen(!open); }} className={iconButton}><ion-icon name={selected?.icon || "list-outline"} className='text-xl' aria-hidden='true' /></button>
+    {open && (modal ? (
       <Portal>
-        <div ref={popup} className='fixed' style={{ zIndex: getLayerZIndex("overlay"), top: position.top, left: position.left, width: position.width }}>{panel}</div>
+        <div className='fixed inset-0 flex justify-center overflow-y-auto bg-dr-accent/40 p-4' style={{ zIndex: getLayerZIndex("modal") }} onClick={() => setOpen(false)}>
+          <div ref={popup} role='dialog' aria-modal='true' aria-label='Choose book lists' className='my-8 h-fit w-full max-w-md rounded-2xl border border-dr-border bg-dr-surface p-6 shadow-lg' onClick={(event) => event.stopPropagation()}>
+            <div className='mb-4 flex items-center justify-between gap-3'>
+              <h3 className='text-lg font-bold text-dr-text'>Lists</h3>
+              <button type='button' onClick={() => setOpen(false)} aria-label='Close' className='flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-dr-text-muted transition-colors hover:bg-dr-surface-light hover:text-dr-text'>
+                <ion-icon name='close-outline' className='text-xl' aria-hidden='true' />
+              </button>
+            </div>
+            <div className='space-y-2'>{body}</div>
+          </div>
+        </div>
       </Portal>
     ) : (
-      <div ref={popup} className='absolute left-0 top-full w-56' style={{ zIndex: getLayerZIndex("overlay") }}>{panel}</div>
+      <div ref={popup} className='absolute left-0 top-full w-56 space-y-2 rounded-xl border border-dr-border bg-dr-surface p-3 shadow-lg' style={{ zIndex: getLayerZIndex("overlay") }}>
+        <p className='text-sm font-semibold'>Lists</p>
+        {body}
+      </div>
     ))}
   </div>;
 }
