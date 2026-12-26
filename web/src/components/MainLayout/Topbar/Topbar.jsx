@@ -196,6 +196,13 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, cont
     </div>
   );
 
+  const mobileContentTitle = isContentPage && !searchActive && contentHeader && (
+    <div className='flex min-w-0 flex-1 items-center gap-1.5'>
+      <span className='min-w-0 truncate text-xs font-semibold text-dr-text' title={contentHeader.title}>{contentHeader.title}</span>
+      {contentHeader.author ? <span className='min-w-0 truncate text-[11px] text-dr-text-muted' title={contentHeader.author}>{contentHeader.author}</span> : null}
+    </div>
+  );
+
   const searchField = (
     <div ref={containerRef} className={`relative min-w-0 ${isContentPage && searchActive ? 'flex-1 max-w-[500px]' : 'w-full max-w-xs'}`}>
       <ion-icon
@@ -272,15 +279,15 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, cont
 
   return (
     <header className='relative flex h-[72px] items-center justify-between gap-4 border-b border-dr-border bg-dr-surface px-4 nav:px-6'>
-      {/* Mobile hamburger */}
-      <div className='flex items-center gap-2 nav:hidden'>
+      {/* Mobile hamburger + content title */}
+      <div className='flex min-w-0 flex-1 items-center gap-2 nav:hidden'>
         <button
           type='button'
           onClick={onMenuToggle}
           aria-label='Open navigation'
           aria-expanded={isMenuOpen}
           aria-controls={isMenuOpen ? "main-navigation" : undefined}
-          className='flex h-10 w-10 items-center justify-center rounded-xl text-dr-text transition-colors hover:bg-dr-surface-light'
+          className='flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-dr-text transition-colors hover:bg-dr-surface-light'
         >
           <ion-icon name='menu-outline' className='text-2xl'></ion-icon>
         </button>
@@ -288,12 +295,13 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, cont
           <button
             type='button'
             onClick={openLearnMenu}
-            className='flex h-10 w-10 items-center justify-center rounded-xl text-dr-text transition-colors hover:bg-dr-surface-light'
+            className='flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-dr-text transition-colors hover:bg-dr-surface-light'
             aria-label='Open course menu'
           >
             <ion-icon name='pencil-outline' className='text-2xl'></ion-icon>
           </button>
         )}
+        {mobileContentTitle}
       </div>
 
       {/* Desktop: notifications + search + content title */}
@@ -303,12 +311,10 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, cont
         {contentTitle}
       </div>
 
-      <div className='flex items-center gap-3'>
-        <div className='flex items-center gap-2 nav:hidden'>
-          <img src={zapohtehLogo} alt='Logo' className='h-8 w-8 rounded-lg object-contain' />
-          <span className='hidden text-lg font-bold text-dr-text sm:inline'>Zapohteh</span>
-        </div>
-        <div className='nav:hidden'>{notificationsButton}</div>
+      {/* Mobile: notification bell + logo (logo far right) */}
+      <div className='flex shrink-0 items-center gap-1 nav:hidden'>
+        {notificationsButton}
+        <img src={zapohtehLogo} alt='Logo' className='h-8 w-8 rounded-lg object-contain' />
       </div>
       {readingProgress && (
         <div

@@ -127,13 +127,12 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
       )}
 
       {/* Brand */}
-      <div className={`flex items-center gap-2 py-5 ${compact ? "justify-center px-2" : "px-5"}`}>
+      <div className={`flex items-center py-5 ${compact ? "justify-center px-2" : "px-5"}`}>
         <img
           src={zapohtehLogo}
           alt='Logo'
           className='h-8 w-8 rounded-lg object-contain'
         />
-        <span className={compact ? "sr-only" : "text-lg font-bold text-dr-text"}>Zapohteh</span>
       </div>
 
       <nav className='min-h-0 flex-1 overflow-y-auto px-3'>

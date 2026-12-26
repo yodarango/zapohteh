@@ -10,6 +10,7 @@ export function BookCoverEditor({
   disabled = false,
   onSave,
   className = "",
+  coverClassName = "aspect-[2/3] w-full rounded-lg bg-dr-bg shadow-md",
 }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -78,7 +79,7 @@ export function BookCoverEditor({
       <LibraryImage
         id={draft.coverImageId}
         alt={`Cover of ${draft.title}`}
-        className='aspect-[2/3] w-full rounded-lg bg-dr-bg shadow-md'
+        className={coverClassName}
       />
       {!disabled && (
         <div className='absolute right-2 top-2 flex gap-1'>
