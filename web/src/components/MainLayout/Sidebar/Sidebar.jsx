@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, NavLink, useLocation, useNavigate, useMatch } from "react-router-dom";
+import { Link, NavLink, useLocation, useMatch } from "react-router-dom";
 import {
   ROUTE_CREATE,
   ROUTE_HOME,
@@ -13,13 +13,11 @@ import {
   ROUTE_VIRTUAL_READER,
   ROUTE_SUBJECTS,
   ROUTE_HIGHLIGHTS,
-  ROUTE_USERS_ME,
   ROUTE_USERS,
 } from "@constants";
 import { useAppContext } from "@views/context/appContextProvider";
 import { NotesPanel } from "@views/learn/NotesPanel";
 import { TouchHighlightPanel } from "@views/learn/TouchHighlightPanel";
-import { avatars } from "@images";
 import zapohtehLogo from "../../../../public/logo.webp";
 
 // Primary navigation, grouped the same way as the reference dashboard.
@@ -85,7 +83,6 @@ const SectionLabel = ({ children }) => (
 );
 
 export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, notesOpen = false, onNotesToggle, onExpandToggle, touchHighlight }) => {
-  const navigate = useNavigate();
   const { pathname } = useLocation();
   const [menuState, setMenuState] = useState({});
   const isMenuActive = (item) => pathname === item.base || pathname.startsWith(`${item.base}/`);
@@ -103,13 +100,9 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
   const notesMatch = studyMatch;
   const backLabel = libraryBookMatch ? "Back to My Library" : virtualMatch ? "Back to Virtuals" : "Back to courses";
   const backTo = libraryBookMatch ? ROUTE_LIBRARY_BOOKS : virtualMatch ? ROUTE_VIRTUALS : ROUTE_HOME;
-  const { state, logout } = useAppContext();
+  const { state } = useAppContext();
   const isVicarious = !!state?.isVicarious;
   const generalItems = isVicarious ? GENERAL.filter((item) => item.label !== "Create") : GENERAL;
-  const user = state?.user || {};
-  const name =
-    [user.first_name, user.last_name].filter(Boolean).join(" ") || "Guest";
-  const chosenAvatar = avatars.find((a) => a.pathName === user.avatar) || {};
 
   return (
     <>
@@ -193,60 +186,15 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
         )}
       </nav>
 
-      <div className='border-t border-dr-border px-3 py-3'>
-        {!isVicarious && (
-          <>
-            <NavItem item={{ label: "Settings", icon: "settings-outline" }} compact={compact} />
-            <button
-              type='button'
-              aria-label={compact ? `Account: ${name}` : undefined}
-              title={compact ? "Account" : undefined}
-              onClick={() => {
-                if (onClose) onClose();
-                navigate(ROUTE_USERS_ME);
-              }}
-              className={`mt-2 flex w-full items-center gap-3 rounded-xl py-2 text-left transition-colors hover:bg-dr-surface-light ${compact ? "justify-center px-0" : "px-3"}`}
-            >
-              <div className='flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-dr-accent-light text-sm font-semibold text-dr-accent'>
-                {chosenAvatar.image ? (
-                  <img
-                    src={chosenAvatar.image}
-                    alt={name}
-                    className='h-full w-full object-cover'
-                  />
-                ) : (
-                  name.charAt(0).toUpperCase()
-                )}
-              </div>
-              <div className={compact ? "sr-only" : "min-w-0"}>
-                <p className='truncate text-sm font-semibold text-dr-text'>
-                  {name}
-                </p>
-                <p className='truncate text-xs text-dr-text-muted'>
-                  {user.username || "Not signed in"}
-                </p>
-              </div>
-            </button>
-
-            <button
-              type='button'
-              onClick={logout}
-              title={compact ? "Log out" : undefined}
-              className={`mt-2 flex w-full items-center gap-3 rounded-xl py-2 text-left text-sm font-medium text-dr-danger transition-colors hover:bg-dr-danger/10 ${compact ? "justify-center px-0" : "px-3"}`}
-            >
-              <ion-icon name='log-out-outline' className='text-base'></ion-icon>
-              <span className={compact ? "sr-only" : ""}>Log out</span>
-            </button>
-          </>
-        )}
-        {studyMatch && (
+      {studyMatch && (
+        <div className='border-t border-dr-border px-3 py-3'>
           <button
             type='button'
             onClick={onExpandToggle}
             aria-label={compact ? "Expand navigation" : "Collapse navigation"}
             aria-expanded={!compact}
             title={compact ? "Expand navigation" : "Collapse navigation"}
-            className={`mt-2 flex w-full items-center gap-3 rounded-xl py-2 text-sm font-medium text-dr-text-muted transition-colors hover:bg-dr-surface-light ${compact ? "justify-center px-0" : "px-3"}`}
+            className={`flex w-full items-center gap-3 rounded-xl py-2 text-sm font-medium text-dr-text-muted transition-colors hover:bg-dr-surface-light ${compact ? "justify-center px-0" : "px-3"}`}
           >
             <span className='flex items-center' aria-hidden='true'>
               <ion-icon name={compact ? "chevron-forward-outline" : "chevron-back-outline"} className='text-base'></ion-icon>
@@ -254,8 +202,8 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
             </span>
             {!compact && <span>Collapse navigation</span>}
           </button>
-        )}
-      </div>
+        </div>
+      )}
     </>
   );
 };

@@ -11,6 +11,7 @@ export const PopupMenu = ({
   onClose,
   disabled = false,
   closeOnSelect = true,
+  bordered = true,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [position, setPosition] = useState({ top: 0, left: 0 });
@@ -161,7 +162,7 @@ export const PopupMenu = ({
         <Portal>
           <div
             ref={menuRef}
-            className='rounded-lg border border-dr-accent bg-dr-surface py-1 shadow-lg min-w-[16rem]'
+            className={`rounded-lg bg-dr-surface py-1 shadow-lg min-w-[16rem] ${bordered ? "border border-dr-accent" : ""}`}
             style={{
               position: "absolute",
               top: `${position.top}px`,
@@ -205,5 +206,5 @@ export const PopupMenuItem = ({
 };
 
 export const PopupMenuDivider = () => {
-  return <div className='h-px bg-dr-accent' />;
+  return <div className='h-px bg-dr-border' />;
 };

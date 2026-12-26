@@ -10,7 +10,7 @@ export function BookCoverEditor({
   disabled = false,
   onSave,
   className = "",
-  coverClassName = "aspect-[2/3] w-full rounded-lg bg-dr-bg shadow-md",
+  coverClassName = "aspect-[2/3] w-full rounded-lg",
 }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");

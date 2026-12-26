@@ -7,12 +7,14 @@ import {
   bookPath,
   ROUTE_LEARN,
   ROUTE_NOTIFICATIONS,
+  ROUTE_USERS_ME,
   lessonPath,
   getLayerZIndex,
 } from "@constants";
 import { authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
-import zapohtehLogo from "../../../../public/logo.webp";
+import { PopupMenu, PopupMenuItem, PopupMenuDivider } from "@ds";
+import { avatars } from "@images";
 
 // Inline-editable single-line text used for the content title/author in the
 // header. Click the text to start editing.
@@ -65,7 +67,7 @@ function HeaderEditableText({ value, onSave, disabled = false, label, className 
 export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, contentHeader, isContentPage = false }) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { openLearnMenu, unreadNotifications, state } = useAppContext();
+  const { openLearnMenu, unreadNotifications, state, logout } = useAppContext();
   const isVicarious = !!state?.isVicarious;
   const containerRef = useRef(null);
   const isLearnRoute = location.pathname.startsWith(ROUTE_LEARN);
@@ -167,6 +169,33 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, cont
         {unreadNotifications > 0 && <span className='absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-dr-danger' />}
       </span>
     </button>
+  );
+
+  const user = state?.user || {};
+  const userName = [user.first_name, user.last_name].filter(Boolean).join(" ") || "Guest";
+  const chosenAvatar = avatars.find((a) => a.pathName === user.avatar) || {};
+  const accountMenu = !isVicarious && (
+    <PopupMenu
+      bordered={false}
+      trigger={
+        <button
+          type='button'
+          aria-label='Account menu'
+          title='Account'
+          className='flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-dr-accent-light text-sm font-semibold text-dr-accent transition-opacity hover:opacity-90'
+        >
+          {chosenAvatar.image ? (
+            <img src={chosenAvatar.image} alt={userName} className='h-full w-full object-cover' />
+          ) : (
+            userName.charAt(0).toUpperCase()
+          )}
+        </button>
+      }
+    >
+      <PopupMenuItem icon={<ion-icon name='settings-outline' aria-hidden='true' />} onClick={() => navigate(ROUTE_USERS_ME)}>Settings</PopupMenuItem>
+      <PopupMenuDivider />
+      <PopupMenuItem icon={<ion-icon name='log-out-outline' aria-hidden='true' />} onClick={logout}>Log out</PopupMenuItem>
+    </PopupMenu>
   );
 
   const contentTitle = isContentPage && !searchActive && contentHeader && (
@@ -311,10 +340,10 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, cont
         {contentTitle}
       </div>
 
-      {/* Mobile: notification bell + logo (logo far right) */}
-      <div className='flex shrink-0 items-center gap-1 nav:hidden'>
-        {notificationsButton}
-        <img src={zapohtehLogo} alt='Logo' className='h-8 w-8 rounded-lg object-contain' />
+      {/* Far right: notification bell (mobile) + account avatar */}
+      <div className='flex shrink-0 items-center gap-1'>
+        <div className='nav:hidden'>{notificationsButton}</div>
+        {accountMenu}
       </div>
       {readingProgress && (
         <div

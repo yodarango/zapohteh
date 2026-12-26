@@ -421,31 +421,33 @@ export function LibraryBookView() {
               disabled={book.reviewRequired}
               onSave={editor.change}
               className='order-1 w-full shrink-0 nav:w-32'
-              coverClassName='w-full max-h-[150px] rounded-lg bg-dr-bg shadow-md nav:aspect-[2/3] nav:max-h-none'
+              coverClassName='w-full max-h-[150px] rounded-lg nav:aspect-[2/3] nav:max-h-none'
             />
             <div className='order-3 nav:order-2 min-w-0 flex-1'>
-              <InlineBookField label='title' value={editor.draft?.title ?? book.title} onSave={(title) => editor.change({ title }, true)} disabled={book.reviewRequired} className='text-3xl font-bold text-dr-text' />
-              <InlineBookField label='author' value={editor.draft?.author ?? book.author} onSave={(author) => editor.change({ author }, true)} disabled={book.reviewRequired} className='mt-2 text-dr-text-muted' />
-              <div className='mt-2 flex flex-wrap items-center gap-2'>
-                <BookListPicker lists={data.lists} selectedIds={editor.draft?.listIds || book.listIds} disabled={book.reviewRequired} onChange={(listIds) => editor.change({ listIds }, true)} onOpen={() => loadMetaPart("lists")} loading={metaLoading.lists} />
-                <SubjectFilter
-                  icon
-                  subjects={data.categories}
-                  selectedIds={editor.draft?.categoryIds || book.categoryIds}
-                  onChange={(ids) => editor.change({ categoryIds: [...ids] }, true)}
-                />
+              <div className='flex flex-col items-center text-center nav:block nav:text-left'>
+                <InlineBookField label='title' value={editor.draft?.title ?? book.title} onSave={(title) => editor.change({ title }, true)} disabled={book.reviewRequired} className='text-3xl font-bold text-dr-text' />
+                <InlineBookField label='author' value={editor.draft?.author ?? book.author} onSave={(author) => editor.change({ author }, true)} disabled={book.reviewRequired} className='mt-2 text-dr-text-muted' />
+                <div className='mt-2 flex flex-wrap items-center justify-center gap-2 nav:justify-start'>
+                  <BookListPicker lists={data.lists} selectedIds={editor.draft?.listIds || book.listIds} disabled={book.reviewRequired} onChange={(listIds) => editor.change({ listIds }, true)} onOpen={() => loadMetaPart("lists")} loading={metaLoading.lists} />
+                  <SubjectFilter
+                    icon
+                    subjects={data.categories}
+                    selectedIds={editor.draft?.categoryIds || book.categoryIds}
+                    onChange={(ids) => editor.change({ categoryIds: [...ids] }, true)}
+                  />
+                </div>
+                {!book.reviewRequired && <BookProgressEditor key={book.id} currentPage={editor.draft?.currentPage ?? book.currentPage} totalPages={editor.draft ? editor.draft.totalPages : book.totalPages} onChange={(progress) => editor.change(progress, false, 2000)} />}
+                {!book.reviewRequired && <div className='mt-2'><ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} initialRating={book.rating} /></div>}
+                {!book.reviewRequired && <GardenBacklinks type='book' nativeId={book.id} onlyWhenReferenced />}
+                {editor.error && <p role='alert' className='mt-2 text-sm text-dr-danger'>{editor.error} <button type='button' onClick={editor.save} className='underline'>Retry</button></p>}
               </div>
-              {!book.reviewRequired && <BookProgressEditor key={book.id} currentPage={editor.draft?.currentPage ?? book.currentPage} totalPages={editor.draft ? editor.draft.totalPages : book.totalPages} onChange={(progress) => editor.change(progress, false, 2000)} />}
-              {!book.reviewRequired && <div className='mt-2'><ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} initialRating={book.rating} /></div>}
-              {!book.reviewRequired && <GardenBacklinks type='book' nativeId={book.id} onlyWhenReferenced />}
-              {editor.error && <p role='alert' className='mt-2 text-sm text-dr-danger'>{editor.error} <button type='button' onClick={editor.save} className='underline'>Retry</button></p>}
             </div>
             {book.reviewRequired ? (
               <Button primary type='button' onClick={() => setReviewOpen(true)} className='order-2 nav:order-3'>
                 Review
               </Button>
             ) : (
-              <div className='order-2 nav:order-3 flex shrink-0 items-center gap-2'>
+              <div className='order-2 nav:order-3 flex shrink-0 items-center justify-center gap-2'>
                 <button
                   type='button'
                   onClick={() => navigate(bookReadingPath(book))}
