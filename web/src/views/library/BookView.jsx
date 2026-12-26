@@ -1,3 +1,4 @@
+/* eslint-disable react/prop-types */
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Link,
@@ -18,6 +19,43 @@ import { ReadingMode } from "./ReadingMode";
 import { LibraryDialog } from "./LibraryDialog";
 import { categoryPath, libraryRequest } from "./libraryApi";
 import { GardenBacklinks } from "../../components/GardenBacklinks";
+
+function ChapterAccordion({ chapter, index }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li className='border-b border-dr-border pb-4'>
+      <button
+        type='button'
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        aria-controls={`chapter-summary-${index}`}
+        className='flex w-full items-start justify-between gap-3 text-left'
+      >
+        <span className='min-w-0'>
+          <span className='block text-xs font-semibold uppercase tracking-wide text-dr-text-muted'>
+            Chapter {index + 1}
+          </span>
+          <span className='mt-1 block break-words font-semibold text-dr-text'>
+            {chapter.title}
+          </span>
+        </span>
+        <ion-icon
+          name={open ? "chevron-up-outline" : "chevron-down-outline"}
+          className='mt-1 shrink-0 text-lg text-dr-text-muted'
+          aria-hidden='true'
+        />
+      </button>
+      {open && (
+        <p
+          id={`chapter-summary-${index}`}
+          className='mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-dr-text-muted'
+        >
+          {chapter.summary}
+        </p>
+      )}
+    </li>
+  );
+}
 
 export function LibraryBookView() {
   const { bookName = "" } = useParams();
@@ -433,20 +471,7 @@ export function LibraryBookView() {
                 {(editor.draft?.chapters || book.chapters)?.length ? (
                   <ol className='space-y-4'>
                     {(editor.draft?.chapters || book.chapters).map((chapter, index) => (
-                      <li
-                        key={index}
-                        className='border-b border-dr-border pb-4'
-                      >
-                        <p className='text-xs font-semibold uppercase tracking-wide text-dr-text-muted'>
-                          Chapter {index + 1}
-                        </p>
-                        <h3 className='mt-1 break-words font-semibold text-dr-text'>
-                          {chapter.title}
-                        </h3>
-                        <p className='mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-dr-text-muted'>
-                          {chapter.summary}
-                        </p>
-                      </li>
+                      <ChapterAccordion key={index} chapter={chapter} index={index} />
                     ))}
                   </ol>
                 ) : (
