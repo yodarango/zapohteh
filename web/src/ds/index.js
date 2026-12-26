@@ -15,6 +15,7 @@ export { Input } from "./Input/Input";
 export { Modal } from "./Modal/Modal";
 export { ConfirmationModal } from "./ConfirmationModal/ConfirmationModal";
 export { Select } from "./Select/Select";
+export { Autocomplete } from "./Autocomplete/Autocomplete";
 export { Toast } from "./Toast/Toast";
 export { Loading } from "./Loading";
 export { Magnify } from "./Magnify";

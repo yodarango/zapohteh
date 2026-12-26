@@ -432,14 +432,6 @@ export function ReadingMode({ book, onPageChange, onClose }) {
       .catch(() => {});
   }, [book.id]);
 
-  useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, []);
-
   const commitPage = () => {
     const value = Number(page);
     if (!Number.isInteger(value) || value < 0) {
@@ -450,12 +442,8 @@ export function ReadingMode({ book, onPageChange, onClose }) {
   };
 
   return (
-    <Portal>
-      <div
-        className='fixed inset-0 overflow-y-auto bg-dr-bg text-dr-text'
-        style={{ zIndex: getLayerZIndex("modal") }}
-      >
-        <div className='mx-auto flex min-h-full w-full max-w-md flex-col px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]'>
+    <div className='min-h-screen bg-dr-bg text-dr-text'>
+      <div className='mx-auto flex min-h-screen w-full max-w-md flex-col px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]'>
           <header className='flex items-center justify-between'>
             <p className='text-[10px] font-bold uppercase tracking-[0.22em] text-dr-text-muted'>
               Reading mode
@@ -522,7 +510,6 @@ export function ReadingMode({ book, onPageChange, onClose }) {
             ))}
           </div>
         </div>
-      </div>
 
       {action && (
         <CapturePanel
@@ -538,6 +525,6 @@ export function ReadingMode({ book, onPageChange, onClose }) {
           onSaved={refreshExcerpts}
         />
       )}
-    </Portal>
+    </div>
   );
 }

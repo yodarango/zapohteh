@@ -7,44 +7,115 @@ import {
   useOutletContext,
   useParams,
 } from "react-router-dom";
-import { ROUTE_LIBRARY_BOOKS } from "@constants";
-import { Button } from "@ds";
+import { ROUTE_LIBRARY_BOOKS, bookReadingPath } from "@constants";
+import { Button, ConfirmationModal } from "@ds";
 import { CompletionButton, ContentRating } from "@components/shared";
 import { ChatWidget } from "../learn/ChatWidget";
-import { BookPageDetails } from "./BookPageDetails";
+import { BookCoverEditor } from "./BookCoverEditor";
 import { BookProgressEditor } from "./BookProgressEditor";
 import { BookListPicker, InlineBookField, iconButton, useBookPageEditor } from "./BookPageEditor";
 import { BookExcerpts } from "./BookExcerpts";
-import { ReadingMode } from "./ReadingMode";
+import { BookEditModal } from "./BookEditModal";
 import { LibraryDialog } from "./LibraryDialog";
-import { categoryPath, libraryRequest } from "./libraryApi";
+import { libraryRequest } from "./libraryApi";
 import { GardenBacklinks } from "../../components/GardenBacklinks";
+import { SubjectFilter } from "../../components/shared/SubjectFilter";
+import { useAppContext } from "@views/context/appContextProvider";
 
-function ChapterAccordion({ chapter, index }) {
+function ChapterAccordion({ chapter, index, canEdit, onEdit, onCommit, onRequestDelete }) {
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const formRef = useRef(null);
+
+  const finish = () => {
+    setEditing(false);
+    onCommit?.();
+  };
+
+  const handleBlur = (event) => {
+    if (event.relatedTarget && formRef.current?.contains(event.relatedTarget)) return;
+    finish();
+  };
+
+  if (editing) {
+    return (
+      <li className='border-b border-dr-border pb-4'>
+        <div ref={formRef} onBlur={handleBlur}>
+          <div className='flex items-center gap-2'>
+            <div className='min-w-0 flex-1'>
+              <span className='block text-xs font-semibold uppercase tracking-wide text-dr-text-muted'>
+                Chapter {index + 1}
+              </span>
+              <input
+                aria-label='Chapter title'
+                autoFocus
+                value={chapter.title}
+                onChange={(event) => onEdit(index, { title: event.target.value })}
+                maxLength={500}
+                className='mt-1 w-full border-0 bg-transparent p-0 font-semibold text-dr-text outline-none focus:outline-none focus:ring-0'
+              />
+            </div>
+          </div>
+          <textarea
+            aria-label='Summary'
+            value={chapter.summary}
+            onChange={(event) => onEdit(index, { summary: event.target.value })}
+            rows={6}
+            maxLength={8000}
+            className='mt-3 w-full resize-none border-0 bg-transparent p-0 break-words text-sm leading-6 text-dr-text-muted outline-none focus:outline-none focus:ring-0'
+          />
+        </div>
+      </li>
+    );
+  }
+
   return (
     <li className='border-b border-dr-border pb-4'>
-      <button
-        type='button'
-        onClick={() => setOpen((value) => !value)}
-        aria-expanded={open}
-        aria-controls={`chapter-summary-${index}`}
-        className='flex w-full items-start justify-between gap-3 text-left'
-      >
-        <span className='min-w-0'>
-          <span className='block text-xs font-semibold uppercase tracking-wide text-dr-text-muted'>
-            Chapter {index + 1}
+      <div className='flex items-center gap-2'>
+        <button
+          type='button'
+          onClick={() => setOpen((value) => !value)}
+          aria-expanded={open}
+          aria-controls={`chapter-summary-${index}`}
+          className='flex min-w-0 flex-1 items-center justify-between gap-3 text-left'
+        >
+          <span className='min-w-0'>
+            <span className='block text-xs font-semibold uppercase tracking-wide text-dr-text-muted'>
+              Chapter {index + 1}
+            </span>
+            <span className='mt-1 block break-words font-semibold text-dr-text'>
+              {chapter.title}
+            </span>
           </span>
-          <span className='mt-1 block break-words font-semibold text-dr-text'>
-            {chapter.title}
-          </span>
-        </span>
-        <ion-icon
-          name={open ? "chevron-up-outline" : "chevron-down-outline"}
-          className='mt-1 shrink-0 text-lg text-dr-text-muted'
-          aria-hidden='true'
-        />
-      </button>
+          <ion-icon
+            name={open ? "chevron-up-outline" : "chevron-down-outline"}
+            className='shrink-0 text-lg text-dr-text-muted'
+            aria-hidden='true'
+          />
+        </button>
+        {canEdit && (
+          <div className='flex shrink-0 items-center gap-1'>
+            <button
+              type='button'
+              onClick={() => setEditing(true)}
+              aria-label={`Edit chapter ${index + 1}`}
+              title='Edit chapter'
+              className={iconButton}
+            >
+              <ion-icon name='pencil-outline' aria-hidden='true' />
+            </button>
+            <button
+              type='button'
+              onClick={() => onRequestDelete(index)}
+              aria-label={`Delete chapter ${index + 1}`}
+              title='Delete chapter'
+              className='inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-dr-danger hover:bg-dr-danger/10'
+            >
+              <ion-icon name='trash-outline' className='text-lg' aria-hidden='true' />
+            </button>
+          </div>
+        )}
+      </div>
       {open && (
         <p
           id={`chapter-summary-${index}`}
@@ -65,21 +136,21 @@ export function LibraryBookView() {
   const outletContext = useOutletContext();
   const setReadingProgress = outletContext?.setReadingProgress;
   const setContentHeader = outletContext?.setContentHeader;
+  const { showToast } = useAppContext();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [readingModeOpen, setReadingModeOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [deleteError, setDeleteError] = useState("");
-  const [tab, setTab] = useState("summary");
+  const [tab, setTab] = useState("excerpts");
   const [excerptEntry, setExcerptEntry] = useState({ bookId: null, mode: "" });
   const [chapterStatus, setChapterStatus] = useState("");
   const [chapterSaving, setChapterSaving] = useState(false);
   const [unsavedChapters, setUnsavedChapters] = useState(null);
+  const [deleteChapterIndex, setDeleteChapterIndex] = useState(null);
   const excerptsRef = useRef(null);
-  const detailsRef = useRef(null);
   const loadedMetaRef = useRef({});
   const loadingMetaRef = useRef(new Set());
   const [metaLoading, setMetaLoading] = useState({});
@@ -165,17 +236,9 @@ export function LibraryBookView() {
   useEffect(() => {
     if (book?.reviewRequired) setReviewOpen(true);
   }, [book?.id, book?.reviewRequired]);
-
-  const handleReadingPage = (page) => {
-    if (!Number.isInteger(page) || page < 0) return;
-    const total = book.totalPages > 0 ? book.totalPages : 800;
-    const next = Math.max(0, Math.min(total, page));
-    editor.change(
-      { currentPage: next, ...(book.totalPages > 0 ? {} : { totalPages: total }) },
-      false,
-      2000,
-    );
-  };
+  useEffect(() => {
+    if (book?.id) loadMetaPart("categories");
+  }, [book?.id, loadMetaPart]);
 
   // Report the book title/author to the header so it can render them with an
   // inline edit affordance next to the search bar.
@@ -254,14 +317,51 @@ export function LibraryBookView() {
     setChapterStatus(`Chapter summaries generated; saving automatically.${warning ? ` ${warning}` : ""}`);
     setTab("summary");
   };
+  const generateChapters = async () => {
+    if (busy || chapterSaving) return;
+    const chapters = editor.draft?.chapters || book.chapters;
+    if (chapters.length && !window.confirm("Replace the current chapter summaries with AI suggestions?")) return;
+    setBusy(true);
+    setChapterStatus("Researching chapter summaries…");
+    try {
+      const result = await libraryRequest("/ai/chapters", {
+        method: "POST",
+        body: JSON.stringify({
+          title: editor.draft?.title ?? book.title,
+          author: editor.draft?.author ?? book.author,
+          isbn: editor.draft?.isbn ?? book.isbn ?? "",
+          publicationDate: editor.draft?.publicationDate ?? book.publicationDate ?? "",
+        }),
+      });
+      if (result.chapters.length) await showGeneratedChapters(result.chapters, result.warning);
+      else setChapterStatus(result.warning || "AI could not reliably identify chapters for this edition.");
+    } catch (err) {
+      setChapterStatus(`Chapter generation failed: ${err.message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const editChapter = (index, partial) => {
+    const chapters = (editor.draft?.chapters || book.chapters).map((chapter, i) =>
+      i === index ? { ...chapter, ...partial } : chapter,
+    );
+    editor.change({ chapters });
+  };
+  const deleteChapter = () => {
+    if (deleteChapterIndex === null) return;
+    const chapters = (editor.draft?.chapters || book.chapters).filter(
+      (_, i) => i !== deleteChapterIndex,
+    );
+    setDeleteChapterIndex(null);
+    editor.change({ chapters }, true);
+  };
   const remove = async () => {
     setBusy(true);
-    setDeleteError("");
     try {
       await libraryRequest(`/books/${book.id}`, { method: "DELETE" });
       navigate(ROUTE_LIBRARY_BOOKS);
     } catch (err) {
-      setDeleteError(err.message);
+      showToast({ type: "danger", message: err.message || "Could not delete book" });
     } finally {
       setBusy(false);
     }
@@ -316,18 +416,30 @@ export function LibraryBookView() {
       <main className='h-[calc(100vh-72px)] min-w-0 flex-1 overflow-auto px-4 py-6 lg:px-8 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden'>
         <div className='mx-auto w-full max-w-[800px] space-y-6'>
           <header className='flex items-start justify-between gap-4'>
-            <div className='min-w-0 flex-1'>
-              <InlineBookField label='title' value={editor.draft?.title ?? book.title} onSave={(title) => editor.change({ title }, true)} disabled={book.reviewRequired} className='mt-2 text-3xl font-bold text-dr-text' />
-              <InlineBookField label='author' value={editor.draft?.author ?? book.author} onSave={(author) => editor.change({ author }, true)} disabled={book.reviewRequired} className='mt-2 text-dr-text-muted' />
-              <div className='mt-2 flex flex-wrap items-center gap-2'>
-                <BookListPicker lists={data.lists} selectedIds={editor.draft?.listIds || book.listIds} disabled={book.reviewRequired} onChange={(listIds) => editor.change({ listIds }, true)} onOpen={() => loadMetaPart("lists")} loading={metaLoading.lists} />
-                {(editor.draft?.categoryIds || book.categoryIds).map((id) => data.categories.find((category) => category.id === id)).filter(Boolean).map((category) => <span key={category.id} title={categoryPath(category, data.categories)} className='inline-flex items-center gap-1.5 text-xs'><span aria-hidden='true' className='h-2.5 w-2.5 shrink-0 rounded-full' style={{ backgroundColor: category.color }} /><span>{category.name}</span></span>)}
-                {!book.reviewRequired && <button type='button' onClick={() => { loadMetaPart("categories"); detailsRef.current?.openSubjects(); }} aria-label='Edit subjects' title='Edit subjects' className={iconButton}><ion-icon name='pencil-outline' aria-hidden='true' /></button>}
+            <div className='flex min-w-0 flex-1 items-start gap-5'>
+              <BookCoverEditor
+                draft={editor.draft ?? book}
+                disabled={book.reviewRequired}
+                onSave={editor.change}
+                className='w-32 shrink-0'
+              />
+              <div className='min-w-0 flex-1'>
+                <InlineBookField label='title' value={editor.draft?.title ?? book.title} onSave={(title) => editor.change({ title }, true)} disabled={book.reviewRequired} className='text-3xl font-bold text-dr-text' />
+                <InlineBookField label='author' value={editor.draft?.author ?? book.author} onSave={(author) => editor.change({ author }, true)} disabled={book.reviewRequired} className='mt-2 text-dr-text-muted' />
+                <div className='mt-2 flex flex-wrap items-center gap-2'>
+                  <BookListPicker lists={data.lists} selectedIds={editor.draft?.listIds || book.listIds} disabled={book.reviewRequired} onChange={(listIds) => editor.change({ listIds }, true)} onOpen={() => loadMetaPart("lists")} loading={metaLoading.lists} />
+                  <SubjectFilter
+                    subjects={data.categories}
+                    selectedIds={editor.draft?.categoryIds || book.categoryIds}
+                    onChange={(ids) => editor.change({ categoryIds: [...ids] }, true)}
+                    className='min-w-44 max-w-xs'
+                  />
+                </div>
+                {!book.reviewRequired && <BookProgressEditor key={book.id} currentPage={editor.draft?.currentPage ?? book.currentPage} totalPages={editor.draft ? editor.draft.totalPages : book.totalPages} onChange={(progress) => editor.change(progress, false, 2000)} />}
+                {!book.reviewRequired && <div className='mt-2'><ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} initialRating={book.rating} /></div>}
+                {!book.reviewRequired && <GardenBacklinks type='book' nativeId={book.id} onlyWhenReferenced />}
+                {editor.error && <p role='alert' className='mt-2 text-sm text-dr-danger'>{editor.error} <button type='button' onClick={editor.save} className='underline'>Retry</button></p>}
               </div>
-              {!book.reviewRequired && <BookProgressEditor key={book.id} currentPage={editor.draft?.currentPage ?? book.currentPage} totalPages={editor.draft ? editor.draft.totalPages : book.totalPages} onChange={(progress) => editor.change(progress, false, 2000)} />}
-              {!book.reviewRequired && <div className='mt-2'><ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} initialRating={book.rating} /></div>}
-              {!book.reviewRequired && <GardenBacklinks type='book' nativeId={book.id} />}
-              {editor.error && <p role='alert' className='mt-2 text-sm text-dr-danger'>{editor.error} <button type='button' onClick={editor.save} className='underline'>Retry</button></p>}
             </div>
             {book.reviewRequired ? (
               <Button primary type='button' onClick={() => setReviewOpen(true)}>
@@ -335,10 +447,25 @@ export function LibraryBookView() {
               </Button>
             ) : (
               <div className='flex shrink-0 items-center gap-2'>
-                <Button secondary type='button' onClick={() => setReadingModeOpen(true)}>
-                  Reading mode
-                </Button>
+                <button
+                  type='button'
+                  onClick={() => navigate(bookReadingPath(book))}
+                  aria-label='Reading mode'
+                  title='Reading mode'
+                  className='flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-dr-border bg-dr-surface text-dr-text-muted shadow-sm transition-colors hover:text-dr-accent'
+                >
+                  <ion-icon name='book-outline' className='text-xl' aria-hidden='true' />
+                </button>
                 <CompletionButton kind='book' id={book.id} initialCompleted={book.isRead} initialStarted={book.readingStarted} />
+                <button
+                  type='button'
+                  onClick={() => { loadMetaPart("shelves"); setEditOpen(true); }}
+                  aria-label='Edit book'
+                  title='Edit book'
+                  className='flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-dr-border bg-dr-surface text-dr-text-muted shadow-sm transition-colors hover:text-dr-accent'
+                >
+                  <ion-icon name='create-outline' className='text-xl' aria-hidden='true' />
+                </button>
               </div>
             )}
           </header>
@@ -348,19 +475,19 @@ export function LibraryBookView() {
               <button type='button' aria-label='Dismiss' onClick={() => setMetaError("")} className={iconButton}><ion-icon name='close-outline' aria-hidden='true' /></button>
             </p>
           )}
-          <div className='grid min-w-0 gap-5 sm:grid-cols-[8rem_minmax(0,1fr)]'>
-            <div className='border-l border-dr-border'>
+          <div className='min-w-0 space-y-4'>
+            <div>
               <div
                 role='tablist'
                 aria-label='Book content'
-                aria-orientation='vertical'
-                className='flex flex-col gap-1'
+                aria-orientation='horizontal'
+                className='flex items-center gap-1 border-b border-dr-border'
               >
                 {[
-                  { id: "summary", label: "Summary" },
                   ...(!book.reviewRequired
-                    ? [{ id: "excerpts", label: "Excerpts" }]
+                    ? [{ id: "excerpts", label: "Excerpts", icon: "chatbox-ellipses-outline" }]
                     : []),
+                  { id: "summary", label: "Summary", icon: "document-text-outline" },
                 ].map((item) => (
                   <button
                     key={item.id}
@@ -374,7 +501,7 @@ export function LibraryBookView() {
                     onKeyDown={(event) => {
                       if (
                         book.reviewRequired ||
-                        !["ArrowUp", "ArrowDown", "Home", "End"].includes(
+                        !["ArrowLeft", "ArrowRight", "Home", "End"].includes(
                           event.key,
                         )
                       )
@@ -382,10 +509,10 @@ export function LibraryBookView() {
                       event.preventDefault();
                       const next =
                         event.key === "Home"
-                          ? "summary"
+                          ? "excerpts"
                           : event.key === "End"
-                            ? "excerpts"
-                            : tab === "summary"
+                            ? "summary"
+                            : event.key === "ArrowLeft"
                               ? "excerpts"
                               : "summary";
                       setTab(next);
@@ -393,34 +520,13 @@ export function LibraryBookView() {
                         .getElementById(`book-content-tab-${next}`)
                         ?.focus();
                     }}
-                    className={`border-l-2 px-3 py-2 text-left text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-dr-accent ${tab === item.id ? "border-dr-accent text-dr-accent" : "border-transparent text-dr-text-muted hover:text-dr-text"}`}
+                    className={`flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-dr-accent ${activeTab === item.id ? "border-dr-accent text-dr-accent" : "border-transparent text-dr-text-muted hover:text-dr-text"}`}
                   >
+                    <ion-icon name={item.icon} className='shrink-0' aria-hidden='true' />
                     {item.label}
                   </button>
                 ))}
               </div>
-              {activeTab === "excerpts" && (
-                <div
-                  aria-label='New excerpt'
-                  className='flex flex-col gap-1 pb-1 pl-3'
-                >
-                  {[
-                    { mode: "manual", label: "Manual" },
-                    { mode: "automatic", label: "Automatic" },
-                  ].map((item) => (
-                    <button
-                      key={item.mode}
-                      type='button'
-                      aria-controls='book-content-panel-excerpts'
-                      aria-pressed={excerptEntryMode === item.mode}
-                      onClick={() => excerptsRef.current?.startEntry(item.mode)}
-                      className={`border-l-2 px-3 py-2 text-left text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-dr-accent ${excerptEntryMode === item.mode ? "border-dr-accent text-dr-accent" : "border-transparent text-dr-text-muted hover:text-dr-text"}`}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
             <div className='min-w-0'>
               <section
@@ -469,9 +575,17 @@ export function LibraryBookView() {
                   </div>
                 )}
                 {(editor.draft?.chapters || book.chapters)?.length ? (
-                  <ol className='space-y-4'>
+                  <ol className='space-y-4 pb-[50vh]'>
                     {(editor.draft?.chapters || book.chapters).map((chapter, index) => (
-                      <ChapterAccordion key={index} chapter={chapter} index={index} />
+                      <ChapterAccordion
+                        key={index}
+                        chapter={chapter}
+                        index={index}
+                        canEdit={!book.reviewRequired}
+                        onEdit={editChapter}
+                        onCommit={editor.save}
+                        onRequestDelete={setDeleteChapterIndex}
+                      />
                     ))}
                   </ol>
                 ) : (
@@ -485,7 +599,7 @@ export function LibraryBookView() {
                           chapterSaving ||
                           chapterStatus === "Researching chapter summaries…"
                         }
-                        onClick={() => detailsRef.current?.createSummary()}
+                        onClick={generateChapters}
                         className='mt-4'
                       >
                         Create summary
@@ -517,13 +631,6 @@ export function LibraryBookView() {
         </div>
       </main>
       <ChatWidget key={book.id} bookId={book.id} />
-      {readingModeOpen && !book.reviewRequired && (
-        <ReadingMode
-          book={book}
-          onPageChange={handleReadingPage}
-          onClose={() => setReadingModeOpen(false)}
-        />
-      )}
       {book.reviewRequired && reviewOpen && (
         <LibraryDialog title={`Review ${book.title}`} busy={busy} onClose={() => setReviewOpen(false)}>
           <div className='space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900'>
@@ -533,59 +640,41 @@ export function LibraryBookView() {
           </div>
         </LibraryDialog>
       )}
-      {editor.draft && <BookPageDetails
-        key={book.id}
-        ref={detailsRef}
+      <BookEditModal
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
         book={book}
         editor={editor}
-        categories={data.categories}
-        lists={data.lists}
         shelves={data.shelves || []}
-        onNeedMeta={loadMetaPart}
-        categoriesLoading={!!metaLoading.categories}
-        listsLoading={!!metaLoading.lists}
         shelvesLoading={!!metaLoading.shelves}
-        onChaptersGenerated={showGeneratedChapters}
-        onChapterStatus={setChapterStatus}
-        chapterSaving={chapterSaving}
         onDelete={() => {
-          setDeleteError("");
+          setEditOpen(false);
           setDeleting(true);
         }}
-        onReview={review}
-      />}
-      {deleting && (
-        <LibraryDialog
-          title={book.reviewRequired ? "Discard book?" : "Delete book?"}
-          busy={busy}
-          onClose={() => setDeleting(false)}
-          layer='confirmation'
-        >
-          <p className='text-sm'>
-            {book.reviewRequired
-              ? `Discard “${book.title}”? This permanently removes its catalog record and stored images.`
-              : `Delete “${book.title}”? This removes the catalog record, not your physical book.`}
-          </p>
-          {deleteError && (
-            <p role='alert' className='mt-4 text-sm text-dr-danger'>
-              {deleteError}
-            </p>
-          )}
-          <footer className='mt-6 flex justify-end gap-3'>
-            <Button
-              secondary
-              type='button'
-              disabled={busy}
-              onClick={() => setDeleting(false)}
-            >
-              Cancel
-            </Button>
-            <Button danger type='button' disabled={busy} onClick={remove}>
-              {busy ? "Deleting…" : "Delete"}
-            </Button>
-          </footer>
-        </LibraryDialog>
-      )}
+      />
+      <ConfirmationModal
+        open={deleting}
+        onClose={() => setDeleting(false)}
+        onConfirm={remove}
+        title={book.reviewRequired ? "Discard book?" : "Delete book?"}
+        message={
+          book.reviewRequired
+            ? `Discard “${book.title}”? This permanently removes its catalog record and stored images.`
+            : `Delete “${book.title}”? This removes the catalog record, not your physical book.`
+        }
+        confirmText='Delete'
+        confirmVariant='danger'
+        isLoading={busy}
+      />
+      <ConfirmationModal
+        open={deleteChapterIndex !== null}
+        onClose={() => setDeleteChapterIndex(null)}
+        onConfirm={deleteChapter}
+        title='Delete chapter?'
+        message='Are you sure you want to delete this chapter summary? This cannot be undone.'
+        confirmText='Delete'
+        confirmVariant='danger'
+      />
     </div>
   );
 }

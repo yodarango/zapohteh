@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types */
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { API_BASE, getLayerZIndex } from "@constants";
 import { authHeaders, getAuthToken } from "@utils";
@@ -8,7 +8,7 @@ import { GardenText } from "./GardenText";
 
 // The textarea remains the authoritative raw value, so paste, undo and IME use
 // the browser's native editing behavior. A resolved preview is available below.
-export function GardenNoteInput({ value = "", onChange, textareaRef, onBlur, onKeyDown, className = "", minHeight, maxHeight, minRows, maxLength, ...props }) {
+export function GardenNoteInput({ value = "", onChange, textareaRef, onBlur, onKeyDown, className = "", minHeight, maxHeight, minRows, maxLength, autoGrow = false, ...props }) {
   const input = useRef(null);
   const composing = useRef(false);
   const inserting = useRef(false);
@@ -39,6 +39,16 @@ export function GardenNoteInput({ value = "", onChange, textareaRef, onBlur, onK
     if (typeof textareaRef === "function") textareaRef(el);
     else if (textareaRef) textareaRef.current = el;
   }, [textareaRef]);
+  const resize = useCallback(() => {
+    if (!autoGrow) return;
+    const el = input.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [autoGrow]);
+  useLayoutEffect(() => {
+    resize();
+  }, [resize, value]);
   const updatePosition = () => {
     if (!input.current) return;
     const rect = input.current.getBoundingClientRect();

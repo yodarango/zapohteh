@@ -14,6 +14,7 @@ import {
   LessonAssetView,
   LibraryView,
   LibraryBookView,
+  BookReadingView,
   AudiblesView,
   AudibleFormView,
 } from "@views";
@@ -61,6 +62,7 @@ const router = createBrowserRouter(
         <Route path={`${ROUTE_AUDIBLES}/:id/audioplayer`} element={<AudioPlayerView />} />
         <Route path={`${ROUTE_LEARN}/:topic/assets/:asset`} element={<LessonAssetView />} />
         <Route path={`${ROUTE_VIRTUAL_READER}/:topic/assets/:asset`} element={<LessonAssetView virtual />} />
+        <Route path={`${ROUTE_LIBRARY}/:bookName/reading`} element={<BookReadingView />} />
         <Route element={<MainLayout />} errorElement={<></>}>
           <Route path={ROUTE_HOME} element={<CoursesView key='courses' />} />
           <Route path={ROUTE_VIRTUALS} element={<CoursesView key='virtuals' virtuals />} />

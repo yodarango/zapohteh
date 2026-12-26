@@ -5,7 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { authHeaders, getAuthToken, VICARIOUS_AUTH_TOKEN_KEY } from "@utils";
 import { gardenDestination } from "../utils/gardenNavigation";
 
-export function GardenBacklinks({ type, nativeId }) {
+export function GardenBacklinks({ type, nativeId, onlyWhenReferenced = false }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState([]);
@@ -46,12 +46,23 @@ export function GardenBacklinks({ type, nativeId }) {
       setAnchor(id); setItems((old) => more ? [...old, ...result.items] : result.items); setCursor(result.next_cursor); setStatus("ready");
     } catch (error) { if (request.current === seq) setStatus(error.message === "Reference unavailable" ? "unavailable" : "error"); }
   };
-  const toggle = () => { if (open) { request.current++; setOpen(false); } else { setOpen(true); setItems([]); setCursor(null); load(); } };
+  useEffect(() => {
+    if (!onlyWhenReferenced) return;
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onlyWhenReferenced, type, nativeId]);
+  const toggle = () => {
+    if (open) { request.current++; setOpen(false); return; }
+    setOpen(true);
+    if (onlyWhenReferenced) return;
+    setItems([]); setCursor(null); load();
+  };
   const openSource = (destination) => {
     const target = gardenDestination(destination);
     if (target) navigate(target.path, { state: target.state });
   };
   if (localStorage.getItem(VICARIOUS_AUTH_TOKEN_KEY)) return null;
+  if (onlyWhenReferenced && (status !== "ready" || !items.length)) return null;
   return <div className='mt-2 border-t border-current/10 pt-2 text-xs'>
     <button type='button' className='font-semibold text-dr-accent' aria-expanded={open} onClick={toggle}>Referenced by</button>
     {open && token && token === getAuthToken() && <div className='mt-2 space-y-2'>

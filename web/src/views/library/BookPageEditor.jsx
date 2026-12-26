@@ -97,5 +97,35 @@ export function InlineBookField({ label, value, onSave, disabled, className = ""
   const editable = useRef(null);
   useEffect(() => { if (editing && editable.current) editable.current.focus(); }, [editing]);
   const commit = () => { const next = editable.current?.textContent?.trim() || ""; if (!next || next.length > 500) return; onSave(next); setEditing(false); };
-  return <div className='flex min-w-0 items-start gap-1'><div key={editing ? "edit" : "view"} ref={editable} role={editing ? "textbox" : undefined} aria-label={editing ? label : undefined} aria-multiline={editing ? "false" : undefined} contentEditable={editing} suppressContentEditableWarning onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commit(); } if (event.key === "Escape") setEditing(false); }} className={`${className} min-w-0 break-words ${editing ? "rounded outline outline-1 outline-dr-accent" : ""}`}>{value}</div>{!disabled && (editing ? <><button type='button' onClick={commit} aria-label={`Save ${label}`} className={`${iconButton} text-green-600`}><ion-icon name='checkmark-outline' className='text-xl' aria-hidden='true' /></button><button type='button' onClick={() => setEditing(false)} aria-label={`Cancel editing ${label}`} className={iconButton}><ion-icon name='close-outline' className='text-xl' aria-hidden='true' /></button></> : <button type='button' onClick={() => setEditing(true)} aria-label={`Edit ${label}`} className={iconButton}><ion-icon name='pencil-outline' aria-hidden='true' /></button>)}</div>;
+  const startEdit = () => { if (disabled || editing) return; setEditing(true); };
+  return (
+    <div className='flex min-w-0 items-start gap-1'>
+      <div
+        key={editing ? "edit" : "view"}
+        ref={editable}
+        role={editing ? "textbox" : disabled ? undefined : "button"}
+        tabIndex={disabled ? -1 : 0}
+        aria-label={editing ? label : disabled ? undefined : `Edit ${label}`}
+        aria-multiline={editing ? "false" : undefined}
+        contentEditable={editing}
+        suppressContentEditableWarning
+        onClick={startEdit}
+        onKeyDown={(event) => {
+          if (!editing && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); startEdit(); }
+          else if (editing && event.key === "Enter") { event.preventDefault(); commit(); }
+          else if (editing && event.key === "Escape") setEditing(false);
+        }}
+        title={disabled ? undefined : `Edit ${label}`}
+        className={`${className} min-w-0 break-words ${editing ? "rounded outline outline-1 outline-dr-accent" : disabled ? "" : "cursor-text rounded hover:bg-dr-surface-light focus-visible:outline-2 focus-visible:outline-dr-accent"}`}
+      >
+        {value}
+      </div>
+      {!disabled && editing && (
+        <>
+          <button type='button' onClick={commit} aria-label={`Save ${label}`} className={`${iconButton} text-green-600`}><ion-icon name='checkmark-outline' className='text-xl' aria-hidden='true' /></button>
+          <button type='button' onClick={() => setEditing(false)} aria-label={`Cancel editing ${label}`} className={iconButton}><ion-icon name='close-outline' className='text-xl' aria-hidden='true' /></button>
+        </>
+      )}
+    </div>
+  );
 }

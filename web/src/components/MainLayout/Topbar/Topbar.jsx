@@ -15,8 +15,8 @@ import { useAppContext } from "@views/context/appContextProvider";
 import zapohtehLogo from "../../../../public/logo.webp";
 
 // Inline-editable single-line text used for the content title/author in the
-// header. The pencil (when enabled) sits to the left of the text.
-function HeaderEditableText({ value, onSave, disabled = false, label, pencil = false, className = "" }) {
+// header. Click the text to start editing.
+function HeaderEditableText({ value, onSave, disabled = false, label, className = "" }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   const done = useRef(false);
@@ -57,7 +57,6 @@ function HeaderEditableText({ value, onSave, disabled = false, label, pencil = f
 
   return (
     <button type='button' onClick={startEdit} disabled={disabled} title={value} className={`flex min-w-0 items-center gap-1 ${disabled ? "cursor-default" : ""} ${className}`}>
-      {pencil && <ion-icon name='pencil-outline' className='h-4 w-4 shrink-0' aria-hidden='true' />}
       <span className='min-w-0 truncate'>{value || "\u00a0"}</span>
     </button>
   );
@@ -171,7 +170,7 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, cont
   );
 
   const contentTitle = isContentPage && !searchActive && contentHeader && (
-    <div className='flex min-w-0 flex-1 items-center gap-2'>
+    <div className='ml-2 flex min-w-0 flex-1 items-center gap-2'>
       {contentHeader.onEdit ? (
         <>
           {contentHeader.editable && (
@@ -190,7 +189,7 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, cont
         </>
       ) : (
         <>
-          <HeaderEditableText value={contentHeader.title} onSave={contentHeader.onSaveTitle} disabled={!contentHeader.editable} label='Title' pencil className='text-sm font-semibold text-dr-text' />
+          <HeaderEditableText value={contentHeader.title} onSave={contentHeader.onSaveTitle} disabled={!contentHeader.editable} label='Title' className='text-sm font-semibold text-dr-text' />
           {contentHeader.author ? <HeaderEditableText value={contentHeader.author} onSave={contentHeader.onSaveAuthor} disabled={!contentHeader.editable} label='Author' className='text-xs text-dr-text-muted' /> : null}
         </>
       )}
@@ -297,11 +296,11 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, cont
         )}
       </div>
 
-      {/* Desktop: content title + notifications + search */}
-      <div className='hidden flex-1 items-center gap-3 nav:flex'>
-        {contentTitle}
+      {/* Desktop: notifications + search + content title */}
+      <div className='hidden flex-1 items-center gap-1.5 nav:flex'>
         {notificationsButton}
         {searchArea}
+        {contentTitle}
       </div>
 
       <div className='flex items-center gap-3'>

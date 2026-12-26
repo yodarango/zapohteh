@@ -93,6 +93,7 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       port: 5014,
+      host: true,
       strictPort: true,
       proxy: backendOrigin
         ? {
@@ -112,6 +113,7 @@ export default defineConfig(({ mode }) => {
     },
     preview: {
       port: 5014,
+      host: true,
       strictPort: true,
     },
   };

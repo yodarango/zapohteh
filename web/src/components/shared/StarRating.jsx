@@ -39,11 +39,11 @@ export function StarRating({ value = null, onChange, readOnly = false, disabled 
       {[0, 1, 2, 3, 4].map((index) => {
         const filled = Math.round(Math.max(0, Math.min(1, displayed - index)) * 100);
         return <span key={index} aria-hidden='true' className='relative block h-6 w-6'>
-          <ion-icon name='star' className='absolute inset-0 h-full w-full text-dr-border' />
+          <ion-icon name='star' className='absolute inset-0 h-full w-full text-[#d3d8e4]' />
           <ion-icon name='star' className='pointer-events-none absolute inset-0 h-full w-full text-amber-500' style={{ clipPath: `inset(0 ${100 - filled}% 0 0)` }} />
         </span>;
       })}
     </div>
-    <span className='text-xs tabular-nums text-dr-text-muted'>{value == null ? "Not rated" : displayed.toFixed(1)}</span>
+    {value != null && <span className='text-xs tabular-nums text-dr-text-muted'>{displayed.toFixed(1)}</span>}
   </div>;
 }

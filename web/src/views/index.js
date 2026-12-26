@@ -13,4 +13,5 @@ export { UsersView } from "./users/View";
 export { NotificationsView } from "./notifications/View";
 export { LibraryView } from "./library/View";
 export { LibraryBookView } from "./library/BookView";
+export { BookReadingView } from "./library/BookReadingView";
 export { AudiblesView, AudibleFormView } from "./audibles/View";
