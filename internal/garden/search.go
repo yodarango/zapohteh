@@ -36,7 +36,7 @@ var tagCatalog = []Tag{
 	{"@course", "library", "Courses", "@course title or author"},
 	{"@virtuals", "library", "Virtuals", "@virtuals title or author"},
 	{"@audibles", "library", "Audibles", "@audibles title or author"},
-	{"@bverse", "bible", "Bible verses", "@bverse reference"},
+	{"@bverse", "bible", "Bible verses", "@bverse reference or verse text"},
 	{"@bchapter", "bible", "Bible chapters", "@bchapter reference"},
 	{"@bbook", "bible", "Bible books", "@bbook name"},
 	{"@b", "bible", "Bible books, chapters and verses", "@b reference"},
@@ -194,6 +194,56 @@ func bibleCandidates(query, kind string) []GardenPickerItem {
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].score < items[j].score })
 	return items
+}
+
+// bibleVerseTextCandidates searches the same visible chapter rows as Bible
+// annotation search, including verses without annotations or graph identities.
+// Match in Go so normalization is identical for all database collations.
+func bibleVerseTextCandidates(ctx context.Context, db Queryer, owner int64, query string) ([]GardenPickerItem, error) {
+	q := normalizeSearch(query)
+	if q == "" {
+		return nil, nil
+	}
+	rows, err := db.QueryContext(ctx, `SELECT c.book_id,c.chapter,v.verse,v.body FROM bennana_chapters c
+ JOIN bennana_verses v ON v.chapter_id=c.id
+ WHERE c.user_id IN (777,?)
+ AND (c.user_id=777 OR NOT EXISTS (SELECT 1 FROM bennana_chapters shared_c JOIN bennana_verses shared_v ON shared_v.chapter_id=shared_c.id WHERE shared_c.user_id=777 AND shared_c.book_id=c.book_id AND shared_c.chapter=c.chapter AND shared_c.translation_id=c.translation_id))`, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	books := make(map[string]string, len(BibleBooks))
+	for _, book := range BibleBooks {
+		books[book.ID] = book.Name
+	}
+	items := map[string]GardenPickerItem{}
+	for rows.Next() {
+		var book, body string
+		var chapter, verse int
+		if err := rows.Scan(&book, &chapter, &verse, &body); err != nil {
+			return nil, err
+		}
+		if verse <= 0 || !strings.Contains(normalizeSearch(body), q) {
+			continue
+		}
+		key, err := PassageKey(book, chapter, verse, 0)
+		if err != nil {
+			continue
+		}
+		content := strings.TrimSpace(RedactMentions(body))
+		if existing, ok := items[key]; ok && existing.Content <= content {
+			continue
+		}
+		items[key] = GardenPickerItem{App: "bennana", Type: "passage_candidate", Kind: "verse", Key: key, Book: book, Chapter: chapter, Verse: verse, Label: fmt.Sprintf("%s %d:%d", books[book], chapter, verse), Context: "Bible verse", Content: content, Parts: []string{KeyWhole}, score: 5}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	result := make([]GardenPickerItem, 0, len(items))
+	for _, item := range items {
+		result = append(result, item)
+	}
+	return result, nil
 }
 
 func boundedGardenLabel(s string) string {
@@ -629,7 +679,28 @@ func SearchGarden(ctx context.Context, db Queryer, owner int64, query, kind stri
 			}
 		}
 	}
-	for _, candidate := range bibleCandidates(query, kind) {
+	candidates := bibleCandidates(query, kind)
+	if kind == "bverse" {
+		textCandidates, err := bibleVerseTextCandidates(ctx, db, owner, query)
+		if err != nil {
+			return nil, err
+		}
+		byKey := make(map[string]int, len(candidates))
+		for i, candidate := range candidates {
+			byKey[candidate.Key] = i
+		}
+		for _, candidate := range textCandidates {
+			if i, ok := byKey[candidate.Key]; ok {
+				candidates[i].Content = candidate.Content
+				if candidate.score < candidates[i].score {
+					candidates[i].score = candidate.score
+				}
+			} else {
+				candidates = append(candidates, candidate)
+			}
+		}
+	}
+	for _, candidate := range candidates {
 		items = append(items, ranked{candidate, candidate.score})
 	}
 	sort.Slice(items, func(i, j int) bool {
@@ -662,6 +733,65 @@ func SearchGarden(ctx context.Context, db Queryer, owner int64, query, kind stri
 		result = append(result, item.item)
 	}
 	return result, nil
+}
+
+// EnrichPassagePreviews fills missing previews for verse candidates using the
+// caller's language, without replacing text that matched a search query.
+func EnrichPassagePreviews(ctx context.Context, db Queryer, owner int64, language string, items []GardenPickerItem) error {
+	if db == nil || owner <= 0 || len(items) == 0 {
+		return nil
+	}
+	language = strings.TrimSpace(language)
+	if language == "" {
+		language = "eng"
+	}
+	type passageRef struct {
+		book    string
+		chapter int
+	}
+	chapters := map[passageRef]bool{}
+	for _, item := range items {
+		if item.Type == "passage_candidate" && item.Content == "" && item.Verse > 0 && item.Chapter > 0 && item.Book != "" {
+			chapters[passageRef{item.Book, item.Chapter}] = true
+		}
+	}
+	if len(chapters) == 0 {
+		return nil
+	}
+	const sharedOwner = 777
+	versesByChapter := make(map[passageRef]map[int]string, len(chapters))
+	for ref := range chapters {
+		rows, err := db.QueryContext(ctx, `SELECT v.verse, v.body FROM bennana_verses v JOIN (SELECT c.id FROM bennana_chapters c JOIN bennana_translations t ON t.id=c.translation_id WHERE c.book_id=? AND c.chapter=? AND t.language=? AND c.user_id IN (?,?) AND EXISTS (SELECT 1 FROM bennana_verses vv WHERE vv.chapter_id=c.id) ORDER BY (c.user_id=?) DESC LIMIT 1) chosen ON chosen.id=v.chapter_id ORDER BY v.verse`, ref.book, ref.chapter, language, sharedOwner, owner, sharedOwner)
+		if err != nil {
+			return err
+		}
+		verses := map[int]string{}
+		for rows.Next() {
+			var number int
+			var body string
+			if err := rows.Scan(&number, &body); err != nil {
+				rows.Close()
+				return err
+			}
+			verses[number] = body
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		versesByChapter[ref] = verses
+	}
+	for i := range items {
+		if items[i].Type == "passage_candidate" && items[i].Content == "" && items[i].Verse > 0 {
+			if body, ok := versesByChapter[passageRef{items[i].Book, items[i].Chapter}][items[i].Verse]; ok {
+				items[i].Content = strings.TrimSpace(RedactMentions(body))
+			}
+		}
+	}
+	return nil
 }
 
 func containsPart(parts []string, part string) bool {
