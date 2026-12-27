@@ -87,7 +87,7 @@ function CapturePanel({
 
   const colorOptions = useMemo(() => {
     const seen = new Set();
-    const options = [];
+    const options = [{ value: "", label: "No color" }];
     for (const highlight of highlights || []) {
       if (!highlight?.color || seen.has(highlight.color)) continue;
       seen.add(highlight.color);
@@ -121,7 +121,7 @@ function CapturePanel({
       : action === "excerpt"
         ? "Excerpt"
         : "Excerpt note";
-  const needsColor = action === "note";
+  const showsColor = action === "note";
   const needsExcerpt = action === "excerptNote";
 
   const runAutomatic = async (file) => {
@@ -130,10 +130,6 @@ function CapturePanel({
       setError(
         "Choose a nonempty JPEG or PNG photograph. Export HEIC photos as JPEG first.",
       );
-      return;
-    }
-    if (needsColor && !color) {
-      setError("Choose a note color first.");
       return;
     }
     if (needsExcerpt && !excerptId) {
@@ -202,10 +198,6 @@ function CapturePanel({
   const runManual = async () => {
     if (busy) return;
     setError("");
-    if (needsColor && !color) {
-      setError("Choose a note color first.");
-      return;
-    }
     if (needsExcerpt && !excerptId) {
       setError("Choose an excerpt first.");
       return;
@@ -260,23 +252,22 @@ function CapturePanel({
     }
   };
 
-  const canSubmitPhoto =
-    !busy && (!needsColor || !!color) && (!needsExcerpt || !!excerptId);
+  const canSubmitPhoto = !busy && (!needsExcerpt || !!excerptId);
 
   const automatic = (
     <div className='space-y-4'>
-      {needsColor && (
+      {showsColor && (
         <Select
-          label='Note color (required)'
+          label='Note color (optional)'
           placeholder='Choose a note color'
           value={color}
           onChange={setColor}
-          disabled={!!busy || !colorOptions.length}
+          disabled={!!busy}
           options={colorOptions}
           aria-label='Note color'
         />
       )}
-      {needsColor && !colorOptions.length && (
+      {showsColor && !highlights?.length && (
         <p className='text-xs text-dr-text-muted'>
           {colorsError ||
             "No note colors yet. Create highlight colors on the Highlights page first."}
@@ -347,18 +338,18 @@ function CapturePanel({
 
   const manual = (
     <div className='space-y-4'>
-      {needsColor && (
+      {showsColor && (
         <Select
-          label='Note color (required)'
+          label='Note color (optional)'
           placeholder='Choose a note color'
           value={color}
           onChange={setColor}
-          disabled={!!busy || !colorOptions.length}
+          disabled={!!busy}
           options={colorOptions}
           aria-label='Note color'
         />
       )}
-      {needsColor && !colorOptions.length && (
+      {showsColor && !highlights?.length && (
         <p className='text-xs text-dr-text-muted'>
           {colorsError ||
             "No note colors yet. Create highlight colors on the Highlights page first."}
