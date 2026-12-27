@@ -1,5 +1,13 @@
 # Book reading progress
 
+Migration `0048_book_reading_time.sql` adds per-book reading timer sessions; back
+up MySQL and run `go run ./cmd/migrate` before restarting the backend. Reading
+mode starts the timer automatically and offers a pause/resume button. Time is
+checkpointed periodically, on pause and when leaving the page. The timer counts
+while reading mode remains open, including in a background tab; pause it to stop
+counting. Pending checkpoints are retried on return if a save fails. The time is
+shown only in reading mode and is independent of page and completion status.
+
 Run `go run ./cmd/migrate` before restarting the backend after upgrading. Migration
 0021 adds per-book reading progress; existing read statuses are preserved.
 The book status button cycles from not started to in progress to finished and

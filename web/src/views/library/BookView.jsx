@@ -462,25 +462,27 @@ export function LibraryBookView() {
               <div className='order-2 nav:order-3 grid w-full grid-cols-3 items-start gap-2 nav:flex nav:w-auto nav:shrink-0 nav:items-center nav:justify-center'>
                 {isSmall ? (
                   <>
-                    <button
+                    <Button
+                      primary
                       type='button'
                       onClick={() => navigate(bookReadingPath(book))}
                       aria-label='Reading mode'
-                      className='flex h-10 min-w-0 w-full items-center justify-center gap-1 rounded-full bg-dr-accent px-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-dr-accent/90'
+                      className='h-10 min-w-0 w-full gap-1 !px-1.5 !py-0 text-xs'
                     >
                       <ion-icon name='book-outline' className='shrink-0 text-sm' aria-hidden='true' />
                       <span className='min-w-0 truncate'>Reading</span>
-                    </button>
-                    <CompletionButton kind='book' id={book.id} action showLabel label='In progress' className='min-w-0' initialCompleted={book.isRead} initialStarted={book.readingStarted} />
-                    <button
+                    </Button>
+                    <CompletionButton kind='book' id={book.id} action showLabel roundedRectangle label='In progress' className='min-w-0' initialCompleted={book.isRead} initialStarted={book.readingStarted} />
+                    <Button
+                      secondary
                       type='button'
                       onClick={() => { loadMetaPart("shelves"); loadMetaPart("lists"); loadMetaPart("categories"); setEditOpen(true); }}
                       aria-label='Edit book'
-                      className='flex h-10 min-w-0 w-full items-center justify-center gap-1 rounded-full border border-dr-border bg-dr-surface px-1.5 text-xs font-semibold text-dr-text-muted shadow-sm transition-colors hover:text-dr-accent'
+                      className='h-10 min-w-0 w-full gap-1 !px-1.5 !py-0 text-xs'
                     >
                       <ion-icon name='create-outline' className='shrink-0 text-sm' aria-hidden='true' />
                       <span className='min-w-0 truncate'>Edit</span>
-                    </button>
+                    </Button>
                   </>
                 ) : (
                   <>

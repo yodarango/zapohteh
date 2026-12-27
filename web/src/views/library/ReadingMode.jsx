@@ -10,6 +10,7 @@ import { authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 import { LibraryImage } from "./LibraryImage";
 import { BookProgressEditor } from "./BookProgressEditor";
+import { formatReadingTime, useReadingTimer } from "./useReadingTimer";
 import { libraryRequest } from "./libraryApi";
 import { prepareBookCover } from "./prepareBookCover";
 
@@ -468,6 +469,8 @@ export function ReadingMode({
   progressError,
   onRetryProgress,
 }) {
+  const { state } = useAppContext();
+  const timer = useReadingTimer(book.id, state.user.id);
   const [action, setAction] = useState(null);
   const [highlights, setHighlights] = useState([]);
   const [highlightsError, setHighlightsError] = useState("");
@@ -523,8 +526,11 @@ export function ReadingMode({
   return (
     <div className='min-h-screen bg-dr-bg text-dr-text'>
       <div className='mx-auto flex min-h-screen w-full max-w-md flex-col px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]'>
-        <header className='flex items-center justify-between'>
-          <p className='text-[10px] font-bold uppercase tracking-[0.22em] text-dr-text-muted'></p>
+        <header className='grid grid-cols-[2.5rem_1fr_2.5rem] items-center'>
+          <span aria-hidden='true' />
+          <span aria-label={timer.ready ? `Reading time ${formatReadingTime(timer.elapsedMs)}` : "Loading reading time"} className='text-center text-lg font-semibold tabular-nums text-dr-text'>
+            {timer.ready ? formatReadingTime(timer.elapsedMs) : "--:--:--"}
+          </span>
           <button
             type='button'
             onClick={onClose}
@@ -576,6 +582,13 @@ export function ReadingMode({
             </p>
           )}
         </section>
+
+        <div className='mt-4 flex flex-col items-center gap-2'>
+          <Button secondary type='button' onClick={timer.toggle} disabled={!timer.ready} aria-label={timer.running ? "Pause reading timer" : "Resume reading timer"} className='h-10 w-10 !p-0 disabled:opacity-50'>
+            <ion-icon name={timer.running ? "pause-outline" : "play-outline"} className='text-xl' aria-hidden='true' />
+          </Button>
+          {timer.error && <p role='alert' className='text-center text-sm text-dr-danger'>{timer.error} <button type='button' onClick={timer.retry} className='underline'>Retry</button></p>}
+        </div>
 
         <div className='mt-auto grid grid-cols-3 gap-3 pt-6'>
           {READ_ACTIONS.map((item) => (

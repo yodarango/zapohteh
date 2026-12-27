@@ -41,8 +41,8 @@ const GENERAL = [
   { label: "Users", icon: "people-outline", to: ROUTE_USERS },
 ];
 
-const NavItem = ({ item, onClick, compact }) => {
-  const base = `flex items-center gap-3 rounded-xl py-2 text-sm font-medium transition-colors ${compact ? "justify-center px-0" : "px-3"}`;
+const NavItem = ({ item, onClick, compact, mobile }) => {
+  const base = `flex items-center gap-3 rounded-xl py-2 ${mobile ? "text-base" : "text-sm"} font-medium transition-colors ${compact ? "justify-center px-0" : "px-3"}`;
 
   if (!item.to) {
     return (
@@ -50,7 +50,7 @@ const NavItem = ({ item, onClick, compact }) => {
         className={`${base} cursor-default text-dr-text-muted hover:bg-dr-surface-light`}
         title={compact ? item.label : undefined}
       >
-        <ion-icon name={item.icon} className='text-lg'></ion-icon>
+        <ion-icon name={item.icon} className={mobile ? 'shrink-0 text-xl' : 'text-lg'}></ion-icon>
         <span className={compact ? "sr-only" : ""}>{item.label}</span>
       </div>
     );
@@ -70,14 +70,14 @@ const NavItem = ({ item, onClick, compact }) => {
         }`
       }
     >
-      <ion-icon name={item.icon} className='text-lg'></ion-icon>
+      <ion-icon name={item.icon} className={mobile ? 'shrink-0 text-xl' : 'text-lg'}></ion-icon>
       <span className={compact ? "sr-only" : ""}>{item.label}</span>
     </NavLink>
   );
 };
 
-const SectionLabel = ({ children }) => (
-  <p className='px-3 pb-2 pt-4 text-xs font-semibold uppercase tracking-wide text-dr-text-muted/70'>
+const SectionLabel = ({ children, mobile }) => (
+  <p className={`px-3 pb-2 pt-4 ${mobile ? "text-base" : "text-xs"} font-semibold uppercase tracking-wide text-dr-text-muted/70`}>
     {children}
   </p>
 );
@@ -103,29 +103,27 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
   const { state } = useAppContext();
   const isVicarious = !!state?.isVicarious;
   const generalItems = isVicarious ? GENERAL.filter((item) => item.label !== "Create") : GENERAL;
+  const mobile = !!(showCloseButton && onClose);
 
   return (
     <>
-      {showCloseButton && onClose && (
-        <div className={`flex items-center justify-end pt-4 ${compact ? "px-2" : "px-5"}`}>
+      {/* Brand and mobile drawer close button */}
+      <div className={`flex items-center ${mobile ? `justify-between py-4 ${compact ? "px-1" : "px-5"}` : `py-5 ${compact ? "justify-center px-2" : "px-5"}`}`}>
+        <img
+          src={zapohtehLogo}
+          alt='Logo'
+          className={`${mobile && compact ? "h-6 w-6" : "h-8 w-8"} rounded-lg object-contain`}
+        />
+        {mobile && (
           <button
             type='button'
             onClick={onClose}
             aria-label='Close navigation'
-            className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-text-muted transition-colors hover:bg-dr-surface-light'
+            className={`flex ${compact ? "h-7 w-7" : "h-8 w-8"} shrink-0 items-center justify-center rounded-lg text-dr-text-muted transition-colors hover:bg-dr-surface-light`}
           >
             <ion-icon name='close-outline' className='text-xl'></ion-icon>
           </button>
-        </div>
-      )}
-
-      {/* Brand */}
-      <div className={`flex items-center py-5 ${compact ? "justify-center px-2" : "px-5"}`}>
-        <img
-          src={zapohtehLogo}
-          alt='Logo'
-          className='h-8 w-8 rounded-lg object-contain'
-        />
+        )}
       </div>
 
       <nav className='min-h-0 flex-1 overflow-y-auto px-3'>
@@ -135,16 +133,16 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
             onClick={onClose}
             aria-label={backLabel}
             title={backLabel}
-            className={`mb-2 flex items-center gap-3 rounded-xl py-2 text-sm font-medium text-dr-text-muted transition-colors hover:bg-dr-surface-light hover:text-dr-text ${compact ? "justify-center" : "px-3"}`}
+            className={`mb-2 flex items-center gap-3 rounded-xl py-2 ${mobile ? "text-base" : "text-sm"} font-medium text-dr-text-muted transition-colors hover:bg-dr-surface-light hover:text-dr-text ${compact ? "justify-center" : "px-3"}`}
           >
-            <ion-icon name='chevron-back-outline' className='text-lg'></ion-icon>
+            <ion-icon name='chevron-back-outline' className={mobile ? 'shrink-0 text-xl' : 'text-lg'}></ion-icon>
             <span className={compact ? "sr-only" : ""}>{backLabel}</span>
           </Link>
         )}
-        {!compact && <SectionLabel>General</SectionLabel>}
+        {!compact && <SectionLabel mobile={mobile}>General</SectionLabel>}
         <div className='flex flex-col gap-1'>
           {generalItems.map((item) => {
-            if (!item.children) return <NavItem key={item.label} item={item} onClick={onClose} compact={compact} />;
+            if (!item.children) return <NavItem key={item.label} item={item} onClick={onClose} compact={compact} mobile={mobile} />;
             const open = isMenuOpen(item);
             return (
               <div key={item.label}>
@@ -153,14 +151,14 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
                   onClick={() => toggleMenu(item)}
                   aria-expanded={open}
                   title={compact ? item.label : undefined}
-                  className={`flex w-full items-center gap-3 rounded-xl py-2 text-left text-sm font-medium transition-colors ${compact ? "justify-center px-0" : "px-3"} ${isMenuActive(item) ? "text-dr-accent" : "text-dr-text-muted hover:bg-dr-surface-light"}`}
+                  className={`flex w-full items-center gap-3 rounded-xl py-2 text-left ${mobile ? "text-base" : "text-sm"} font-medium transition-colors ${compact ? "justify-center px-0" : "px-3"} ${isMenuActive(item) ? "text-dr-accent" : "text-dr-text-muted hover:bg-dr-surface-light"}`}
                 >
-                  <ion-icon name={item.icon} className='text-lg' aria-hidden='true' />
+                  <ion-icon name={item.icon} className={mobile ? 'shrink-0 text-xl' : 'text-lg'} aria-hidden='true' />
                   <span className={compact ? "sr-only" : "flex-1"}>{item.label}</span>
-                  {!compact && <ion-icon name={open ? "chevron-down-outline" : "chevron-forward-outline"} aria-hidden='true' />}
+                  {!compact && <ion-icon name={open ? "chevron-down-outline" : "chevron-forward-outline"} className={mobile ? 'shrink-0 text-xl' : undefined} aria-hidden='true' />}
                 </button>
                 {open && <div className={`mt-1 flex flex-col gap-1 ${compact ? "" : "ml-4 border-l border-dr-border pl-2"}`}>
-                  {item.children.map((child) => <NavItem key={child.label} item={child} onClick={onClose} compact={compact} />)}
+                  {item.children.map((child) => <NavItem key={child.label} item={child} onClick={onClose} compact={compact} mobile={mobile} />)}
                 </div>}
               </div>
             );
@@ -173,13 +171,13 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
               onClick={onNotesToggle}
               aria-expanded={notesOpen}
               title={libraryBookMatch ? 'Book notes' : 'Course notes'}
-              className={`flex w-full items-center gap-3 rounded-xl py-2 text-left text-sm font-medium text-dr-text-muted transition-colors hover:bg-dr-surface-light ${compact ? "justify-center px-0" : "px-3"}`}
+              className={`flex w-full items-center gap-3 rounded-xl py-2 text-left ${mobile ? "text-base" : "text-sm"} font-medium text-dr-text-muted transition-colors hover:bg-dr-surface-light ${compact ? "justify-center px-0" : "px-3"}`}
             >
-              <ion-icon name='document-text-outline' className='text-lg'></ion-icon>
+              <ion-icon name='document-text-outline' className={mobile ? 'shrink-0 text-xl' : 'text-lg'}></ion-icon>
               <span className={compact ? "sr-only" : "flex-1"}>{libraryBookMatch ? 'Book notes' : 'Course notes'}</span>
             </button>
-            {touchHighlight && <button type='button' onClick={touchHighlight.onToggle} aria-label='Touch highlighter' aria-expanded={touchHighlight.open} title='Touch highlighter' className={`flex w-full items-center gap-3 rounded-xl py-2 text-left text-sm font-medium text-dr-text-muted transition-colors hover:bg-dr-surface-light ${compact ? "justify-center px-0" : "px-3"}`}>
-              <ion-icon name='color-wand-outline' className='text-lg' />
+            {touchHighlight && <button type='button' onClick={touchHighlight.onToggle} aria-label='Touch highlighter' aria-expanded={touchHighlight.open} title='Touch highlighter' className={`flex w-full items-center gap-3 rounded-xl py-2 text-left ${mobile ? "text-base" : "text-sm"} font-medium text-dr-text-muted transition-colors hover:bg-dr-surface-light ${compact ? "justify-center px-0" : "px-3"}`}>
+              <ion-icon name='color-wand-outline' className={mobile ? 'shrink-0 text-xl' : 'text-lg'} />
               <span className={compact ? "sr-only" : "flex-1"}>Touch highlighter</span>
             </button>}
           </div>
@@ -194,11 +192,11 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
             aria-label={compact ? "Expand navigation" : "Collapse navigation"}
             aria-expanded={!compact}
             title={compact ? "Expand navigation" : "Collapse navigation"}
-            className={`flex w-full items-center gap-3 rounded-xl py-2 text-sm font-medium text-dr-text-muted transition-colors hover:bg-dr-surface-light ${compact ? "justify-center px-0" : "px-3"}`}
+            className={`flex w-full items-center gap-3 rounded-xl py-2 ${mobile ? "text-base" : "text-sm"} font-medium text-dr-text-muted transition-colors hover:bg-dr-surface-light ${compact ? "justify-center px-0" : "px-3"}`}
           >
             <span className='flex items-center' aria-hidden='true'>
-              <ion-icon name={compact ? "chevron-forward-outline" : "chevron-back-outline"} className='text-base'></ion-icon>
-              <ion-icon name={compact ? "chevron-forward-outline" : "chevron-back-outline"} className='-ml-2 text-base'></ion-icon>
+              <ion-icon name={compact ? "chevron-forward-outline" : "chevron-back-outline"} className={mobile ? 'text-xl' : 'text-base'}></ion-icon>
+              <ion-icon name={compact ? "chevron-forward-outline" : "chevron-back-outline"} className={mobile ? '-ml-2 text-xl' : '-ml-2 text-base'}></ion-icon>
             </span>
             {!compact && <span>Collapse navigation</span>}
           </button>
