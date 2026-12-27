@@ -1,6 +1,6 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Button, Input, Modal } from "@ds";
+import { Button, Input, Modal, PillTabs } from "@ds";
 import { getLayerZIndex } from "@constants";
 import { CategoryTree } from "@components/shared/CategoryTree";
 
@@ -310,17 +310,5 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
 }
 
 export function ContentTabs({ label, options, value, onChange }) {
-  return <div role='group' aria-label={label} className='flex flex-wrap gap-2'>
-    {options.map((option) => {
-      const active = value === option.value;
-      const color = option.color;
-      const style = color ? (active
-        ? { backgroundColor: `${color}26`, borderColor: color, color }
-        : { backgroundColor: `${color}0d`, borderColor: `${color}66`, color }) : undefined;
-      return <button key={option.value} type='button' aria-pressed={active} onClick={() => onChange(option.value)} style={style} className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-sm font-medium ${color ? "" : active ? "border-dr-accent bg-dr-accent-light text-dr-accent" : "border-dr-border text-dr-text-muted hover:border-dr-accent/50"}`}>
-        {option.icon && <ion-icon name={option.icon} style={color ? { color } : undefined} aria-hidden='true' />}
-        {option.label}
-      </button>;
-    })}
-  </div>;
+  return <PillTabs label={label} options={options} value={value} onChange={onChange} />;
 }

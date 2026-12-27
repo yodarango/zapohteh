@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { getLayerZIndex } from "@constants";
 
-export function LibraryDialog({ title, children, onClose, busy = false, inline = false, layer = "modal" }) {
+export function LibraryDialog({ title, children, onClose, busy = false, inline = false, layer = "modal", onSave, saveDisabled = false, saveBusy = false, saveLabel = "Save" }) {
   const dialog = useRef(null);
   useEffect(() => {
     if (inline) return;
@@ -19,14 +19,23 @@ export function LibraryDialog({ title, children, onClose, busy = false, inline =
   return createPortal(
     <dialog ref={dialog} aria-labelledby='library-dialog-title' onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
       style={{ zIndex: getLayerZIndex(layer) }}
-      className='m-auto max-h-[92vh] w-[min(95vw,56rem)] overflow-y-auto rounded-2xl border border-dr-border bg-dr-surface p-5 text-dr-text shadow-xl backdrop:bg-black/50 sm:p-7'>
-      <header className='mb-5 flex items-center justify-between gap-4'>
+      className='m-auto flex max-h-[92vh] w-[min(95vw,56rem)] flex-col overflow-hidden rounded-2xl border border-dr-border bg-dr-surface text-dr-text shadow-xl backdrop:bg-black/50'>
+      <header className='flex shrink-0 items-center justify-between gap-4 border-b border-dr-border bg-dr-surface px-5 py-4 sm:px-7'>
         <h2 id='library-dialog-title' className='text-xl font-bold'>{title}</h2>
-        <button type='button' onClick={onClose} disabled={busy} aria-label='Close dialog' className='rounded-lg p-2 hover:bg-dr-surface-light disabled:opacity-40'>
-          <ion-icon name='close-outline' className='text-xl' aria-hidden='true' />
-        </button>
+        <div className='flex shrink-0 items-center gap-1'>
+          {onSave && (
+            <button type='button' onClick={onSave} disabled={busy || saveDisabled || saveBusy} aria-label={saveLabel} title={saveLabel} className='flex h-9 w-9 items-center justify-center rounded-lg text-dr-success hover:bg-dr-success/10 disabled:opacity-40'>
+              <ion-icon name={saveBusy ? 'sync-outline' : 'checkmark'} className={`text-lg ${saveBusy ? 'animate-spin' : ''}`} aria-hidden='true' />
+            </button>
+          )}
+          <button type='button' onClick={onClose} disabled={busy} aria-label='Close dialog' className='rounded-lg p-2 hover:bg-dr-surface-light disabled:opacity-40'>
+            <ion-icon name='close-outline' className='text-lg' aria-hidden='true' />
+          </button>
+        </div>
       </header>
-      {children}
+      <div className='min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-7'>
+        {children}
+      </div>
     </dialog>, document.body,
   );
 }

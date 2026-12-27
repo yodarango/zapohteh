@@ -194,7 +194,7 @@ export const MainLayout = () => {
             />
           </div>
           <main className={isStudyPage ? 'w-full min-w-0 flex-1' : 'mx-auto w-full max-w-[100rem] min-w-0 flex-1 px-4 py-6 lg:px-8'}>
-            <Outlet context={{ setReadingProgress, setContentHeader, touchHighlightActive: touchDevice && touchHighlightActive, setTouchHighlightActive, setTouchHighlightData }} />
+            <Outlet context={{ setReadingProgress, setContentHeader, mobileMenuOpen, touchHighlightActive: touchDevice && touchHighlightActive, setTouchHighlightActive, setTouchHighlightData }} />
           </main>
         </div>
       </div>

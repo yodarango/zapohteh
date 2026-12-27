@@ -1,6 +1,7 @@
 export { SectionalButtom } from "./SectionalButton/SectionalButton";
 export { AvatarPicker } from "./AvatarPicker/AvatarPicker";
 export { Tabs, TabItem, TabContent } from "./Tabs/Tabs";
+export { PillTabs } from "./PillTabs/PillTabs";
 export { SimpleGrid } from "./SimpleGrid/SimpleGrid";
 export { Thumbnail } from "./Thumbnail/Thumbnail";
 export { Confetti } from "./Confetti/Confetti";

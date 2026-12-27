@@ -1,3 +1,4 @@
+/* eslint-disable react/prop-types */
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { Portal } from "@ds";
 import { getLayerZIndex } from "@constants";
@@ -185,6 +186,7 @@ export const PopupMenuItem = ({
   onClick,
   disabled = false,
   icon,
+  danger = false,
 }) => {
   const handleClick = (e) => {
     if (disabled) return;
@@ -193,7 +195,9 @@ export const PopupMenuItem = ({
 
   return (
     <button
-      className={`flex w-full items-center gap-4 whitespace-nowrap px-4 py-2 text-left text-base text-dr-text bg-transparent border-none cursor-pointer hover:bg-dr-accent/10 ${
+      className={`flex w-full items-center gap-4 whitespace-nowrap px-4 py-2 text-left text-base bg-transparent border-none cursor-pointer hover:bg-dr-accent/10 ${
+        danger ? "text-dr-danger" : "text-dr-text"
+      } ${
         disabled ? "opacity-50 cursor-not-allowed hover:bg-transparent" : ""
       }`}
       onClick={handleClick}

@@ -1,6 +1,7 @@
 /* eslint-disable react/prop-types */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Portal, Select, Tabs, TabItem, TabContent } from "@ds";
+import { ChatModal } from "../learn/ChatModal";
 import {
   API_GET_HIGHLIGHTS,
   API_NOTE_IMAGE_TO_TEXT,
@@ -484,6 +485,7 @@ export function ReadingMode({
   const { state } = useAppContext();
   const timer = useReadingTimer(book.id, state.user.id);
   const [action, setAction] = useState(null);
+  const [chatOpen, setChatOpen] = useState(false);
   const [highlights, setHighlights] = useState([]);
   const [highlightsError, setHighlightsError] = useState("");
   const [excerpts, setExcerpts] = useState(null);
@@ -596,13 +598,13 @@ export function ReadingMode({
         </section>
 
         <div className='mt-4 flex flex-col items-center gap-2'>
-          <Button secondary type='button' onClick={timer.toggle} disabled={!timer.ready} aria-label={timer.running ? "Pause reading timer" : "Resume reading timer"} className='h-10 w-10 !p-0 disabled:opacity-50'>
-            <ion-icon name={timer.running ? "pause-outline" : "play-outline"} className='text-xl' aria-hidden='true' />
+          <Button secondary type='button' onClick={timer.toggle} disabled={!timer.ready} aria-label={timer.running ? "Pause reading timer" : "Resume reading timer"} className='h-20 w-20 !p-0 disabled:opacity-50'>
+            <ion-icon name={timer.running ? "pause-outline" : "play-outline"} className='text-[40px]' aria-hidden='true' />
           </Button>
           {timer.error && <p role='alert' className='text-center text-sm text-dr-danger'>{timer.error} <button type='button' onClick={timer.retry} className='underline'>Retry</button></p>}
         </div>
 
-        <div className='mt-auto grid grid-cols-3 gap-3 pt-6'>
+        <div className='mt-auto grid grid-cols-4 gap-3 pt-6'>
           {READ_ACTIONS.map((item) => (
             <Button
               key={item.id}
@@ -617,9 +619,26 @@ export function ReadingMode({
                 className='shrink-0 text-base text-dr-accent'
                 aria-hidden='true'
               />
-              <span className='text-center leading-tight'>{item.label}</span>
+              <span className='text-center leading-tight max-[799px]:hidden'>{item.label}</span>
             </Button>
           ))}
+          {!action && (
+            <Button
+              secondary
+              type='button'
+              onClick={() => setChatOpen(true)}
+              aria-haspopup='dialog'
+              aria-label='Ask about this book'
+              title='Ask about this book'
+              className='h-12 min-w-0 !px-2'
+            >
+              <ion-icon
+                name='chatbubble-ellipses-outline'
+                className='shrink-0 text-lg text-dr-accent'
+                aria-hidden='true'
+              />
+            </Button>
+          )}
         </div>
       </div>
 
@@ -637,6 +656,11 @@ export function ReadingMode({
           onSaved={refreshExcerpts}
         />
       )}
+      <ChatModal
+        open={chatOpen}
+        onClose={() => setChatOpen(false)}
+        bookId={book.id}
+      />
     </div>
   );
 }

@@ -1,34 +1,21 @@
 /* eslint-disable react/prop-types */
-import { useState, useEffect, useRef } from "react";
-import { Portal, Select } from "@ds";
-import { API_GET_CHAT } from "@constants";
-import { getAuthToken } from "@utils";
-import { ChatPanel } from "./ChatPanel";
+import { useState, useEffect } from "react";
+import { Portal } from "@ds";
+import { useAssistantChat, AssistantChatWindow } from "./AssistantChat";
+import { ChatModal } from "./ChatModal";
 
 const MIN_W = 300;
 const MIN_H = 360;
 const STORAGE_KEY = "chatWidgetSize";
-const conversationKey = (topic) => `chatConversation:${topic}`;
-const savedConversation = (topic) => {
-  try { return localStorage.getItem(conversationKey(topic)) || ""; } catch { return ""; }
-};
 
 // Floating assistant: a bubble anchored to a bottom corner that opens a
 // resizable chat window. Rendered through a Portal so it is never clipped by
-// parent overflow and always floats above the page content.
-export const ChatWidget = ({ topic, bookId }) => {
-  const scope = bookId ? `book:${bookId}` : topic;
+// parent overflow and always floats above the page content. On small screens the
+// book assistant (modalOnMobile) opens a centered modal instead.
+export const ChatWidget = ({ topic, bookId, modalOnMobile = false, hidden = false }) => {
+  const [isSmall, setIsSmall] = useState(() => window.matchMedia("(max-width: 799px)").matches);
   const [open, setOpen] = useState(false);
   const [hasOpened, setHasOpened] = useState(false);
-  const [usage, setUsage] = useState({ status: "loading" });
-  const [selectedConversation, setSelectedConversation] = useState(() => ({ topic: scope, id: savedConversation(scope) }));
-  const [models, setModels] = useState([]);
-  const [model, setModel] = useState("");
-  const [modelStatus, setModelStatus] = useState("loading");
-  const [modelAttempt, setModelAttempt] = useState(0);
-  const [chatBusy, setChatBusy] = useState(false);
-  const chatRef = useRef(null);
-  const modelChanged = (value) => { setUsage({ status: value ? "loading" : "no-model", model: value }); setModel(value); };
   const [size, setSize] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
@@ -39,30 +26,20 @@ export const ChatWidget = ({ topic, bookId }) => {
     return { width: 380, height: 520 };
   });
 
+  const chat = useAssistantChat({ topic, bookId, visible: (!modalOnMobile || !isSmall) ? open : false });
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 799px)");
+    const change = (event) => setIsSmall(event.matches);
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
+  }, []);
+
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(size));
   }, [size]);
 
-  useEffect(() => { setUsage({ status: "loading" }); }, [scope]);
-  useEffect(() => {
-    if (!open) return;
-    const controller = new AbortController();
-    setModelStatus("loading");
-    fetch(`${API_GET_CHAT}/models`, { headers: { Authorization: "Bearer " + getAuthToken() }, signal: controller.signal })
-      .then(async (res) => {
-        const result = await res.json();
-        if (!res.ok || !result.success || !Array.isArray(result.data)) throw new Error("Could not load models");
-        const ids = result.data.map((item) => item.id).filter((id) => typeof id === "string" && id);
-        setModels(ids);
-        setModel((current) => ids.includes(current) ? current : ids.includes("gpt-6-luna") ? "gpt-6-luna" : ids.includes("luna-6") ? "luna-6" : "");
-        setModelStatus("ready");
-      })
-      .catch((err) => { if (err.name !== "AbortError") { setModelStatus("error"); setModel(""); setModels([]); } });
-    return () => controller.abort();
-  }, [open, modelAttempt]);
-  const modelUsage = usage.model === model ? usage : { status: model ? "loading" : "no-model" };
-  const percent = modelUsage.contextWindow > 0 && Number.isFinite(modelUsage.inputTokens) ? modelUsage.inputTokens / modelUsage.contextWindow * 100 : null;
-  const usageMessage = percent == null ? null : `${modelUsage.inputTokens.toLocaleString()} / ${modelUsage.contextWindow.toLocaleString()} tokens`;
+  if (hidden) return null;
 
   // The handle is opposite the anchor, so dragging outward grows the window.
   const startResize = (e) => {
@@ -93,6 +70,26 @@ export const ChatWidget = ({ topic, bookId }) => {
     window.addEventListener("pointerup", onUp);
   };
 
+  const bubble = (
+    <button
+      type='button'
+      onClick={() => { setHasOpened(true); setOpen(true); }}
+      className={`fixed bottom-6 ${bookId ? "left-6" : "right-6"} z-[var(--layer-drawer)] flex h-14 w-14 items-center justify-center rounded-full bg-dr-accent text-white shadow-lg transition-transform hover:scale-105`}
+      aria-label='Open assistant'
+    >
+      <ion-icon name='chatbubble-ellipses-outline' className='text-2xl'></ion-icon>
+    </button>
+  );
+
+  if (modalOnMobile && isSmall) {
+    return (
+      <>
+        {!open && <Portal>{bubble}</Portal>}
+        <ChatModal open={open} onClose={() => setOpen(false)} topic={topic} bookId={bookId} />
+      </>
+    );
+  }
+
   return (
     <Portal>
       {hasOpened && (
@@ -109,56 +106,10 @@ export const ChatWidget = ({ topic, bookId }) => {
             <span className={`pointer-events-none absolute top-1.5 h-2 w-2 border-t-2 border-dr-text-muted ${bookId ? "right-1.5 border-r-2" : "left-1.5 border-l-2"}`} />
           </div>
 
-          {/* Header */}
-          <div className='relative border-b border-dr-border bg-dr-surface-light px-4 pb-3 pt-4'>
-            <div role='progressbar' aria-label='Assistant context usage' aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent == null ? undefined : Math.min(100, Math.round(percent))} aria-valuetext={usageMessage ? `${usageMessage}${modelUsage.contextWindowEstimated ? " (assumed limit)" : ""}` : undefined} className='absolute inset-x-0 top-0 h-[3px] bg-dr-border'>
-              {percent != null && <div className={`h-full ${percent >= 100 ? "bg-red-500" : percent >= 80 ? "bg-yellow-500" : "bg-green-500"}`} style={{ width: `${Math.min(100, percent)}%` }} />}
-            </div>
-            <div className='flex items-center justify-between gap-2'>
-              <div className='min-w-0'>
-                <span className='flex items-center gap-2 text-sm font-semibold text-dr-text'>
-                  <ion-icon name='sparkles-outline' className='text-dr-accent' />
-                  Assistant
-                </span>
-                {usageMessage && <p role='status' className={`text-xs ${percent >= 100 ? "text-dr-danger" : percent >= 80 ? "text-yellow-700" : "text-dr-text-muted"}`}>{usageMessage}</p>}
-              </div>
-              <div className='flex shrink-0 items-center gap-1'>
-            <button type='button' onClick={() => chatRef.current?.newConversation()} aria-label='New conversation' title='New conversation' className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-text-muted hover:bg-dr-surface'><ion-icon name='add-outline' className='text-xl' /></button>
-            <button type='button' onClick={() => chatRef.current?.showHistory()} aria-label='Conversation history' title='Conversation history' className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-text-muted hover:bg-dr-surface'><ion-icon name='time-outline' className='text-xl' /></button>
-            <button
-              type='button'
-              onClick={() => setOpen(false)}
-              className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-text-muted transition-colors hover:bg-dr-surface'
-              aria-label='Close chat'
-            >
-              <ion-icon name='close-outline' className='text-xl'></ion-icon>
-            </button>
-              </div>
-            </div>
-            <Select aria-label='Assistant model' value={model} onChange={modelChanged} options={models.map((id) => ({ value: id, label: id }))} placeholder={modelStatus === "loading" ? "Loading models…" : "Select a model"} disabled={modelStatus !== "ready" || chatBusy} className='mt-2 w-full' />
-            {modelStatus === "error" && <p role='alert' className='mt-1 text-xs text-dr-danger'>Could not load OpenAI models. <button type='button' onClick={() => setModelAttempt((attempt) => attempt + 1)} className='underline'>Retry</button></p>}
-            {modelStatus === "ready" && models.length === 0 && <p role='status' className='mt-1 text-xs text-dr-text-muted'>No models are available to this account.</p>}
-          </div>
-
-          {/* Chat body */}
-          <div className='min-h-0 flex-1 overflow-hidden p-4'>
-            <ChatPanel key={scope} ref={chatRef} topic={topic} bookId={bookId} model={model} onBusyChange={setChatBusy} initialConversationId={selectedConversation.topic === scope ? selectedConversation.id : savedConversation(scope)} onConversationChange={(id) => { try { localStorage.setItem(conversationKey(scope), id); } catch { /* Storage may be unavailable. */ } setSelectedConversation({ topic: scope, id }); }} onUsageChange={setUsage} visible={open} />
-          </div>
+          <AssistantChatWindow chat={chat} topic={topic} bookId={bookId} onClose={() => setOpen(false)} visible={open} />
         </div>
       )}
-      {!open && (
-        <button
-          type='button'
-          onClick={() => { setHasOpened(true); setOpen(true); }}
-          className={`fixed bottom-6 ${bookId ? "left-6" : "right-6"} z-[var(--layer-drawer)] flex h-14 w-14 items-center justify-center rounded-full bg-dr-accent text-white shadow-lg transition-transform hover:scale-105`}
-          aria-label='Open assistant'
-        >
-          <ion-icon
-            name='chatbubble-ellipses-outline'
-            className='text-2xl'
-          ></ion-icon>
-        </button>
-      )}
+      {!open && bubble}
     </Portal>
   );
 };

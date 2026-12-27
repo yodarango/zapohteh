@@ -245,10 +245,10 @@ export function BookExcerpts({ bookId, entryMode, setEntryMode, ref, searchExcer
       <input type='search' aria-label='Search quotes' placeholder='Search quotes…' value={search} onChange={(event) => setSearch(event.target.value)} className={libraryControl} />
       <div className='flex shrink-0 items-center'>
         <button type='button' disabled={!!busy} onClick={() => startEntry("manual")} aria-label='Add excerpt manually' title='Add excerpt manually' aria-pressed={entryMode === "manual"} className={entryButtonClass("manual")}>
-          <ion-icon name='document-text-outline' className='text-lg' aria-hidden='true' />
+          <ion-icon name='document-text-outline' className='text-xl' aria-hidden='true' />
         </button>
         <button type='button' disabled={!!busy || photoReading} onClick={() => startEntry("automatic")} aria-label='Add excerpt from photo' title='Add excerpt from photo' aria-busy={photoReading} className={entryButtonClass("automatic")}>
-          <ion-icon name={photoReading ? 'sync-outline' : 'camera-outline'} className={`text-lg ${photoReading ? 'animate-spin' : ''}`} aria-hidden='true' />
+          <ion-icon name={photoReading ? 'sync-outline' : 'camera-outline'} className={`text-xl ${photoReading ? 'animate-spin' : ''}`} aria-hidden='true' />
         </button>
       </div>
     </div>

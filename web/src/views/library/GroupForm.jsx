@@ -1,6 +1,5 @@
 /* eslint-disable react/prop-types */
 import { useState } from "react";
-import { Button } from "@ds";
 import { LibraryDialog, LibraryField, libraryControl } from "./LibraryDialog";
 import { IconPicker } from "./IconPicker";
 import { categoryPath, descendantIds, libraryRequest } from "./libraryApi";
@@ -15,7 +14,7 @@ export function GroupForm({ kind, group, categories, icons, onClose, onSaved }) 
   const parents = categories.filter((item) => !excluded.has(item.id)).sort((a, b) => categoryPath(a, categories).localeCompare(categoryPath(b, categories)));
 
   const save = async (event) => {
-    event.preventDefault(); if (busy) return;
+    event?.preventDefault(); if (busy) return;
     setBusy(true); setError("");
     try {
       const payload = { name: form.name, description: form.description, ...(category ? { color: form.color, parentId: form.parentId } : { icon: form.icon, color: form.color }) };
@@ -25,7 +24,7 @@ export function GroupForm({ kind, group, categories, icons, onClose, onSaved }) 
     finally { setBusy(false); }
   };
 
-  return <LibraryDialog title={`${group ? "Edit" : "New"} ${category ? "category" : "list"}`} onClose={onClose} busy={busy}>
+  return <LibraryDialog title={`${group ? "Edit" : "New"} ${category ? "category" : "list"}`} onClose={onClose} busy={busy} onSave={save} saveDisabled={!form.name.trim()} saveBusy={busy}>
     <form onSubmit={save} className='space-y-4'>
       <fieldset disabled={busy} className='space-y-4'>
         <LibraryField label='Name *'><input autoFocus required maxLength={255} value={form.name} onChange={(event) => update("name", event.target.value)} className={libraryControl} /></LibraryField>
@@ -36,7 +35,6 @@ export function GroupForm({ kind, group, categories, icons, onClose, onSaved }) 
         </> : <IconPicker icons={icons} icon={form.icon} color={form.color} onChange={(icon) => update("icon", icon)} onColorChange={(color) => update("color", color)} searchLabel='Search list icons' />}
       </fieldset>
       {error && <p role='alert' className='rounded-xl bg-dr-danger/10 p-3 text-sm text-dr-danger'>{error}</p>}
-      <footer className='flex justify-end gap-3 border-t border-dr-border pt-4'><Button secondary type='button' disabled={busy} onClick={onClose}>Cancel</Button><Button primary type='submit' disabled={busy || !form.name.trim()}>{busy ? "Saving…" : "Save"}</Button></footer>
     </form>
   </LibraryDialog>;
 }

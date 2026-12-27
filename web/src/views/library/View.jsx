@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useMatch, useNavigate, useSearchParams } from "react-router-dom";
 import { ROUTE_CREATE, ROUTE_LIBRARY_BOOKS, ROUTE_LIBRARY_LISTS, ROUTE_LIBRARY_SHELVES, bookPath } from "@constants";
-import { Button } from "@ds";
+import { Button, PopupMenu, PopupMenuItem, PopupMenuDivider } from "@ds";
 import { CompletionButton, ContentRating, ContentCardBadge, ContentCardLinks, ContentDuration, ContentProgress, useContentSelection } from "@components/shared";
 import { GroupForm } from "./GroupForm";
 import { ShelfForm } from "./ShelfForm";
@@ -21,8 +21,7 @@ const emptyMeta = { categories: [], lists: [], shelves: [], icons: [] };
 const PAGE_SIZE = 20;
 const BOOK_STATUS_OPTIONS = [...STATUS_OPTIONS, "Review"];
 const bookProgressPercent = (book) => (book.isRead ? 100 : book.totalPages > 0 ? Math.round((100 * book.currentPage) / book.totalPages) : 0);
-const cardIconButton = "inline-flex h-9 w-9 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light";
-const cardDeleteButton = "inline-flex h-9 w-9 items-center justify-center rounded-lg text-dr-danger hover:bg-dr-danger/10";
+const filledIcon = (name) => String(name || "").replace(/-outline$/, "");
 
 export function LibraryView() {
   const navigate = useNavigate();
@@ -306,18 +305,34 @@ export function LibraryView() {
         <div>
           <div className='flex items-center gap-2'>
             <h1 className='text-3xl font-bold text-dr-text'>My Library</h1>
-            <Link
-              to={`${ROUTE_CREATE}/books`}
-              aria-label='Add book'
-              title='Add book'
-              className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light'
-            >
-              <ion-icon
-                name='add-outline'
-                className='text-2xl'
-                aria-hidden='true'
-              />
-            </Link>
+            {tab === "books" ? (
+              <Link
+                to={`${ROUTE_CREATE}/books`}
+                aria-label='Add book'
+                title='Add book'
+                className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light'
+              >
+                <ion-icon
+                  name='add-outline'
+                  className='text-2xl'
+                  aria-hidden='true'
+                />
+              </Link>
+            ) : (
+              <button
+                type='button'
+                onClick={() => setEditor({ kind: tab })}
+                aria-label={tab === "shelves" ? "Add shelf" : "Add list"}
+                title={tab === "shelves" ? "Add shelf" : "Add list"}
+                className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light'
+              >
+                <ion-icon
+                  name='add-outline'
+                  className='text-2xl'
+                  aria-hidden='true'
+                />
+              </button>
+            )}
             {selection.selecting && selection.selected.size > 0 && <BulkActions entity='books' items={books.filter((book) => selection.selected.has(String(book.id)))} subjects={meta.categories} lists={meta.lists} shelves={meta.shelves} onOptimisticChange={applyBookOptimistic} onComplete={() => selection.finish()} />}
           </div>
         </div>
@@ -469,20 +484,6 @@ export function LibraryView() {
         </div>
       ) : tab === "shelves" ? (
         <section className='space-y-4'>
-          <header className='flex items-center justify-between gap-4'>
-            <p className='max-w-xl text-sm text-dr-text-muted'>
-              Create physical shelves with an icon, description, and as many
-              sections as you need. Each book can be assigned one fixed shelf
-              location.
-            </p>
-            <Button
-              secondary
-              type='button'
-              onClick={() => setEditor({ kind: "shelves" })}
-            >
-              New shelf
-            </Button>
-          </header>
           <div className='grid gap-4 md:grid-cols-2'>
             {[...meta.shelves]
               .sort((a, b) => a.name.localeCompare(b.name))
@@ -493,9 +494,9 @@ export function LibraryView() {
                 >
                   <div className='flex items-start gap-3'>
                     <ion-icon
-                      name={item.icon}
+                      name={filledIcon(item.icon)}
                       style={{ color: item.color || "#2f6bff" }}
-                      className='mt-0.5 shrink-0 text-xl'
+                      className='mt-0.5 shrink-0 text-[25px]'
                       aria-hidden='true'
                     />
                     <div className='min-w-0 flex-1'>
@@ -522,72 +523,36 @@ export function LibraryView() {
                         )}
                       </div>
                     </div>
+                    <PopupMenu
+                      trigger={
+                        <button
+                          type='button'
+                          aria-label={`Actions for ${item.name}`}
+                          title='Actions'
+                          className='-mr-2 -mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-dr-text-muted hover:bg-dr-surface-light hover:text-dr-text'
+                        >
+                          <ion-icon name='ellipsis-vertical' className='text-lg' aria-hidden='true' />
+                        </button>
+                      }
+                    >
+                      <PopupMenuItem icon={<ion-icon name='copy-outline' className='text-lg' aria-hidden='true' />} onClick={() => copyShelf(item)} disabled={!!copying}>{copying === item.id ? "Copying…" : "Copy shelf"}</PopupMenuItem>
+                      <PopupMenuItem icon={<ion-icon name='eye-outline' className='text-lg' aria-hidden='true' />} onClick={() => navigate(`${ROUTE_LIBRARY_BOOKS}?shelf=${encodeURIComponent(item.id)}`)}>View books</PopupMenuItem>
+                      <PopupMenuItem icon={<ion-icon name='create-outline' className='text-lg' aria-hidden='true' />} onClick={() => setEditor({ kind: "shelves", item })}>Edit shelf</PopupMenuItem>
+                      <PopupMenuDivider />
+                      <PopupMenuItem danger icon={<ion-icon name='trash-outline' className='text-lg' aria-hidden='true' />} onClick={() => askDelete("shelves", item)}>Delete shelf</PopupMenuItem>
+                    </PopupMenu>
                   </div>
-                  <footer className='mt-4 flex flex-wrap justify-end gap-2'>
-                    <button
-                      type='button'
-                      aria-label={`Copy ${item.name}`}
-                      title='Copy shelf'
-                      disabled={!!copying}
-                      onClick={() => copyShelf(item)}
-                      className={`${cardIconButton} disabled:opacity-40`}
-                    >
-                      <ion-icon name={copying === item.id ? "sync-outline" : "copy-outline"} className={copying === item.id ? "animate-spin text-lg" : "text-lg"} aria-hidden='true' />
-                    </button>
-                    <button
-                      type='button'
-                      aria-label={`View books in ${item.name}`}
-                      title='View books'
-                      onClick={() => {
-                        navigate(`${ROUTE_LIBRARY_BOOKS}?shelf=${encodeURIComponent(item.id)}`);
-                      }}
-                      className={cardIconButton}
-                    >
-                      <ion-icon name='eye-outline' className='text-lg' aria-hidden='true' />
-                    </button>
-                    <button
-                      type='button'
-                      aria-label={`Edit ${item.name}`}
-                      title='Edit shelf'
-                      onClick={() => setEditor({ kind: "shelves", item })}
-                      className={cardIconButton}
-                    >
-                      <ion-icon name='create-outline' className='text-lg' aria-hidden='true' />
-                    </button>
-                    <button
-                      type='button'
-                      aria-label={`Delete ${item.name}`}
-                      title='Delete shelf'
-                      onClick={() => askDelete("shelves", item)}
-                      className={cardDeleteButton}
-                    >
-                      <ion-icon name='trash-outline' className='text-lg' aria-hidden='true' />
-                    </button>
-                  </footer>
                 </article>
               ))}
           </div>
           {!meta.shelves.length && (
             <p className='rounded-2xl border border-dashed border-dr-border py-16 text-center text-dr-text-muted'>
-              No shelves yet. Create your first one above.
+              No shelves yet. Use the + button to create your first shelf.
             </p>
           )}
         </section>
       ) : (
         <section className='space-y-4'>
-          <header className='flex items-center justify-between gap-4'>
-            <p className='max-w-xl text-sm text-dr-text-muted'>
-              Create flexible, icon-based lists such as Favorites or To Buy. A
-              book can belong to any number of lists.
-            </p>
-            <Button
-              secondary
-              type='button'
-              onClick={() => setEditor({ kind: "lists" })}
-            >
-              New list
-            </Button>
-          </header>
           <div className='grid gap-4 md:grid-cols-2'>
             {[...meta.lists]
               .sort((a, b) => a.name.localeCompare(b.name))
@@ -598,9 +563,9 @@ export function LibraryView() {
                 >
                   <div className='flex items-start gap-3'>
                     <ion-icon
-                      name={item.icon}
+                      name={filledIcon(item.icon)}
                       style={{ color: item.color || "#2f6bff" }}
-                      className='mt-0.5 shrink-0 text-xl'
+                      className='mt-0.5 shrink-0 text-[25px]'
                       aria-hidden='true'
                     />
                     <div className='min-w-0 flex-1'>
@@ -609,44 +574,30 @@ export function LibraryView() {
                         {item.description || "No description yet."}
                       </p>
                     </div>
+                    <PopupMenu
+                      trigger={
+                        <button
+                          type='button'
+                          aria-label={`Actions for ${item.name}`}
+                          title='Actions'
+                          className='-mr-2 -mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-dr-text-muted hover:bg-dr-surface-light hover:text-dr-text'
+                        >
+                          <ion-icon name='ellipsis-vertical' className='text-lg' aria-hidden='true' />
+                        </button>
+                      }
+                    >
+                      <PopupMenuItem icon={<ion-icon name='eye-outline' className='text-lg' aria-hidden='true' />} onClick={() => navigate(`${ROUTE_LIBRARY_BOOKS}?list=${encodeURIComponent(item.id)}`)}>View books</PopupMenuItem>
+                      <PopupMenuItem icon={<ion-icon name='create-outline' className='text-lg' aria-hidden='true' />} onClick={() => setEditor({ kind: "lists", item })}>Edit list</PopupMenuItem>
+                      <PopupMenuDivider />
+                      <PopupMenuItem danger icon={<ion-icon name='trash-outline' className='text-lg' aria-hidden='true' />} onClick={() => askDelete("lists", item)}>Delete list</PopupMenuItem>
+                    </PopupMenu>
                   </div>
-                  <footer className='mt-4 flex flex-wrap justify-end gap-2'>
-                    <button
-                      type='button'
-                      aria-label={`View books in ${item.name}`}
-                      title='View books'
-                      onClick={() => {
-                        navigate(`${ROUTE_LIBRARY_BOOKS}?list=${encodeURIComponent(item.id)}`);
-                      }}
-                      className={cardIconButton}
-                    >
-                      <ion-icon name='eye-outline' className='text-lg' aria-hidden='true' />
-                    </button>
-                    <button
-                      type='button'
-                      aria-label={`Edit ${item.name}`}
-                      title='Edit list'
-                      onClick={() => setEditor({ kind: "lists", item })}
-                      className={cardIconButton}
-                    >
-                      <ion-icon name='create-outline' className='text-lg' aria-hidden='true' />
-                    </button>
-                    <button
-                      type='button'
-                      aria-label={`Delete ${item.name}`}
-                      title='Delete list'
-                      onClick={() => askDelete("lists", item)}
-                      className={cardDeleteButton}
-                    >
-                      <ion-icon name='trash-outline' className='text-lg' aria-hidden='true' />
-                    </button>
-                  </footer>
                 </article>
               ))}
           </div>
           {!meta.lists.length && (
             <p className='rounded-2xl border border-dashed border-dr-border py-16 text-center text-dr-text-muted'>
-              No lists yet. Create your first one above.
+              No lists yet. Use the + button to create your first list.
             </p>
           )}
         </section>

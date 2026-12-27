@@ -136,6 +136,7 @@ export function LibraryBookView() {
   const outletContext = useOutletContext();
   const setReadingProgress = outletContext?.setReadingProgress;
   const setContentHeader = outletContext?.setContentHeader;
+  const mobileMenuOpen = outletContext?.mobileMenuOpen;
   const { showToast } = useAppContext();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -469,7 +470,7 @@ export function LibraryBookView() {
                       aria-label='Reading mode'
                       className='h-10 min-w-0 w-full gap-1 !px-1.5 !py-0 text-xs'
                     >
-                      <ion-icon name='book-outline' className='shrink-0 text-sm' aria-hidden='true' />
+                      <ion-icon name='book-outline' className='shrink-0 text-lg' aria-hidden='true' />
                       <span className='min-w-0 truncate'>Reading</span>
                     </Button>
                     <CompletionButton kind='book' id={book.id} action showLabel roundedRectangle label='In progress' className='min-w-0' initialCompleted={book.isRead} initialStarted={book.readingStarted} />
@@ -480,7 +481,7 @@ export function LibraryBookView() {
                       aria-label='Edit book'
                       className='h-10 min-w-0 w-full gap-1 !px-1.5 !py-0 text-xs'
                     >
-                      <ion-icon name='create-outline' className='shrink-0 text-sm' aria-hidden='true' />
+                      <ion-icon name='create-outline' className='shrink-0 text-lg' aria-hidden='true' />
                       <span className='min-w-0 truncate'>Edit</span>
                     </Button>
                   </>
@@ -561,9 +562,9 @@ export function LibraryBookView() {
                         .getElementById(`book-content-tab-${next}`)
                         ?.focus();
                     }}
-                    className={`flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-dr-accent ${activeTab === item.id ? "border-dr-accent text-dr-accent" : "border-transparent text-dr-text-muted hover:text-dr-text"}`}
+                    className={`flex items-center gap-2 border-b-2 px-3 py-2 text-base font-semibold outline-none focus-visible:ring-2 focus-visible:ring-dr-accent ${activeTab === item.id ? "border-dr-accent text-dr-accent" : "border-transparent text-dr-text-muted hover:text-dr-text"}`}
                   >
-                    <ion-icon name={item.icon} className='shrink-0' aria-hidden='true' />
+                    <ion-icon name={item.icon} className='shrink-0 text-xl' aria-hidden='true' />
                     {item.label}
                   </button>
                 ))}
@@ -671,7 +672,7 @@ export function LibraryBookView() {
           </div>
         </div>
       </main>
-      <ChatWidget key={book.id} bookId={book.id} />
+      <ChatWidget key={book.id} bookId={book.id} modalOnMobile hidden={mobileMenuOpen} />
       {book.reviewRequired && reviewOpen && (
         <LibraryDialog title={`Review ${book.title}`} busy={busy} onClose={() => setReviewOpen(false)}>
           <div className='space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900'>

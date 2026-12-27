@@ -1,6 +1,6 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useRef, useState } from "react";
-import { Button, Input } from "@ds";
+import { Input } from "@ds";
 import { LibraryDialog, LibraryField, libraryControl } from "./LibraryDialog";
 import { IconPicker } from "./IconPicker";
 import { libraryRequest } from "./libraryApi";
@@ -92,7 +92,7 @@ export function ShelfForm({ shelf, icons, onClose, onSaved, onChanged }) {
   };
 
   const save = async (event) => {
-    event.preventDefault(); if (working) return;
+    event?.preventDefault(); if (working) return;
     setBusy(true); setError("");
     try {
       const payload = {
@@ -108,7 +108,7 @@ export function ShelfForm({ shelf, icons, onClose, onSaved, onChanged }) {
   };
   const sectionsReady = form.sections.every((section) => section.name.trim());
 
-  return <LibraryDialog title={`${shelfId ? "Edit" : "New"} shelf`} onClose={onClose} busy={working}>
+  return <LibraryDialog title={`${shelfId ? "Edit" : "New"} shelf`} onClose={onClose} busy={working} onSave={save} saveDisabled={!form.name.trim() || !sectionsReady} saveBusy={busy}>
     <form onSubmit={save} className='space-y-4'>
       <fieldset disabled={working} className='space-y-4'>
         <LibraryField label='Label *'><input autoFocus required maxLength={255} value={form.name} onChange={(event) => update("name", event.target.value)} className={libraryControl} /></LibraryField>
@@ -144,14 +144,13 @@ export function ShelfForm({ shelf, icons, onClose, onSaved, onChanged }) {
           {form.sections.map((section, index) => (
             <div key={section.id ?? index} className='flex items-center gap-2'>
               <input aria-label={`Section ${index + 1} name`} required maxLength={255} value={section.name} onChange={(event) => updateSection(index, event.target.value)} placeholder={`Section ${index + 1}`} className={libraryControl} />
-              <button type='button' onClick={() => removeSection(index)} aria-label={`Remove section ${index + 1}`} title='Remove section' className='flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-dr-text-muted hover:text-dr-danger'><ion-icon name='trash-outline' aria-hidden='true' /></button>
+              <button type='button' onClick={() => removeSection(index)} aria-label={`Remove section ${index + 1}`} title='Remove section' className='flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-dr-danger hover:bg-dr-danger/10'><ion-icon name='trash-outline' className='text-lg' aria-hidden='true' /></button>
             </div>
           ))}
           {!form.sections.length && <p className='rounded-xl border border-dashed border-dr-border p-3 text-sm text-dr-text-muted'>No sections yet. Books can still be placed directly on this shelf.</p>}
         </div>
       </fieldset>
       {error && <p role='alert' className='rounded-xl bg-dr-danger/10 p-3 text-sm text-dr-danger'>{error}</p>}
-      <footer className='flex justify-end gap-3 border-t border-dr-border pt-4'><Button secondary type='button' disabled={working} onClick={onClose}>Cancel</Button><Button primary type='submit' disabled={working || !form.name.trim() || !sectionsReady}>{busy ? "Saving…" : "Save"}</Button></footer>
     </form>
   </LibraryDialog>;
 }
