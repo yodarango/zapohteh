@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button, Input, Loading, Switch, TextArea } from "@ds";
 import { AuthorInput, CategoryTree } from "@components/shared";
+import { ContentTabs } from "@views/ContentFilters";
 import {
   API_COURSE_JOBS,
   API_GET_SUBJECTS,
@@ -25,10 +26,17 @@ const RESEARCH_LEVELS = [
 
 const LANGUAGES = ["English", "Italian", "Spanish", "German"];
 
+const MATERIAL_TYPE_ICONS = {
+  book: "book-outline",
+  article: "newspaper-outline",
+  essay: "document-text-outline",
+  blog: "globe-outline",
+};
+
 const WRITING_STYLES = [
-  { value: "academic", label: "Academic" },
-  { value: "professional", label: "Professional" },
-  { value: "casual", label: "Casual" },
+  { value: "academic", label: "Academic", icon: "school-outline" },
+  { value: "professional", label: "Professional", icon: "briefcase-outline" },
+  { value: "casual", label: "Casual", icon: "cafe-outline" },
 ];
 
 // Lesson creation modes: AI research, PDF document import or web article import
@@ -268,42 +276,14 @@ export const IntroSection = () => {
           <fieldset disabled={loading} className='flex min-w-0 flex-col gap-3'>
             {/* Lesson source selector */}
             {virtuals && <div className='flex flex-col gap-2'>
-              <span className='text-sm font-medium text-dr-text'>
-                Import source
-              </span>
-              <div className='flex flex-wrap gap-3'>
-                {MODES.filter((option) => option.value !== "ai").map((option) => (
-                  <label
-                    key={option.value}
-                    className={`flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border px-4 py-2 text-center text-sm font-medium transition-colors ${
-                      mode === option.value
-                        ? "border-dr-accent bg-dr-accent-light text-dr-accent"
-                        : "border-dr-border text-dr-text-muted hover:border-dr-accent/50"
-                    }`}
-                  >
-                    <input
-                      type='radio'
-                      name='lesson-mode'
-                      value={option.value}
-                      checked={mode === option.value}
-                      onChange={() => setImportMode(option.value)}
-                      className='sr-only'
-                    />
-                    <ion-icon name={option.icon} aria-hidden='true' />
-                    {option.label}
-                  </label>
-                ))}
-              </div>
+              <span className='text-sm font-medium text-dr-text'>Import source</span>
+              <ContentTabs label='Import source' value={importMode} onChange={setImportMode} options={MODES.filter((option) => option.value !== "ai")} />
             </div>}
 
-            {virtuals && <fieldset className='flex flex-col gap-2'>
-              <legend className='mb-2 text-sm font-medium text-dr-text'>Material type <span className='text-dr-danger'>*</span></legend>
-              <div className='flex flex-wrap gap-3'>
-                {VIRTUAL_MATERIAL_TYPES.map((type) => <label key={type} className={`flex-1 cursor-pointer rounded-xl border px-4 py-2 text-center text-sm font-medium capitalize transition-colors ${materialType === type ? "border-dr-accent bg-dr-accent-light text-dr-accent" : "border-dr-border text-dr-text-muted hover:border-dr-accent/50"}`}>
-                  <input type='radio' name='material-type' value={type} checked={materialType === type} onChange={() => setMaterialType(type)} required className='sr-only' />{type}
-                </label>)}
-              </div>
-            </fieldset>}
+            {virtuals && <div className='flex flex-col gap-2'>
+              <span className='text-sm font-medium text-dr-text'>Material type <span className='text-dr-danger'>*</span></span>
+              <ContentTabs label='Material type' value={materialType} onChange={setMaterialType} options={VIRTUAL_MATERIAL_TYPES.map((type) => ({ value: type, label: type[0].toUpperCase() + type.slice(1), icon: MATERIAL_TYPE_ICONS[type] }))} />
+            </div>}
 
             {/* Title only names the storage folder, nothing else; imports fall
                 back to the file name or article title when left empty */}
@@ -400,103 +380,29 @@ export const IntroSection = () => {
             {/* Research depth selector */}
             {mode === "ai" && (
             <div className='flex flex-col gap-2'>
-              <span className='text-sm font-medium text-dr-text'>
-                Research Intensity
-              </span>
-              <div className='flex flex-wrap gap-3'>
-                {RESEARCH_LEVELS.map((option) => (
-                  <label
-                    key={option.value}
-                    className={`flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border px-4 py-2 text-center text-sm font-medium transition-colors ${
-                      level === option.value
-                        ? "border-dr-accent bg-dr-accent-light text-dr-accent"
-                        : "border-dr-border text-dr-text-muted hover:border-dr-accent/50"
-                    }`}
-                  >
-                    <input
-                      type='radio'
-                      name='research-level'
-                      value={option.value}
-                      checked={level === option.value}
-                      onChange={() => setLevel(option.value)}
-                      className='sr-only'
-                    />
-                    <ion-icon name={option.icon} aria-hidden='true' />
-                    {option.label}
-                  </label>
-                ))}
-              </div>
+              <span className='text-sm font-medium text-dr-text'>Research Intensity</span>
+              <ContentTabs label='Research Intensity' value={level} onChange={setLevel} options={RESEARCH_LEVELS} />
             </div>
             )}
 
             {/* Language selector */}
             {mode === "ai" && (
             <div className='flex flex-col gap-2'>
-              <span className='text-sm font-medium text-dr-text'>
-                Language
-              </span>
-              <div className='flex flex-wrap gap-3'>
-                {LANGUAGES.map((option) => (
-                  <label
-                    key={option}
-                    className={`flex-1 cursor-pointer rounded-xl border px-4 py-2 text-center text-sm font-medium transition-colors ${
-                      language === option
-                        ? "border-dr-accent bg-dr-accent-light text-dr-accent"
-                        : "border-dr-border text-dr-text-muted hover:border-dr-accent/50"
-                    }`}
-                  >
-                    <input
-                      type='radio'
-                      name='language'
-                      value={option}
-                      checked={language === option}
-                      onChange={() => setLanguage(option)}
-                      className='sr-only'
-                    />
-                    {option}
-                  </label>
-                ))}
-              </div>
+              <span className='text-sm font-medium text-dr-text'>Language</span>
+              <ContentTabs label='Language' value={language} onChange={setLanguage} options={LANGUAGES.map((option) => ({ value: option, label: option, icon: "globe-outline" }))} />
             </div>
             )}
             {mode !== "ai" && <div className='flex flex-col gap-2'>
               <span className='text-sm font-medium text-dr-text'>Translate imported content</span>
               <p className='text-xs text-dr-text-muted'>Choose a target language or keep the original. Translation sends the extracted text to the AI provider and may take time.</p>
-              <div className='flex flex-wrap gap-3'>
-                {[{ value: "", label: "Original" }, ...LANGUAGES.map((value) => ({ value, label: value }))].map((option) => <label key={option.label} className={`flex-1 cursor-pointer rounded-xl border px-4 py-2 text-center text-sm font-medium transition-colors ${translateTo === option.value ? "border-dr-accent bg-dr-accent-light text-dr-accent" : "border-dr-border text-dr-text-muted hover:border-dr-accent/50"}`}>
-                  <input type='radio' name='translate-to' value={option.value} checked={translateTo === option.value} onChange={() => setTranslateTo(option.value)} className='sr-only' />{option.label}
-                </label>)}
-              </div>
+              <ContentTabs label='Translate imported content' value={translateTo} onChange={setTranslateTo} options={[{ value: "", label: "Original", icon: "document-text-outline" }, ...LANGUAGES.map((value) => ({ value, label: value, icon: "globe-outline" }))]} />
             </div>}
 
             {/* Writing style applies only to AI research. */}
             {mode === "ai" && (
             <div className='flex flex-col gap-2'>
-              <span className='text-sm font-medium text-dr-text'>
-                Writing style
-              </span>
-              <div className='flex flex-wrap gap-3'>
-                {WRITING_STYLES.map((option) => (
-                  <label
-                    key={option.value}
-                    className={`flex-1 cursor-pointer rounded-xl border px-4 py-2 text-center text-sm font-medium transition-colors ${
-                      writingStyle === option.value
-                        ? "border-dr-accent bg-dr-accent-light text-dr-accent"
-                        : "border-dr-border text-dr-text-muted hover:border-dr-accent/50"
-                    }`}
-                  >
-                    <input
-                      type='radio'
-                      name='writing-style'
-                      value={option.value}
-                      checked={writingStyle === option.value}
-                      onChange={() => setWritingStyle(option.value)}
-                      className='sr-only'
-                    />
-                    {option.label}
-                  </label>
-                ))}
-              </div>
+              <span className='text-sm font-medium text-dr-text'>Writing style</span>
+              <ContentTabs label='Writing style' value={writingStyle} onChange={setWritingStyle} options={WRITING_STYLES} />
             </div>
             )}
 

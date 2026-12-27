@@ -621,7 +621,7 @@ export function LibraryView() {
           lists={meta.lists}
           shelves={meta.shelves}
           onClose={() => setEditor(null)}
-          onSaved={(updated) => setBooks((current) => current.map((item) => item.id === updated.id ? updated : item))}
+          onSaved={(updated) => setBooks((current) => current.map((item) => item.id === updated.id ? { ...item, ...updated } : item))}
           onDelete={() => { setEditor(null); askDelete("books", editor.item); }}
         />
       )}

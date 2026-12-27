@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { Button, Input, Switch } from "@ds";
 import { AuthorInput, CategoryTree } from "@components/shared";
 import { API_BASE, ROUTE_AUDIBLES } from "@constants";
+import { ContentTabs } from "@views/ContentFilters";
 import { authHeaders } from "@utils";
 import { libraryRequest } from "../library/libraryApi";
 
@@ -25,8 +26,6 @@ async function audibleRequest(path = "", options = {}) {
   if (!response.ok || !result?.success) throw new Error(result?.errors || result?.error || "Could not process audible request.");
   return result.data;
 }
-
-const optionClass = (active) => `flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border px-4 py-2 text-center text-sm font-medium transition-colors ${active ? "border-dr-accent bg-dr-accent-light text-dr-accent" : "border-dr-border text-dr-text-muted hover:border-dr-accent/50"}`;
 
 export function AudibleCreateForm({ onQueued }) {
   const navigate = useNavigate();
@@ -117,27 +116,15 @@ export function AudibleCreateForm({ onQueued }) {
     <fieldset disabled={busy} className='flex min-w-0 flex-col gap-3'>
       <div className='flex flex-col gap-2'>
         <span className='text-sm font-medium text-dr-text'>Creation method</span>
-        <div className='flex flex-wrap gap-3'>
-          {MODES.map((option) => <label key={option.value} className={optionClass(mode === option.value)}>
-            <input type='radio' name='audible-mode' value={option.value} checked={mode === option.value} onChange={() => changeMode(option.value)} className='sr-only' />
-            <ion-icon name={option.icon} aria-hidden='true' />
-            {option.label}
-          </label>)}
-        </div>
+        <ContentTabs label='Creation method' value={mode} onChange={changeMode} options={MODES} />
       </div>
       {message && <p role='status' className='rounded-xl bg-dr-accent-light p-3 text-sm text-dr-text'>{message}</p>}
 
       {mode === "manual" && <>
-        <fieldset className='flex flex-col gap-2'>
-          <legend className='mb-2 text-sm font-medium text-dr-text'>Type <span className='text-dr-danger'>*</span></legend>
-          <div className='flex flex-wrap gap-3'>
-            {MATERIAL_TYPES.map((option) => <label key={option.value} className={optionClass(materialType === option.value)}>
-              <input type='radio' name='audible-type' value={option.value} checked={materialType === option.value} onChange={() => setMaterialType(option.value)} required className='sr-only' />
-              <ion-icon name={option.icon} aria-hidden='true' />
-              {option.label}
-            </label>)}
-          </div>
-        </fieldset>
+        <div className='flex flex-col gap-2'>
+          <span className='text-sm font-medium text-dr-text'>Type <span className='text-dr-danger'>*</span></span>
+          <ContentTabs label='Type' value={materialType} onChange={setMaterialType} options={MATERIAL_TYPES} />
+        </div>
         <Input aria-label='Name' maxLength={500} value={title} onChange={(event) => setTitle(event.target.value)} placeholder='Name (optional, defaults to the filename)' />
         <label className='block space-y-1'><span className='text-sm font-medium text-dr-text'>Author</span><AuthorInput maxLength={500} value={author} onChange={(event) => setAuthor(event.target.value)} placeholder='Required to complete review' /><span className='text-xs text-dr-text-muted'>Without an author, this audible remains marked to review.</span></label>
         <fieldset className='flex flex-col gap-2'>

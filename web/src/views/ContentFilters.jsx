@@ -309,6 +309,6 @@ export function ContentFilters({ value, onChange, label = "Filter content", allo
   </div>;
 }
 
-export function ContentTabs({ label, options, value, onChange }) {
-  return <PillTabs label={label} options={options} value={value} onChange={onChange} />;
+export function ContentTabs({ label, options, value, onChange, disabled = false }) {
+  return <PillTabs label={label} options={options} value={value} onChange={onChange} disabled={disabled} />;
 }

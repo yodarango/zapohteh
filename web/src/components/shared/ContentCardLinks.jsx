@@ -31,7 +31,7 @@ export function useContentCardLinks() {
   return groups;
 }
 
-export function ContentCardLinks({ kind, id, title, groups, links, includeLinked = true }) {
+export function ContentCardLinks({ kind, id, title, groups = {}, links, includeLinked = true }) {
   const group = links
     ? (links || []).filter((item) => item.kind !== kind)
     : includeLinked ? (groups[`${kind}:${id}`] || []).filter((item) => item.kind !== kind) : [];

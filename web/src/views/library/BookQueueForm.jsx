@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Input, Switch, TextArea } from "@ds";
 import { API_BASE } from "@constants";
+import { ContentTabs } from "@views/ContentFilters";
 import { authHeaders } from "@utils";
 import { BookForm } from "./BookForm";
 import { libraryRequest } from "./libraryApi";
@@ -72,8 +73,8 @@ export function BookQueueForm({ onQueued }) {
   };
 
   return <section className='space-y-4'>
-    <div role='group' aria-label='Book source' className='flex flex-wrap gap-2'>
-      {[{ id: "cover", label: "AI from cover", icon: "camera-outline" }, { id: "reference", label: "From reference", icon: "document-text-outline" }, { id: "manual", label: "Manual entry", icon: "create-outline" }].map((item) => <button key={item.id} type='button' disabled={busy} aria-pressed={mode === item.id} onClick={() => { setMode(item.id); setError(""); setMessage(""); }} className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${mode === item.id ? "bg-dr-accent-light text-dr-accent" : "text-dr-text-muted"}`}><ion-icon name={item.icon} aria-hidden='true' />{item.label}</button>)}
+    <div className='flex flex-col gap-2'>
+      <ContentTabs label='Book source' value={mode} disabled={busy} onChange={(value) => { setMode(value); setError(""); setMessage(""); }} options={[{ value: "cover", label: "AI from cover", icon: "camera-outline" }, { value: "reference", label: "From reference", icon: "document-text-outline" }, { value: "manual", label: "Manual entry", icon: "create-outline" }]} />
     </div>
     {mode === "manual" ? (library ? <BookForm inline queueManual categories={library.categories} lists={library.lists} shelves={library.shelves || []} onClose={() => setMode("cover")} onSaved={onQueued} onQueued={() => { onQueued(); setMode("cover"); }} /> : <p className='text-sm text-dr-text-muted'>{error || "Loading book form…"}</p>) : <>
     <div className='flex items-center gap-3 text-sm'><Switch id='queue-book-chapters' size='small' checked={autoChapters} disabled={busy} onChange={setAutoChapters} /><label htmlFor='queue-book-chapters'>Automatically generate chapter summaries with AI</label></div>

@@ -1,9 +1,9 @@
 /* eslint-disable react/prop-types */
 // Horizontally scrollable pill-style tabs shared across the main content pages
 // (courses, virtuals, books, audibles and the creation queue). Tabs never wrap;
-// the row scrolls instead. Below 600px only the active tab shows its label, the
+// the row scrolls instead. Below 800px only the active tab shows its label, the
 // rest collapse to icons.
-export const PillTabs = ({ label, options, value, onChange, className = "" }) => {
+export const PillTabs = ({ label, options, value, onChange, className = "", disabled = false }) => {
   return (
     <div
       role="tablist"
@@ -25,9 +25,10 @@ export const PillTabs = ({ label, options, value, onChange, className = "" }) =>
             type="button"
             role="tab"
             aria-selected={active}
+            disabled={disabled}
             onClick={() => onChange(option.value)}
             style={style}
-            className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
+            className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition-colors disabled:opacity-50 ${
               colored
                 ? ""
                 : active
@@ -38,11 +39,11 @@ export const PillTabs = ({ label, options, value, onChange, className = "" }) =>
             {option.icon && (
               <ion-icon
                 name={option.icon}
-                className="shrink-0 text-lg"
+                className="shrink-0 text-xl"
                 aria-hidden="true"
               />
             )}
-            <span className={active ? "" : "max-[600px]:hidden"}>
+            <span className={active ? "" : "max-[800px]:hidden"}>
               {option.label}
             </span>
           </button>
