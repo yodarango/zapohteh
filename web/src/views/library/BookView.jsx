@@ -155,6 +155,14 @@ export function LibraryBookView() {
   const loadingMetaRef = useRef(new Set());
   const [metaLoading, setMetaLoading] = useState({});
   const [metaError, setMetaError] = useState("");
+  const [isSmall, setIsSmall] = useState(() => window.matchMedia("(max-width: 799px)").matches);
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 799px)");
+    const change = (event) => setIsSmall(event.matches);
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
+  }, []);
 
   const load = useCallback(async (signal) => {
     setLoading(true);
@@ -239,6 +247,9 @@ export function LibraryBookView() {
   useEffect(() => {
     if (book?.id) loadMetaPart("categories");
   }, [book?.id, loadMetaPart]);
+  useEffect(() => {
+    if (editOpen && isSmall) loadMetaPart("lists");
+  }, [editOpen, isSmall, loadMetaPart]);
 
   // Report the book title/author to the header so it can render them with an
   // inline edit affordance next to the search bar.
@@ -420,14 +431,14 @@ export function LibraryBookView() {
               draft={editor.draft ?? book}
               disabled={book.reviewRequired}
               onSave={editor.change}
-              className='order-1 w-full shrink-0 nav:w-32'
-              coverClassName='w-full max-h-[150px] rounded-lg nav:aspect-[2/3] nav:max-h-none'
+              className='order-1 flex shrink-0 justify-center nav:block nav:w-32'
+              coverClassName='h-[200px] w-[133.333px] rounded-lg aspect-[2/3] nav:h-auto nav:w-32'
             />
             <div className='order-3 nav:order-2 min-w-0 flex-1'>
               <div className='flex flex-col items-center text-center nav:block nav:text-left'>
                 <InlineBookField label='title' value={editor.draft?.title ?? book.title} onSave={(title) => editor.change({ title }, true)} disabled={book.reviewRequired} className='text-3xl font-bold text-dr-text' />
                 <InlineBookField label='author' value={editor.draft?.author ?? book.author} onSave={(author) => editor.change({ author }, true)} disabled={book.reviewRequired} className='mt-2 text-dr-text-muted' />
-                <div className='mt-2 flex flex-wrap items-center justify-center gap-2 nav:justify-start'>
+                {!isSmall && <div className='mt-2 flex flex-wrap items-center justify-center gap-2 nav:justify-start'>
                   <BookListPicker lists={data.lists} selectedIds={editor.draft?.listIds || book.listIds} disabled={book.reviewRequired} onChange={(listIds) => editor.change({ listIds }, true)} onOpen={() => loadMetaPart("lists")} loading={metaLoading.lists} modalOnMobile />
                   <SubjectFilter
                     icon
@@ -436,7 +447,7 @@ export function LibraryBookView() {
                     selectedIds={editor.draft?.categoryIds || book.categoryIds}
                     onChange={(ids) => editor.change({ categoryIds: [...ids] }, true)}
                   />
-                </div>
+                </div>}
                 {!book.reviewRequired && <BookProgressEditor key={book.id} currentPage={editor.draft?.currentPage ?? book.currentPage} totalPages={editor.draft ? editor.draft.totalPages : book.totalPages} onChange={(progress) => editor.change(progress, false, 2000)} />}
                 {!book.reviewRequired && <div className='mt-2'><ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} initialRating={book.rating} /></div>}
                 {!book.reviewRequired && <GardenBacklinks type='book' nativeId={book.id} onlyWhenReferenced />}
@@ -449,25 +460,51 @@ export function LibraryBookView() {
               </Button>
             ) : (
               <div className='order-2 nav:order-3 flex shrink-0 items-center justify-center gap-2'>
-                <button
-                  type='button'
-                  onClick={() => navigate(bookReadingPath(book))}
-                  aria-label='Reading mode'
-                  title='Reading mode'
-                  className='flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-dr-accent text-white shadow-sm transition-colors hover:bg-dr-accent/90'
-                >
-                  <ion-icon name='book-outline' className='text-xl' aria-hidden='true' />
-                </button>
-                <CompletionButton kind='book' id={book.id} initialCompleted={book.isRead} initialStarted={book.readingStarted} />
-                <button
-                  type='button'
-                  onClick={() => { loadMetaPart("shelves"); setEditOpen(true); }}
-                  aria-label='Edit book'
-                  title='Edit book'
-                  className='flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-dr-border bg-dr-surface text-dr-text-muted shadow-sm transition-colors hover:text-dr-accent'
-                >
-                  <ion-icon name='create-outline' className='text-xl' aria-hidden='true' />
-                </button>
+                {isSmall ? (
+                  <>
+                    <button
+                      type='button'
+                      onClick={() => navigate(bookReadingPath(book))}
+                      aria-label='Reading mode'
+                      className='flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-dr-accent px-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-dr-accent/90'
+                    >
+                      <ion-icon name='book-outline' className='text-lg' aria-hidden='true' />
+                      <span className='truncate'>Reading</span>
+                    </button>
+                    <CompletionButton kind='book' id={book.id} action showLabel label='In progress' className='min-w-0 flex-1' initialCompleted={book.isRead} initialStarted={book.readingStarted} />
+                    <button
+                      type='button'
+                      onClick={() => { loadMetaPart("shelves"); loadMetaPart("lists"); loadMetaPart("categories"); setEditOpen(true); }}
+                      aria-label='Edit book'
+                      className='flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-full border border-dr-border bg-dr-surface px-3 text-sm font-semibold text-dr-text-muted shadow-sm transition-colors hover:text-dr-accent'
+                    >
+                      <ion-icon name='create-outline' className='text-lg' aria-hidden='true' />
+                      <span className='truncate'>Edit</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type='button'
+                      onClick={() => navigate(bookReadingPath(book))}
+                      aria-label='Reading mode'
+                      title='Reading mode'
+                      className='flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-dr-accent text-white shadow-sm transition-colors hover:bg-dr-accent/90'
+                    >
+                      <ion-icon name='book-outline' className='text-xl' aria-hidden='true' />
+                    </button>
+                    <CompletionButton kind='book' id={book.id} initialCompleted={book.isRead} initialStarted={book.readingStarted} />
+                    <button
+                      type='button'
+                      onClick={() => { loadMetaPart("shelves"); setEditOpen(true); }}
+                      aria-label='Edit book'
+                      title='Edit book'
+                      className='flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-dr-border bg-dr-surface text-dr-text-muted shadow-sm transition-colors hover:text-dr-accent'
+                    >
+                      <ion-icon name='create-outline' className='text-xl' aria-hidden='true' />
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </header>
@@ -649,6 +686,12 @@ export function LibraryBookView() {
         editor={editor}
         shelves={data.shelves || []}
         shelvesLoading={!!metaLoading.shelves}
+        isSmall={isSmall}
+        lists={data.lists || []}
+        categories={data.categories || []}
+        listsLoading={!!metaLoading.lists}
+        categoriesLoading={!!metaLoading.categories}
+        onLoadLists={() => loadMetaPart("lists")}
         onDelete={() => {
           setEditOpen(false);
           setDeleting(true);

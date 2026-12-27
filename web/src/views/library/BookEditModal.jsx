@@ -4,6 +4,8 @@ import { getLayerZIndex } from "@constants";
 import { ContentLinks } from "@components/shared";
 import { LibraryField } from "./LibraryDialog";
 import { BookLocationSelect } from "./BookLocationSelect";
+import { BookListPicker } from "./BookPageEditor";
+import { SubjectFilter } from "../../components/shared/SubjectFilter";
 
 export function BookEditModal({
   open,
@@ -12,10 +14,19 @@ export function BookEditModal({
   editor,
   shelves = [],
   shelvesLoading = false,
+  isSmall = false,
+  lists = [],
+  categories = [],
+  listsLoading = false,
+  categoriesLoading = false,
+  onLoadLists,
   onDelete,
 }) {
   const { draft, change } = editor;
   if (!open) return null;
+
+  const listIds = draft.listIds || [];
+  const categoryIds = draft.categoryIds || [];
 
   return (
     <Portal>
@@ -39,6 +50,33 @@ export function BookEditModal({
               <ion-icon name='close-outline' className='text-xl' aria-hidden='true' />
             </button>
           </div>
+
+          {editor.error && <p role='alert' className='mb-4 text-sm text-dr-danger'>{editor.error} <button type='button' onClick={editor.save} className='underline'>Retry</button></p>}
+          {isSmall && <section className='mb-6 space-y-3' aria-label='Lists and subjects'>
+            <div className='flex flex-wrap gap-2'>
+              <BookListPicker lists={lists} selectedIds={listIds} onChange={(ids) => change({ listIds: ids }, true)} onOpen={onLoadLists} loading={listsLoading} modalOnMobile modalLayer='nestedModal' />
+              <SubjectFilter icon modalOnMobile modalLayer='nestedModal' subjects={categories} selectedIds={categoryIds} onChange={(ids) => change({ categoryIds: [...ids] }, true)} />
+            </div>
+            {(listsLoading || categoriesLoading) && <p role='status' className='text-sm text-dr-text-muted'>Loading lists and subjects…</p>}
+            <div className='flex flex-wrap gap-2'>
+              {listIds.map((id) => {
+                const list = lists.find((item) => item.id === id);
+                const name = list?.name || `List ${id}`;
+                return <span key={`list-${id}`} className='inline-flex max-w-full items-center gap-1 rounded-full bg-dr-accent-light px-3 py-1 text-sm text-dr-accent'>
+                  <span className='truncate'>{name}</span>
+                  <button type='button' onClick={() => change({ listIds: listIds.filter((item) => item !== id) }, true)} aria-label={`Remove list ${name}`} className='flex shrink-0 items-center rounded-full hover:bg-dr-accent/20'><ion-icon name='close-outline' aria-hidden='true' /></button>
+                </span>;
+              })}
+              {categoryIds.map((id) => {
+                const category = categories.find((item) => item.id === id);
+                const name = category?.name || `Subject ${id}`;
+                return <span key={`subject-${id}`} className='inline-flex max-w-full items-center gap-1 rounded-full bg-dr-accent-light px-3 py-1 text-sm text-dr-accent'>
+                  <span className='truncate'>{name}</span>
+                  <button type='button' onClick={() => change({ categoryIds: categoryIds.filter((item) => item !== id) }, true)} aria-label={`Remove subject ${name}`} className='flex shrink-0 items-center rounded-full hover:bg-dr-accent/20'><ion-icon name='close-outline' aria-hidden='true' /></button>
+                </span>;
+              })}
+            </div>
+          </section>}
 
           <section className='space-y-4'>
             <h4 className='text-sm font-semibold'>Other details</h4>

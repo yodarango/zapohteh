@@ -77,7 +77,7 @@ export function useBookPageEditor(book, onSaved) {
   return { draft, change, save, error, status };
 }
 
-export function BookListPicker({ lists, selectedIds, onChange, disabled, onOpen, loading = false, modalOnMobile = false }) {
+export function BookListPicker({ lists, selectedIds, onChange, disabled, onOpen, loading = false, modalOnMobile = false, modalLayer = "modal" }) {
   const [open, setOpen] = useState(false);
   const root = useRef(null);
   const trigger = useRef(null);
@@ -92,12 +92,13 @@ export function BookListPicker({ lists, selectedIds, onChange, disabled, onOpen,
   }, []);
 
   useEffect(() => {
+    if (!open) return;
     const dismiss = (event) => { if (!root.current?.contains(event.target) && !popup.current?.contains(event.target)) setOpen(false); };
     const onKeyDown = (event) => { if (event.key === "Escape") { event.preventDefault(); setOpen(false); trigger.current?.focus(); } };
     document.addEventListener("pointerdown", dismiss);
     document.addEventListener("keydown", onKeyDown);
     return () => { document.removeEventListener("pointerdown", dismiss); document.removeEventListener("keydown", onKeyDown); };
-  }, []);
+  }, [open]);
 
   const selected = lists.find((list) => selectedIds.includes(list.id));
   const modal = modalOnMobile && isSmall;
@@ -108,10 +109,13 @@ export function BookListPicker({ lists, selectedIds, onChange, disabled, onOpen,
   </>;
 
   return <div ref={root} className='relative shrink-0'>
-    <button ref={trigger} type='button' disabled={disabled} aria-label='Choose book lists' title={selected ? `Lists: ${selected.name}` : "Choose book lists"} aria-expanded={open} onClick={() => { if (!open) onOpen?.(); setOpen(!open); }} className={iconButton}><ion-icon name={selected?.icon || "list-outline"} className='text-xl' aria-hidden='true' /></button>
+    <button ref={trigger} type='button' disabled={disabled} aria-label='Choose book lists' title={selected ? `Lists: ${selected.name}` : "Choose book lists"} aria-expanded={open} onClick={() => { if (!open) onOpen?.(); setOpen(!open); }} className={modal ? 'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-dr-border bg-dr-surface px-3 text-sm font-medium text-dr-text transition-colors hover:border-dr-accent hover:text-dr-accent disabled:opacity-40' : iconButton}>
+      <ion-icon name={selected?.icon || "list-outline"} className={modal ? 'text-base' : 'text-xl'} aria-hidden='true' />
+      {modal && <span className='max-w-[9rem] truncate'>{selectedIds.length > 1 ? `Lists (${selectedIds.length})` : selected ? selected.name : "Lists"}</span>}
+    </button>
     {open && (modal ? (
       <Portal>
-        <div className='fixed inset-0 flex justify-center overflow-y-auto bg-dr-accent/40 p-4' style={{ zIndex: getLayerZIndex("modal") }} onClick={() => setOpen(false)}>
+        <div className='fixed inset-0 flex justify-center overflow-y-auto bg-dr-accent/40 p-4' style={{ zIndex: getLayerZIndex(modalLayer) }} onClick={() => setOpen(false)}>
           <div ref={popup} role='dialog' aria-modal='true' aria-label='Choose book lists' className='my-8 h-fit w-full max-w-md rounded-2xl border border-dr-border bg-dr-surface p-6 shadow-lg' onClick={(event) => event.stopPropagation()}>
             <div className='mb-4 flex items-center justify-between gap-3'>
               <h3 className='text-lg font-bold text-dr-text'>Lists</h3>

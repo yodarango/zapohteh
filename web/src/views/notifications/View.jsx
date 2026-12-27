@@ -5,6 +5,7 @@ import { API_NOTIFICATIONS, ROUTE_CREATE, lessonPath, isVirtualSource } from "@c
 import { authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 import { CollaborateModal } from "../learn/CollaborateModal";
+import { notificationAppearance, labelFor, displayTime } from "./notificationFormat";
 
 const views = ["all", "unread", "archived"];
 
@@ -14,36 +15,7 @@ function IconAction({ label, icon, onClick, disabled, tone = "default" }) {
   return <Tooltip align='auto' hoverTrigger={<Button secondary type='button' aria-label={label} disabled={disabled} onClick={onClick} className={`!h-9 !w-9 !rounded-xl !border-transparent !p-0 disabled:cursor-not-allowed disabled:opacity-40 ${color}`}><ion-icon name={icon} className='text-lg' aria-hidden='true' /></Button>}>{label}</Tooltip>;
 }
 
-function notificationAppearance(item) {
-  if (item.type === "invitation" || item.type === "collaboration_request") return { icon: "people-outline", category: "Collaboration", color: "bg-violet-500/10 text-violet-600" };
-  if (item.type === "course_failed" || item.type === "course_interrupted") return { icon: "alert-circle-outline", category: "Creation update", color: "bg-dr-danger/10 text-dr-danger" };
-  return { icon: "book-outline", category: "Creation update", color: "bg-dr-success/10 text-dr-success" };
-}
 /* eslint-enable react/prop-types */
-
-function labelFor(item) {
-  switch (item.type) {
-    case "course_succeeded":
-      return `Your ${isVirtualSource(item.source) ? "Virtual" : "course"} “${item.courseTitle}” is ready.`;
-    case "course_failed":
-      return `Creation of “${item.courseTitle}” failed.`;
-    case "course_interrupted":
-      return `Creation of “${item.courseTitle}” was interrupted.`;
-    case "invitation":
-      return `@${item.actorUsername} invited you to collaborate on “${item.courseTitle}”.`;
-    case "collaboration_request":
-      return `@${item.actorUsername} requested to collaborate on “${item.courseTitle}”.`;
-    default:
-      return "Notification";
-  }
-}
-
-function displayTime(value) {
-  const date = new Date(
-    value.includes("T") ? value : value.replace(" ", "T") + "Z",
-  );
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
-}
 
 export const NotificationsView = () => {
   const navigate = useNavigate();

@@ -6,7 +6,6 @@ import {
   API_BASE,
   bookPath,
   ROUTE_LEARN,
-  ROUTE_NOTIFICATIONS,
   ROUTE_USERS_ME,
   lessonPath,
   getLayerZIndex,
@@ -15,6 +14,7 @@ import { authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 import { PopupMenu, PopupMenuItem, PopupMenuDivider } from "@ds";
 import { avatars } from "@images";
+import { NotificationsMenu } from "./NotificationsMenu";
 
 // Inline-editable single-line text used for the content title/author in the
 // header. Click the text to start editing.
@@ -67,7 +67,7 @@ function HeaderEditableText({ value, onSave, disabled = false, label, className 
 export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, contentHeader, isContentPage = false }) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { openLearnMenu, unreadNotifications, state, logout } = useAppContext();
+  const { openLearnMenu, state, logout } = useAppContext();
   const isVicarious = !!state?.isVicarious;
   const containerRef = useRef(null);
   const isLearnRoute = location.pathname.startsWith(ROUTE_LEARN);
@@ -157,19 +157,7 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, cont
     else navigate(lessonPath(item.id, item.source));
   };
 
-  const notificationsButton = !isVicarious && (
-    <button
-      type='button'
-      onClick={() => navigate(ROUTE_NOTIFICATIONS)}
-      className='flex h-10 shrink-0 items-center gap-2 rounded-xl px-2 text-dr-text-muted hover:bg-dr-surface-light hover:text-dr-text'
-      aria-label={unreadNotifications > 0 ? `Notifications, ${unreadNotifications} unread` : "Notifications"}
-    >
-      <span className='relative flex'>
-        <ion-icon name='notifications-outline' className='text-xl'></ion-icon>
-        {unreadNotifications > 0 && <span className='absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-dr-danger' />}
-      </span>
-    </button>
-  );
+  const notificationsButton = !isVicarious && <NotificationsMenu />;
 
   const user = state?.user || {};
   const userName = [user.first_name, user.last_name].filter(Boolean).join(" ") || "Guest";

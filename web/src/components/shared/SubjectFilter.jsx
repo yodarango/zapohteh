@@ -4,7 +4,7 @@ import { Portal } from "@ds";
 import { getLayerZIndex } from "@constants";
 import { CategoryTree } from "./CategoryTree";
 
-export function SubjectFilter({ subjects, selectedIds, onChange, multiple = true, className = "", icon = false, modalOnMobile = false }) {
+export function SubjectFilter({ subjects, selectedIds, onChange, multiple = true, className = "", icon = false, modalOnMobile = false, modalLayer = "modal" }) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState({ top: 0, left: 0, width: 0, maxHeight: 0, flip: false });
   const [isSmall, setIsSmall] = useState(() => window.matchMedia("(max-width: 799px)").matches);
@@ -67,7 +67,13 @@ export function SubjectFilter({ subjects, selectedIds, onChange, multiple = true
   </>;
 
   return <div className={className}>
-    {icon ? (
+    {modal && icon ? (
+      <button ref={trigger} type='button' aria-label={`Filter by subjects. ${label}`} title={label} aria-haspopup='dialog' aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((value) => !value)} className='inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-dr-border bg-dr-surface px-3 text-sm font-medium text-dr-text transition-colors hover:border-dr-accent hover:text-dr-accent disabled:opacity-40'>
+        <ion-icon name='pricetag-outline' className='text-base' aria-hidden='true' />
+        <span className='max-w-[9rem] truncate'>{selected.size > 0 ? `${selected.size} subject${selected.size === 1 ? "" : "s"}` : "Subjects"}</span>
+        <ion-icon name='chevron-down-outline' className='text-base text-dr-text-muted' aria-hidden='true' />
+      </button>
+    ) : icon ? (
       <button ref={trigger} type='button' aria-label={`Filter by subjects. ${label}`} title={label} aria-haspopup='dialog' aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => { if (!open) updatePosition(); setOpen((value) => !value); }} className='inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-dr-text-muted hover:bg-dr-surface-light hover:text-dr-text disabled:opacity-40'>
         <ion-icon name='pricetag-outline' className='text-xl' aria-hidden='true' />
       </button>
@@ -78,7 +84,7 @@ export function SubjectFilter({ subjects, selectedIds, onChange, multiple = true
     )}
     {open && (modal ? (
       <Portal>
-        <div className='fixed inset-0 flex justify-center overflow-y-auto bg-dr-accent/40 p-4' style={{ zIndex: getLayerZIndex("modal") }} onClick={close}>
+        <div className='fixed inset-0 flex justify-center overflow-y-auto bg-dr-accent/40 p-4' style={{ zIndex: getLayerZIndex(modalLayer) }} onClick={close}>
           <div id={id} ref={popup} role='dialog' aria-modal='true' aria-label='Filter by subjects' className='my-8 h-fit w-full max-w-md rounded-2xl border border-dr-border bg-dr-surface p-6 shadow-lg' onClick={(event) => event.stopPropagation()}>
             <div className='mb-4 flex items-center justify-between gap-3'>
               <h3 className='text-lg font-bold text-dr-text'>Subjects</h3>
