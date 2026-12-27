@@ -126,6 +126,7 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 			PageReference string `json:"pageReference"`
 			HighlightID   *int64 `json:"highlightId"`
 			IsPrivate     *bool  `json:"isPrivate"`
+			Comment       string `json:"comment"`
 		}
 		mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if r.Method == http.MethodPost && mediaType == "multipart/form-data" {
@@ -143,6 +144,7 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			input.Content, input.PageReference = r.FormValue("content"), r.FormValue("pageReference")
+			input.Comment = r.FormValue("comment")
 			if value := r.FormValue("isPrivate"); value != "" {
 				private, parseErr := strconv.ParseBool(value)
 				if parseErr != nil {
@@ -184,8 +186,13 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		input.Content, input.PageReference = strings.TrimSpace(input.Content), strings.TrimSpace(input.PageReference)
+		input.Comment = strings.TrimSpace(input.Comment)
 		if input.Content == "" || utf8.RuneCountInString(input.Content) > 10000 || len(input.Content) > 40000 || utf8.RuneCountInString(input.PageReference) > 100 {
 			sendJobResponse(w, 400, nil, "Enter an excerpt up to 10,000 characters and a page reference up to 100 characters")
+			return
+		}
+		if utf8.RuneCountInString(input.Comment) > 10000 || len(input.Comment) > 40000 {
+			sendJobResponse(w, 400, nil, "Enter a footnote up to 10,000 characters")
 			return
 		}
 		if input.HighlightID != nil && *input.HighlightID != 0 {
@@ -220,7 +227,7 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 			isPrivate = *input.IsPrivate
 		}
 		if r.Method == http.MethodPost && photo != nil {
-			librarySaveExcerptPhoto(w, r, bookID, input.Content, input.PageReference, input.HighlightID, isPrivate, photo)
+			librarySaveExcerptPhoto(w, r, bookID, input.Content, input.PageReference, input.HighlightID, isPrivate, input.Comment, photo)
 			return
 		} else if r.Method == http.MethodPost {
 			tx, txErr := RouterConfig.DB.Conn.BeginTx(r.Context(), nil)
@@ -229,17 +236,31 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			defer tx.Rollback()
-			result, err = tx.ExecContext(r.Context(), "INSERT INTO book_excerpts(user_id,book_id,content,page_reference,highlight_id,is_private) SELECT user_id,id,?,?,NULLIF(?,0),? FROM books WHERE id=? AND user_id=?", input.Content, input.PageReference, input.HighlightID, isPrivate, bookID, user)
+			result, err = tx.ExecContext(r.Context(), "INSERT INTO book_excerpts(user_id,book_id,content,page_reference,highlight_id,is_private,comment_text) SELECT user_id,id,?,?,NULLIF(?,0),?,? FROM books WHERE id=? AND user_id=?", input.Content, input.PageReference, input.HighlightID, isPrivate, input.Comment, bookID, user)
 			if err == nil {
-				var inserted int64
-				inserted, err = result.LastInsertId()
-				if err == nil && inserted > 0 {
-					_, err = garden.EnsureNumeric(r.Context(), tx, int64(user), "zapohteh", "book_excerpt", inserted)
+				excerptID, err = result.LastInsertId()
+			}
+			if err == nil && excerptID > 0 {
+				var graphID int64
+				graphID, err = garden.EnsureNumeric(r.Context(), tx, int64(user), "zapohteh", "book_excerpt", excerptID)
+				if err == nil && input.Comment != "" {
+					err = garden.SyncField(r.Context(), tx, int64(user), graphID, "comment_text", input.Comment)
 				}
 			}
-			if err == nil {
-				err = tx.Commit()
+			if err != nil {
+				if errors.Is(err, garden.ErrUnavailable) {
+					sendJobResponse(w, 400, nil, "Reference unavailable or excerpt could not be saved")
+				} else {
+					sendJobResponse(w, 500, nil, "Could not save excerpt")
+				}
+				return
 			}
+			if err = tx.Commit(); err != nil {
+				sendJobResponse(w, 500, nil, "Could not save excerpt")
+				return
+			}
+			sendJobResponse(w, 200, map[string]int64{"id": excerptID}, "")
+			return
 		} else {
 			tx, txErr := RouterConfig.DB.Conn.BeginTx(r.Context(), nil)
 			if txErr != nil {
@@ -309,7 +330,7 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // The photo and row are created together; a failed transaction removes the file.
-func librarySaveExcerptPhoto(w http.ResponseWriter, r *http.Request, bookID int64, content, pageReference string, highlightID *int64, isPrivate bool, photo []byte) {
+func librarySaveExcerptPhoto(w http.ResponseWriter, r *http.Request, bookID int64, content, pageReference string, highlightID *int64, isPrivate bool, comment string, photo []byte) {
 	user := libraryUser(r)
 	dir, err := utils.BookExcerptDir(user, bookID)
 	if err != nil {
@@ -331,7 +352,7 @@ func librarySaveExcerptPhoto(w http.ResponseWriter, r *http.Request, bookID int6
 		}
 		return
 	}
-	result, err := tx.ExecContext(r.Context(), "INSERT INTO book_excerpts(user_id,book_id,content,page_reference,highlight_id,is_private) VALUES(?,?,?,?,NULLIF(?,0),?)", user, bookID, content, pageReference, highlightID, isPrivate)
+	result, err := tx.ExecContext(r.Context(), "INSERT INTO book_excerpts(user_id,book_id,content,page_reference,highlight_id,is_private,comment_text) VALUES(?,?,?,?,NULLIF(?,0),?,?)", user, bookID, content, pageReference, highlightID, isPrivate, comment)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not save excerpt")
 		return
@@ -341,8 +362,16 @@ func librarySaveExcerptPhoto(w http.ResponseWriter, r *http.Request, bookID int6
 		sendJobResponse(w, 500, nil, "Could not save excerpt")
 		return
 	}
-	if _, err := garden.EnsureSource(r.Context(), tx, garden.Identity{UserID: int64(user), App: "zapohteh", SourceType: "book_excerpt", SourceKey: strconv.FormatInt(id, 10)}); err != nil {
-		sendJobResponse(w, 500, nil, "Could not save excerpt")
+	graphID, ensureErr := garden.EnsureSource(r.Context(), tx, garden.Identity{UserID: int64(user), App: "zapohteh", SourceType: "book_excerpt", SourceKey: strconv.FormatInt(id, 10)})
+	if ensureErr == nil && comment != "" {
+		ensureErr = garden.SyncField(r.Context(), tx, int64(user), graphID, "comment_text", comment)
+	}
+	if ensureErr != nil {
+		if errors.Is(ensureErr, garden.ErrUnavailable) {
+			sendJobResponse(w, 400, nil, "Reference unavailable or excerpt could not be saved")
+		} else {
+			sendJobResponse(w, 500, nil, "Could not save excerpt")
+		}
 		return
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {

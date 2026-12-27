@@ -13,6 +13,7 @@ import { BookProgressEditor } from "./BookProgressEditor";
 import { formatReadingTime, useReadingTimer } from "./useReadingTimer";
 import { libraryRequest } from "./libraryApi";
 import { prepareBookCover } from "./prepareBookCover";
+import { GardenNoteInput } from "../../components/GardenNoteInput";
 
 const READ_ACTIONS = [
   { id: "note", label: "Note", icon: "document-text-outline" },
@@ -81,6 +82,7 @@ function CapturePanel({
   const [excerptId, setExcerptId] = useState("");
   const [content, setContent] = useState("");
   const [pageReference, setPageReference] = useState("");
+  const [comment, setComment] = useState("");
   const fileRef = useRef(null);
 
   const colorOptions = useMemo(() => {
@@ -171,6 +173,7 @@ function CapturePanel({
         saveBody.append("file", prepared);
         saveBody.append("content", result.text || "");
         saveBody.append("pageReference", result.pageReference || "");
+        saveBody.append("comment", comment.trim());
         await libraryRequest(`/books/${bookId}/excerpts`, {
           method: "POST",
           body: saveBody,
@@ -235,6 +238,7 @@ function CapturePanel({
           body: JSON.stringify({
             content: content.trim(),
             pageReference: pageReference.trim(),
+            comment: comment.trim(),
           }),
         });
         showToast({ type: "success", message: "Excerpt saved" });
@@ -332,6 +336,12 @@ function CapturePanel({
           excerpt.
         </p>
       </div>
+      {action === "excerpt" && (
+        <label className='flex flex-col gap-1.5 text-sm font-medium'>
+          Footnote (optional)
+          <GardenNoteInput value={comment} onChange={setComment} disabled={!!busy} maxLength={10000} rows={3} placeholder='Add a footnote…' className='w-full resize-y rounded-xl border border-dr-border bg-dr-surface px-3 py-2.5 text-sm text-dr-text outline-none focus:border-dr-accent focus:ring-2 focus:ring-dr-accent/20 disabled:opacity-50' />
+        </label>
+      )}
     </div>
   );
 
@@ -367,21 +377,26 @@ function CapturePanel({
           aria-label='Excerpt'
         />
       )}
-      <label className='flex flex-col gap-1.5 text-sm font-medium'>
-        {action === "excerpt" ? "Excerpt" : "Note"}
-        <textarea
-          required
-          maxLength={10000}
-          rows={4}
-          value={content}
-          onChange={(event) => setContent(event.target.value)}
-          disabled={!!busy}
-          placeholder={
-            action === "excerpt" ? "Write an excerpt…" : "Write your note…"
-          }
-          className='w-full resize-y rounded-xl border border-dr-border bg-dr-surface px-3 py-2.5 text-sm text-dr-text outline-none focus:border-dr-accent focus:ring-2 focus:ring-dr-accent/20 disabled:opacity-50'
-        />
-      </label>
+      {action === "excerpt" ? (
+        <label className='flex flex-col gap-1.5 text-sm font-medium'>
+          Excerpt
+          <textarea
+            required
+            maxLength={10000}
+            rows={4}
+            value={content}
+            onChange={(event) => setContent(event.target.value)}
+            disabled={!!busy}
+            placeholder='Write an excerpt…'
+            className='w-full resize-y rounded-xl border border-dr-border bg-dr-surface px-3 py-2.5 text-sm text-dr-text outline-none focus:border-dr-accent focus:ring-2 focus:ring-dr-accent/20 disabled:opacity-50'
+          />
+        </label>
+      ) : (
+        <label className='flex flex-col gap-1.5 text-sm font-medium'>
+          {action === "excerptNote" ? "Footnote" : "Note"}
+          <GardenNoteInput value={content} onChange={setContent} disabled={!!busy} maxLength={10000} rows={4} placeholder={action === "excerptNote" ? "Write a footnote…" : "Write your note…"} className='w-full resize-y rounded-xl border border-dr-border bg-dr-surface px-3 py-2.5 text-sm text-dr-text outline-none focus:border-dr-accent focus:ring-2 focus:ring-dr-accent/20 disabled:opacity-50' />
+        </label>
+      )}
       {action === "excerpt" && (
         <label className='flex flex-col gap-1.5 text-sm font-medium'>
           Page or location (optional)
@@ -393,6 +408,12 @@ function CapturePanel({
             placeholder='e.g. page 42'
             className='w-full rounded-xl border border-dr-border bg-dr-surface px-3 py-2.5 text-sm text-dr-text outline-none focus:border-dr-accent focus:ring-2 focus:ring-dr-accent/20 disabled:opacity-50'
           />
+        </label>
+      )}
+      {action === "excerpt" && (
+        <label className='flex flex-col gap-1.5 text-sm font-medium'>
+          Footnote (optional)
+          <GardenNoteInput value={comment} onChange={setComment} disabled={!!busy} maxLength={10000} rows={3} placeholder='Add a footnote…' className='w-full resize-y rounded-xl border border-dr-border bg-dr-surface px-3 py-2.5 text-sm text-dr-text outline-none focus:border-dr-accent focus:ring-2 focus:ring-dr-accent/20 disabled:opacity-50' />
         </label>
       )}
       <Button
