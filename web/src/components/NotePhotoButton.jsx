@@ -59,7 +59,7 @@ async function restorePending(queueKey) {
 // and hands the resulting text to `onText`. Photos can be selected many at once;
 // while any photo is being read the button shows a spinning wheel and a blinking
 // "annotating…" label and is disabled, with no preview thumbnail.
-export function NotePhotoButton({ onText, disabled = false, className = "", title = "Add note from photo", label = "Add from photo", multiple = true, queueKey = "note-photo" }) {
+export function NotePhotoButton({ onText, disabled = false, className = "", title = "Add note from photo", label = "Add from photo", multiple = true, queueKey = "note-photo", iconOnly = false }) {
   const { showToast } = useAppContext();
   const input = useRef(null);
   const [items, setItems] = useState([]);
@@ -137,10 +137,16 @@ export function NotePhotoButton({ onText, disabled = false, className = "", titl
   return (
     <>
       <input ref={input} type="file" accept="image/jpeg,image/png" multiple={multiple} hidden onChange={handleFile} disabled={disabled || processing} />
-      <button type="button" onClick={openPicker} disabled={disabled || processing} title={title} className={`flex h-20 w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-dr-border bg-dr-bg text-dr-text-muted transition-colors hover:border-dr-accent hover:text-dr-accent disabled:opacity-50 ${className}`}>
-        <ion-icon name={processing ? "sync-outline" : "camera-outline"} className={`text-2xl ${processing ? "animate-spin" : ""}`} aria-hidden="true" />
-        <span className={`px-1 text-center text-[10px] leading-tight ${processing ? "animate-pulse" : ""}`}>{processing ? "annotating…" : label}</span>
-      </button>
+      {iconOnly ? (
+        <button type="button" onClick={openPicker} disabled={disabled || processing} title={title} aria-label={title} aria-busy={processing} className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-inherit transition-colors hover:bg-black/10 disabled:opacity-40 ${className}`}>
+          <ion-icon name={processing ? "sync-outline" : "camera-outline"} className={`text-lg ${processing ? "animate-spin" : ""}`} aria-hidden="true" />
+        </button>
+      ) : (
+        <button type="button" onClick={openPicker} disabled={disabled || processing} title={title} className={`flex h-20 w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-dr-border bg-dr-bg text-dr-text-muted transition-colors hover:border-dr-accent hover:text-dr-accent disabled:opacity-50 ${className}`}>
+          <ion-icon name={processing ? "sync-outline" : "camera-outline"} className={`text-2xl ${processing ? "animate-spin" : ""}`} aria-hidden="true" />
+          <span className={`px-1 text-center text-[10px] leading-tight ${processing ? "animate-pulse" : ""}`}>{processing ? "annotating…" : label}</span>
+        </button>
+      )}
     </>
   );
 }

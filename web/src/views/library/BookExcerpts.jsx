@@ -342,7 +342,7 @@ function ExcerptCard({ item, path, selected, busy, editable = false, draft, high
     <footer className='border-t border-current/20 px-3 py-2'>
       {editingComment ? <div className='space-y-2'>
         <div className='flex items-center justify-end'>
-          <NotePhotoButton onText={setComment} disabled={saving} className='flex items-center gap-1.5 text-xs font-medium text-inherit disabled:opacity-50' label='Add from photo' queueKey={`excerpt-comment-photo-${path}`} />
+          <NotePhotoButton onText={setComment} disabled={saving} iconOnly title='Add comment from photo' queueKey={`excerpt-comment-photo-${path}`} />
         </div>
         <GardenNoteInput autoFocus aria-label='Excerpt comment' maxLength={10000} rows={2} disabled={saving} value={comment} onChange={setComment} placeholder='Add a comment…' autoGrow maxHeight={300} className='w-full border-0 bg-transparent p-0 text-sm italic text-inherit opacity-70 outline-none focus:ring-0' />
         {error && <p role='alert' className='text-sm font-medium'>{error}</p>}
