@@ -48,6 +48,81 @@ const statuses = {
 };
 
 /* eslint-disable react/prop-types */
+// Human-readable labels for each creation step, matching the backend's progress
+// labels. Unknown steps fall back to a capitalized form of the underscored key.
+const STEP_LABELS = {
+  upload: "Preparing cover photograph",
+  identify: "Identifying book and edition",
+  extract: "Extracting source content",
+  reserve: "Reserving content",
+  original: "Saving original PDF",
+  source_images: "Saving source images",
+  clean: "Cleaning extracted text",
+  translate: "Translating source",
+  language: "Saving translation language",
+  outline: "Generating chapter outline",
+  initialize: "Preparing chapter storage",
+  chapters: "Researching chapters",
+  bibliography: "Saving bibliography",
+  content: "Saving imported content",
+  clean_status: "Recording cleanup",
+  save: "Saving book for review",
+  subjects: "Selecting subjects",
+  manual_subjects: "Saving subjects",
+  cover: "Creating cover",
+  link: "Linking audible",
+};
+
+// Canonical process order so enumerated steps read in a logical sequence even
+// though the backend serializes steps as an (alphabetically keyed) object.
+const BOOK_STEP_ORDER = ["upload", "identify", "chapters", "save", "subjects", "cover"];
+const COURSE_STEP_ORDER = [
+  "extract", "reserve", "original", "source_images", "clean", "translate", "language",
+  "outline", "initialize", "chapters", "bibliography", "content", "clean_status",
+  "cover", "manual_subjects", "subjects", "link",
+];
+
+function stepLabel(name) {
+  return STEP_LABELS[name] || name.replaceAll("_", " ").replace(/^\w/, (char) => char.toUpperCase());
+}
+
+function orderedSteps(job) {
+  const order = job.source === "book" ? BOOK_STEP_ORDER : COURSE_STEP_ORDER;
+  return Object.entries(job.steps || {}).sort(([a], [b]) => {
+    const ai = order.indexOf(a);
+    const bi = order.indexOf(b);
+    if (ai === -1 && bi === -1) return a.localeCompare(b);
+    if (ai === -1) return 1;
+    if (bi === -1) return -1;
+    return ai - bi;
+  });
+}
+
+// One step in the pipeline: a status circle (number when pending, spinner when
+// running, icon when failed or succeeded), its label, and on failure the error
+// indented underneath. Long text wraps instead of overflowing the card.
+function StepRow({ name, step, index, busy, onRetry }) {
+  const failed = step.status === "failed";
+  let circle;
+  if (step.status === "running") {
+    circle = <span className='flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-dr-accent text-white'><ion-icon name='sync-outline' className='animate-spin text-base' aria-hidden='true' /></span>;
+  } else if (failed) {
+    circle = <span className='flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-dr-danger text-white'><ion-icon name='close' className='text-base' aria-hidden='true' /></span>;
+  } else if (step.status === "succeeded") {
+    circle = <span className='flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-dr-success text-white'><ion-icon name='checkmark' className='text-base' aria-hidden='true' /></span>;
+  } else {
+    circle = <span className='flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-dr-border bg-dr-bg text-dr-text'><span className='text-base font-semibold leading-none'>{index}</span></span>;
+  }
+  return <li className='min-w-0'>
+    <div className='flex min-w-0 items-start gap-2'>
+      {circle}
+      <span className='min-w-0 flex-1 break-words text-base leading-6 text-dr-text'>{stepLabel(name)}</span>
+    </div>
+    {failed && step.error && <p className='ml-4 mt-1 break-words text-base leading-6 text-dr-danger'>{step.error}</p>}
+    {failed && onRetry && <button type='button' disabled={busy} className='ml-4 mt-1 text-base font-semibold text-dr-accent underline' onClick={onRetry}>Retry step</button>}
+  </li>;
+}
+
 export function CreationQueue({ jobs, error, navigate, onRefresh }) {
   const [actionError, setActionError] = useState("");
   const [acting, setActing] = useState(null);
@@ -71,12 +146,14 @@ export function CreationQueue({ jobs, error, navigate, onRefresh }) {
     } catch (err) { setActionError(err.message); }
     finally { setActing(null); }
   };
-  return <aside className='rounded-2xl border border-dr-border bg-dr-surface-light p-4 lg:sticky lg:top-4 lg:self-start' aria-label='Creation queue'>
-    <div className='flex items-center justify-between gap-2'><div><h2 className='text-lg font-semibold text-dr-text'>Creation queue</h2><p className='text-xs text-dr-text-muted'>Your jobs across all devices</p></div><button type='button' aria-label='Refresh queue' onClick={onRefresh} className='rounded-lg p-2 text-dr-text-muted hover:text-dr-accent'><ion-icon name='refresh-outline' className='text-xl' /></button></div>
-    {(error || actionError) && <p role='alert' className='mt-3 text-sm text-dr-danger'>{actionError || error}</p>}
-    <div className='mt-3'><ContentTabs label='Creation queue status' value={activeTab} onChange={setTab} options={tabOptions} /></div>
-    {!error && !jobs.length && <p className='mt-4 text-sm text-dr-text-muted'>No creation jobs yet.</p>}
-    {!error && jobs.length > 0 && !visibleJobs.length && <p className='mt-4 text-sm text-dr-text-muted'>No {QUEUE_TABS[activeTab].label.toLowerCase()} jobs.</p>}
+  return <aside className='lg:sticky lg:top-4 lg:self-start' aria-label='Creation queue'>
+    <div className='flex items-center gap-2'>
+      <div className='min-w-0 flex-1'><ContentTabs label='Creation queue status' value={activeTab} onChange={setTab} options={tabOptions} /></div>
+      <button type='button' aria-label='Refresh queue' onClick={onRefresh} className='rounded-lg p-2 text-dr-text-muted hover:text-dr-accent'><ion-icon name='refresh-outline' className='text-xl' /></button>
+    </div>
+    {(error || actionError) && <p role='alert' className='mt-3 text-base text-dr-danger'>{actionError || error}</p>}
+    {!error && !jobs.length && <p className='mt-4 text-base text-dr-text-muted'>No creation jobs yet.</p>}
+    {!error && jobs.length > 0 && !visibleJobs.length && <p className='mt-4 text-base text-dr-text-muted'>No {QUEUE_TABS[activeTab].label.toLowerCase()} jobs.</p>}
     {visibleJobs.length > 0 && <ol className='mt-3 max-h-[70vh] space-y-3 overflow-y-auto' aria-label='Creation jobs'>
       {visibleJobs.map((job) => {
         const [label, icon, color] = statuses[job.status] || [job.status, "help-circle-outline", "text-dr-text-muted"];
@@ -87,35 +164,35 @@ export function CreationQueue({ jobs, error, navigate, onRefresh }) {
         const busy = acting === key;
         const terminal = ["succeeded", "failed", "interrupted", "canceled"].includes(job.status);
         const createdAt = formatTaskDateTime(job.createdAt);
-        return <li key={key} className='rounded-xl border border-dr-border bg-dr-surface p-3 text-sm'>
+        const steps = orderedSteps(job);
+        const stepRows = steps.length ? steps : Object.entries(job.stepErrors || {}).map(([name, message]) => [name, { status: "failed", error: message }]);
+        const hasFailedStep = stepRows.some(([, step]) => step.status === "failed");
+        return <li key={key} className='rounded-xl border border-dr-border bg-dr-surface p-3 text-base'>
           <div className='flex items-start justify-between gap-3'>
             <div className='flex min-w-0 items-start gap-3'>
               {job.source === "book" && job.bookHasCover && <BookJobCover jobId={job.id} alt={`Submitted cover for ${job.title || "book"}`} />}
               <div className='min-w-0'>
-                <p className='text-xs font-medium text-dr-text-muted'>{audibleLink ? "Audible from link" : narration ? "Virtual narration" : kind}</p>
-                <p className='break-words font-semibold text-dr-text'>{job.courseTitle || job.title || (audibleLink ? "Web page narration" : "Untitled")}</p>
-                {job.bookReference && <p className='mt-1 break-words text-xs text-dr-text-muted'><span className='font-medium'>Reference:</span> {job.bookReference}</p>}
-                {createdAt && <p className='mt-1 text-xs text-dr-text-muted'>{createdAt}</p>}
+                <p className='text-base font-medium text-dr-text-muted'>{audibleLink ? "Audible from link" : narration ? "Virtual narration" : kind}</p>
+                <p className='break-words text-lg font-semibold text-dr-text'>{job.courseTitle || job.title || (audibleLink ? "Web page narration" : "Untitled")}</p>
+                {job.bookReference && <p className='mt-1 break-words text-base text-dr-text-muted'><span className='font-medium'>Reference:</span> {job.bookReference}</p>}
+                {createdAt && <p className='mt-1 text-base text-dr-text-muted'>{createdAt}</p>}
               </div>
             </div>
-            <span className={`flex shrink-0 items-center gap-1 text-xs font-semibold ${color}`}><ion-icon name={icon} aria-hidden='true' />{label}</span>
+            <span className={`flex shrink-0 items-center gap-1 text-base font-semibold ${color}`}><ion-icon name={icon} aria-hidden='true' />{label}</span>
           </div>
-          {job.detail && <p className='mt-2 text-xs text-dr-text-muted'>{job.detail}</p>}
-          {job.phase && job.status === "running" && !job.detail && <p className='mt-2 text-xs capitalize text-dr-text-muted'>{job.phase}</p>}
-          {(narration || audibleLink) && job.status === "running" && <div className='mt-2'><div className='flex justify-between gap-2 text-xs text-dr-text-muted'><span>{job.progress}% complete</span><span>{Number.isFinite(job.remainingSeconds) ? job.remainingSeconds < 60 ? `~${job.remainingSeconds}s left` : `~${Math.ceil(job.remainingSeconds / 60)} min left` : "Estimating time left…"}</span></div><progress aria-label='Narration progress' className='mt-1 h-2 w-full accent-dr-success' max='100' value={job.progress} /></div>}
-          {job.chapters?.length > 0 && <p className='mt-2 text-xs text-dr-text-muted'>{job.completed?.length || 0} of {job.chapters.length} chapters completed</p>}
-          {job.warning && <p className='mt-2 text-xs text-dr-text-muted'>{job.warning}</p>}
-          {Object.keys(job.steps || {}).length > 0 && <ul className='mt-2 space-y-1 text-xs'>{Object.entries(job.steps).map(([name, step]) => <li key={name} className={step.status === "failed" ? "text-dr-danger" : "text-dr-text-muted"}><span className='capitalize'>{name.replaceAll("_", " ")}</span>: {step.status}{step.error ? ` — ${step.error}` : ""}{job.status === "failed" && step.status === "failed" && <button type='button' disabled={busy} className='ml-2 font-semibold text-dr-accent underline' onClick={() => action(job, "retry-step", name)}>Retry step</button>}</li>)}</ul>}
-          {!Object.keys(job.steps || {}).length && Object.entries(job.stepErrors || {}).map(([step, message]) => <p key={step} className='mt-2 text-xs text-dr-danger'><span className='capitalize'>{step}</span> failed: {message}</p>)}
-          {job.status === "failed" && job.phase && <p className='mt-2 text-xs text-dr-text-muted'>Last active step: {job.phase}</p>}
-          {job.error && <p className='mt-2 text-xs text-dr-danger'>{job.error}</p>}
-          {job.status === "paused" && job.duplicate && <div className='mt-2 rounded-lg border border-dr-warning/40 bg-dr-warning/10 p-2 text-xs text-dr-text'>
+          {(narration || audibleLink) && job.status === "running" && <div className='mt-2'><div className='flex justify-between gap-2 text-base text-dr-text-muted'><span>{job.progress}% complete</span><span>{Number.isFinite(job.remainingSeconds) ? job.remainingSeconds < 60 ? `~${job.remainingSeconds}s left` : `~${Math.ceil(job.remainingSeconds / 60)} min left` : "Estimating time left…"}</span></div><progress aria-label='Narration progress' className='mt-1 h-2 w-full accent-dr-success' max='100' value={job.progress} /></div>}
+          {job.chapters?.length > 0 && <p className='mt-2 text-base text-dr-text-muted'>{job.completed?.length || 0} of {job.chapters.length} chapters completed</p>}
+          {stepRows.length > 0 && <ol className='mt-3 space-y-2' aria-label='Creation steps'>
+            {stepRows.map(([name, step], index) => <StepRow key={name} name={name} step={step} index={index + 1} busy={busy} onRetry={job.status === "failed" && step.status === "failed" ? () => action(job, "retry-step", name) : null} />)}
+          </ol>}
+          {job.error && (!stepRows.length || !hasFailedStep) && <p className='mt-2 break-words text-base text-dr-danger'>{job.error}</p>}
+          {job.status === "paused" && job.duplicate && <div className='mt-2 rounded-lg border border-dr-warning/40 bg-dr-warning/10 p-2 text-base text-dr-text'>
             <p className='font-semibold'>Possible duplicate</p>
             <p className='mt-1'>Matches {job.duplicate.id ? "your library book" : "another queued book"}: <span className='font-semibold'>{job.duplicate.title}</span>{job.duplicate.author ? ` by ${job.duplicate.author}` : ""}{job.duplicate.publicationDate ? ` (${job.duplicate.publicationDate})` : ""}</p>
             {job.duplicate.matchedOn?.length > 0 && <p className='mt-1 text-dr-text-muted'>Same {job.duplicate.matchedOn.join(" and ")}</p>}
             {job.duplicate.id && <button type='button' className='mt-1 font-semibold text-dr-accent' onClick={() => navigate(bookPath({ id: job.duplicate.id, title: job.duplicate.title || "book" }))}>View existing book</button>}
           </div>}
-          <div className='mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs font-semibold'>
+          <div className='mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm font-semibold'>
             {job.bookId && <button type='button' className='text-dr-accent' onClick={() => navigate(bookPath({ id: job.bookId, title: job.title || "book" }))}>View book</button>}
             {job.source !== "book" && job.courseTitle && <button type='button' className='text-dr-accent' onClick={() => navigate(lessonPath(job.courseTitle, job.source))}>Open {kind.toLowerCase()}</button>}
             {audibleLink && job.audibleId && <button type='button' className='text-dr-accent' onClick={() => navigate(ROUTE_AUDIBLES)}>View audibles</button>}
