@@ -30,17 +30,7 @@ export function BookReadingView() {
 
   const editor = useBookPageEditor(book, () => {});
 
-  const handlePage = (page) => {
-    if (!book) return;
-    if (!Number.isInteger(page) || page < 0) return;
-    const total = book.totalPages > 0 ? book.totalPages : 800;
-    const next = Math.max(0, Math.min(total, page));
-    editor.change(
-      { currentPage: next, ...(book.totalPages > 0 ? {} : { totalPages: total }) },
-      false,
-      2000,
-    );
-  };
+  const handlePage = (progress) => editor.change(progress, false, 2000);
 
   const goBack = () => {
     if (book) navigate(bookPath(book), { replace: true });
@@ -67,5 +57,5 @@ export function BookReadingView() {
     );
   }
 
-  return <ReadingMode book={book} onPageChange={handlePage} onClose={goBack} />;
+  return <ReadingMode book={editor.draft ?? book} onPageChange={handlePage} onClose={goBack} progressError={editor.error} onRetryProgress={editor.save} />;
 }

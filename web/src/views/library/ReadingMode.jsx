@@ -1,17 +1,26 @@
 /* eslint-disable react/prop-types */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Portal, Select, Tabs, TabItem, TabContent } from "@ds";
-import { API_GET_HIGHLIGHTS, API_NOTE_IMAGE_TO_TEXT, getLayerZIndex } from "@constants";
+import {
+  API_GET_HIGHLIGHTS,
+  API_NOTE_IMAGE_TO_TEXT,
+  getLayerZIndex,
+} from "@constants";
 import { authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 import { LibraryImage } from "./LibraryImage";
+import { BookProgressEditor } from "./BookProgressEditor";
 import { libraryRequest } from "./libraryApi";
 import { prepareBookCover } from "./prepareBookCover";
 
 const READ_ACTIONS = [
   { id: "note", label: "Note", icon: "document-text-outline" },
   { id: "excerpt", label: "Excerpt", icon: "bookmark-outline" },
-  { id: "excerptNote", label: "Excerpt note", icon: "chatbox-ellipses-outline" },
+  {
+    id: "excerptNote",
+    label: "Excerpt note",
+    icon: "chatbox-ellipses-outline",
+  },
 ];
 
 const iconButton =
@@ -36,18 +45,33 @@ async function noteImageToText(file) {
     result.errors ||
     typeof result.data?.text !== "string"
   ) {
-    throw new Error(result.error || result.errors || "Could not read the note photo");
+    throw new Error(
+      result.error || result.errors || "Could not read the note photo",
+    );
   }
   return result.data.text;
 }
 
 function excerptLabel(item) {
   const reference = item.pageReference ? `${item.pageReference} · ` : "";
-  const text = String(item.content || "").replace(/\s+/g, " ").trim().slice(0, 48);
+  const text = String(item.content || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 48);
   return `${reference}${text || "Excerpt"}`;
 }
 
-function CapturePanel({ bookId, action, highlights, colorsError, excerpts, excerptsLoading, excerptsError, onClose, onSaved }) {
+function CapturePanel({
+  bookId,
+  action,
+  highlights,
+  colorsError,
+  excerpts,
+  excerptsLoading,
+  excerptsError,
+  onClose,
+  onSaved,
+}) {
   const { showToast } = useAppContext();
   const [tab, setTab] = useState(0);
   const [busy, setBusy] = useState("");
@@ -88,14 +112,21 @@ function CapturePanel({ bookId, action, highlights, colorsError, excerpts, excer
     setExcerptId((current) => current || String(excerpts[0].id));
   }, [excerpts]);
 
-  const title = action === "note" ? "Book note" : action === "excerpt" ? "Excerpt" : "Excerpt note";
+  const title =
+    action === "note"
+      ? "Book note"
+      : action === "excerpt"
+        ? "Excerpt"
+        : "Excerpt note";
   const needsColor = action === "note";
   const needsExcerpt = action === "excerptNote";
 
   const runAutomatic = async (file) => {
     if (busy || !file) return;
     if (!["image/jpeg", "image/png"].includes(file.type) || !file.size) {
-      setError("Choose a nonempty JPEG or PNG photograph. Export HEIC photos as JPEG first.");
+      setError(
+        "Choose a nonempty JPEG or PNG photograph. Export HEIC photos as JPEG first.",
+      );
       return;
     }
     if (needsColor && !color) {
@@ -114,7 +145,12 @@ function CapturePanel({ bookId, action, highlights, colorsError, excerpts, excer
         setBusy("Saving note…");
         await libraryRequest(`/books/${bookId}/notes`, {
           method: "POST",
-          body: JSON.stringify({ body: text, color, comment: "", isPrivate: false }),
+          body: JSON.stringify({
+            body: text,
+            color,
+            comment: "",
+            isPrivate: false,
+          }),
         });
         showToast({ type: "success", message: "Note saved" });
       } else if (action === "excerpt") {
@@ -122,16 +158,22 @@ function CapturePanel({ bookId, action, highlights, colorsError, excerpts, excer
         const prepared = await prepareBookCover(file);
         const reading = new FormData();
         reading.append("file", prepared);
-        const result = await libraryRequest(`/books/${bookId}/excerpts/image-to-text`, {
-          method: "POST",
-          body: reading,
-        });
+        const result = await libraryRequest(
+          `/books/${bookId}/excerpts/image-to-text`,
+          {
+            method: "POST",
+            body: reading,
+          },
+        );
         setBusy("Saving excerpt…");
         const saveBody = new FormData();
         saveBody.append("file", prepared);
         saveBody.append("content", result.text || "");
         saveBody.append("pageReference", result.pageReference || "");
-        await libraryRequest(`/books/${bookId}/excerpts`, { method: "POST", body: saveBody });
+        await libraryRequest(`/books/${bookId}/excerpts`, {
+          method: "POST",
+          body: saveBody,
+        });
         showToast({ type: "success", message: "Excerpt saved" });
         onSaved();
       } else {
@@ -165,7 +207,11 @@ function CapturePanel({ bookId, action, highlights, colorsError, excerpts, excer
       return;
     }
     if (!content.trim()) {
-      setError(action === "excerpt" ? "Write an excerpt first." : "Write a note first.");
+      setError(
+        action === "excerpt"
+          ? "Write an excerpt first."
+          : "Write a note first.",
+      );
       return;
     }
     try {
@@ -173,14 +219,22 @@ function CapturePanel({ bookId, action, highlights, colorsError, excerpts, excer
         setBusy("Saving note…");
         await libraryRequest(`/books/${bookId}/notes`, {
           method: "POST",
-          body: JSON.stringify({ body: content.trim(), color, comment: "", isPrivate: false }),
+          body: JSON.stringify({
+            body: content.trim(),
+            color,
+            comment: "",
+            isPrivate: false,
+          }),
         });
         showToast({ type: "success", message: "Note saved" });
       } else if (action === "excerpt") {
         setBusy("Saving excerpt…");
         await libraryRequest(`/books/${bookId}/excerpts`, {
           method: "POST",
-          body: JSON.stringify({ content: content.trim(), pageReference: pageReference.trim() }),
+          body: JSON.stringify({
+            content: content.trim(),
+            pageReference: pageReference.trim(),
+          }),
         });
         showToast({ type: "success", message: "Excerpt saved" });
         onSaved();
@@ -219,13 +273,16 @@ function CapturePanel({ bookId, action, highlights, colorsError, excerpts, excer
       )}
       {needsColor && !colorOptions.length && (
         <p className='text-xs text-dr-text-muted'>
-          {colorsError || "No note colors yet. Create highlight colors on the Highlights page first."}
+          {colorsError ||
+            "No note colors yet. Create highlight colors on the Highlights page first."}
         </p>
       )}
       {needsExcerpt && (
         <Select
           label='Excerpt'
-          placeholder={excerptsLoading ? "Loading excerpts…" : "Choose an excerpt"}
+          placeholder={
+            excerptsLoading ? "Loading excerpts…" : "Choose an excerpt"
+          }
           value={excerptId}
           onChange={setExcerptId}
           disabled={!!busy || excerptsLoading || !excerptOptions.length}
@@ -262,13 +319,16 @@ function CapturePanel({ bookId, action, highlights, colorsError, excerpts, excer
             className={`text-2xl ${busy ? "animate-spin" : ""}`}
             aria-hidden='true'
           />
-          <span className={`px-1 text-center text-[10px] leading-tight ${busy ? "animate-pulse" : ""}`}>
+          <span
+            className={`px-1 text-center text-[10px] leading-tight ${busy ? "animate-pulse" : ""}`}
+          >
             {busy || "Add from photo"}
           </span>
         </button>
         <p className='text-center text-xs text-dr-text-muted'>
-          The photo is read by AI and the result is saved automatically. The photo is used only
-          for reading and is not kept unless it is an excerpt.
+          The photo is read by AI and the result is saved automatically. The
+          photo is used only for reading and is not kept unless it is an
+          excerpt.
         </p>
       </div>
     </div>
@@ -289,13 +349,16 @@ function CapturePanel({ bookId, action, highlights, colorsError, excerpts, excer
       )}
       {needsColor && !colorOptions.length && (
         <p className='text-xs text-dr-text-muted'>
-          {colorsError || "No note colors yet. Create highlight colors on the Highlights page first."}
+          {colorsError ||
+            "No note colors yet. Create highlight colors on the Highlights page first."}
         </p>
       )}
       {needsExcerpt && (
         <Select
           label='Excerpt'
-          placeholder={excerptsLoading ? "Loading excerpts…" : "Choose an excerpt"}
+          placeholder={
+            excerptsLoading ? "Loading excerpts…" : "Choose an excerpt"
+          }
           value={excerptId}
           onChange={setExcerptId}
           disabled={!!busy || excerptsLoading || !excerptOptions.length}
@@ -312,7 +375,9 @@ function CapturePanel({ bookId, action, highlights, colorsError, excerpts, excer
           value={content}
           onChange={(event) => setContent(event.target.value)}
           disabled={!!busy}
-          placeholder={action === "excerpt" ? "Write an excerpt…" : "Write your note…"}
+          placeholder={
+            action === "excerpt" ? "Write an excerpt…" : "Write your note…"
+          }
           className='w-full resize-y rounded-xl border border-dr-border bg-dr-surface px-3 py-2.5 text-sm text-dr-text outline-none focus:border-dr-accent focus:ring-2 focus:ring-dr-accent/20 disabled:opacity-50'
         />
       </label>
@@ -329,7 +394,13 @@ function CapturePanel({ bookId, action, highlights, colorsError, excerpts, excer
           />
         </label>
       )}
-      <Button primary type='button' disabled={!!busy || !content.trim()} onClick={runManual} className='w-full'>
+      <Button
+        primary
+        type='button'
+        disabled={!!busy || !content.trim()}
+        onClick={runManual}
+        className='w-full'
+      >
         {busy ? busy : "Save"}
       </Button>
     </div>
@@ -338,8 +409,8 @@ function CapturePanel({ bookId, action, highlights, colorsError, excerpts, excer
   return (
     <Portal>
       <div
-        className='fixed inset-0 flex items-end justify-center sm:items-center'
-        style={{ zIndex: getLayerZIndex("nestedModal") }}
+        className='fixed inset-0 flex items-center justify-center p-4'
+        style={{ zIndex: getLayerZIndex("modal") }}
       >
         <div
           className='absolute inset-0 bg-black/50'
@@ -352,22 +423,36 @@ function CapturePanel({ bookId, action, highlights, colorsError, excerpts, excer
           role='dialog'
           aria-modal='true'
           aria-label={title}
-          className='relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-dr-border bg-dr-surface p-5 text-dr-text shadow-xl sm:rounded-3xl'
+          className='relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-3xl border border-dr-border bg-dr-surface p-5 text-dr-text shadow-xl'
         >
           <header className='mb-2 flex items-center justify-between gap-4'>
             <h2 className='text-lg font-bold'>{title}</h2>
-            <button type='button' onClick={onClose} disabled={!!busy} aria-label='Close' className={iconButton}>
+            <button
+              type='button'
+              onClick={onClose}
+              disabled={!!busy}
+              aria-label='Close'
+              className={iconButton}
+            >
               <ion-icon name='close-outline' aria-hidden='true' />
             </button>
           </header>
-          <Tabs aria-label={`${title} entry method`} activeIndex={tab} onChange={setTab} compact>
+          <Tabs
+            aria-label={`${title} entry method`}
+            activeIndex={tab}
+            onChange={setTab}
+            compact
+          >
             <TabItem>Automatic</TabItem>
             <TabItem>Manual</TabItem>
             <TabContent>{automatic}</TabContent>
             <TabContent>{manual}</TabContent>
           </Tabs>
           {error && (
-            <p role='alert' className='mt-2 rounded-xl bg-dr-danger/10 p-3 text-sm text-dr-danger'>
+            <p
+              role='alert'
+              className='mt-2 rounded-xl bg-dr-danger/10 p-3 text-sm text-dr-danger'
+            >
               {error}
             </p>
           )}
@@ -376,18 +461,19 @@ function CapturePanel({ bookId, action, highlights, colorsError, excerpts, excer
     </Portal>
   );
 }
-export function ReadingMode({ book, onPageChange, onClose }) {
+export function ReadingMode({
+  book,
+  onPageChange,
+  onClose,
+  progressError,
+  onRetryProgress,
+}) {
   const [action, setAction] = useState(null);
-  const [page, setPage] = useState(String(book?.currentPage ?? ""));
   const [highlights, setHighlights] = useState([]);
   const [highlightsError, setHighlightsError] = useState("");
   const [excerpts, setExcerpts] = useState(null);
   const [excerptsLoading, setExcerptsLoading] = useState(false);
   const [excerptsError, setExcerptsError] = useState("");
-
-  useEffect(() => {
-    setPage(String(book?.currentPage ?? ""));
-  }, [book?.currentPage]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -403,7 +489,8 @@ export function ReadingMode({ book, onPageChange, onClose }) {
         }
         setHighlights(result.data);
       } catch (err) {
-        if (err.name !== "AbortError") setHighlightsError(err.message || "Could not load note colors");
+        if (err.name !== "AbortError")
+          setHighlightsError(err.message || "Could not load note colors");
       }
     })();
     return () => controller.abort();
@@ -418,7 +505,8 @@ export function ReadingMode({ book, onPageChange, onClose }) {
     libraryRequest(`/books/${book.id}/excerpts`, { signal: controller.signal })
       .then((data) => setExcerpts(Array.isArray(data) ? data : []))
       .catch((err) => {
-        if (err.name !== "AbortError") setExcerptsError(err.message || "Could not load excerpts");
+        if (err.name !== "AbortError")
+          setExcerptsError(err.message || "Could not load excerpts");
       })
       .finally(() => {
         if (!controller.signal.aborted) setExcerptsLoading(false);
@@ -432,84 +520,83 @@ export function ReadingMode({ book, onPageChange, onClose }) {
       .catch(() => {});
   }, [book.id]);
 
-  const commitPage = () => {
-    const value = Number(page);
-    if (!Number.isInteger(value) || value < 0) {
-      setPage(String(book?.currentPage ?? ""));
-      return;
-    }
-    onPageChange?.(value);
-  };
-
   return (
     <div className='min-h-screen bg-dr-bg text-dr-text'>
       <div className='mx-auto flex min-h-screen w-full max-w-md flex-col px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]'>
-          <header className='flex items-center justify-between'>
-            <p className='text-[10px] font-bold uppercase tracking-[0.22em] text-dr-text-muted'>
-              Reading mode
-            </p>
-            <button type='button' onClick={onClose} aria-label='Close reading mode' className={iconButton}>
-              <ion-icon name='close-outline' aria-hidden='true' />
-            </button>
-          </header>
-
-          <div className='mx-auto mt-4 w-full max-w-[200px]'>
-            <LibraryImage
-              id={book?.coverImageId}
-              alt={`Cover of ${book?.title || "book"}`}
-              className='aspect-[2/3] w-full rounded-2xl bg-dr-surface shadow-lg'
-            />
-          </div>
-
-          <h1
-            className='mt-5 truncate whitespace-nowrap text-center text-2xl font-bold leading-tight'
-            title={book?.title}
+        <header className='flex items-center justify-between'>
+          <p className='text-[10px] font-bold uppercase tracking-[0.22em] text-dr-text-muted'></p>
+          <button
+            type='button'
+            onClick={onClose}
+            aria-label='Close reading mode'
+            className={iconButton}
           >
-            {book?.title}
-          </h1>
-          <p className='mt-1 truncate text-center text-sm text-dr-text-muted' title={book?.author}>
-            {book?.author}
-          </p>
+            <ion-icon name='close-outline' aria-hidden='true' />
+          </button>
+        </header>
 
-          <label className='mt-6 flex items-center justify-between gap-3 rounded-2xl border border-dr-border bg-dr-surface p-4'>
-            <span className='text-sm font-semibold'>Page</span>
-            <span className='flex items-baseline gap-1'>
-              <input
-                type='number'
-                inputMode='numeric'
-                min='0'
-                value={page}
-                onChange={(event) => setPage(event.target.value)}
-                onBlur={commitPage}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    event.currentTarget.blur();
-                  }
-                }}
-                aria-label='Current page'
-                className='w-24 rounded-xl border border-dr-border bg-dr-bg px-3 py-2 text-right text-lg font-semibold tabular-nums outline-none focus:border-dr-accent'
-              />
-              {book?.totalPages > 0 && (
-                <span className='text-sm tabular-nums text-dr-text-muted'>/ {book.totalPages}</span>
-              )}
-            </span>
-          </label>
-
-          <div className='mt-auto grid grid-cols-3 gap-3 pt-6'>
-            {READ_ACTIONS.map((item) => (
-              <button
-                key={item.id}
-                type='button'
-                onClick={() => setAction(item.id)}
-                className='flex min-h-20 flex-col items-center justify-center gap-2 rounded-2xl border border-dr-border bg-dr-surface px-2 text-sm font-semibold text-dr-text transition-colors hover:bg-dr-surface-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent'
-              >
-                <ion-icon name={item.icon} className='text-2xl text-dr-accent' aria-hidden='true' />
-                <span className='text-center leading-tight'>{item.label}</span>
-              </button>
-            ))}
-          </div>
+        <div className='mx-auto mt-4 w-full max-w-[200px]'>
+          <LibraryImage
+            id={book?.coverImageId}
+            alt={`Cover of ${book?.title || "book"}`}
+            className='aspect-[2/3] w-full rounded-2xl bg-dr-surface shadow-lg'
+          />
         </div>
+
+        <h1
+          className='mt-5 truncate whitespace-nowrap text-center text-2xl font-bold leading-tight'
+          title={book?.title}
+        >
+          {book?.title}
+        </h1>
+        <p
+          className='mt-1 truncate text-center text-sm text-dr-text-muted'
+          title={book?.author}
+        >
+          {book?.author}
+        </p>
+
+        <section className='mt-6' aria-label='Page progress'>
+          <h2 className='text-sm font-semibold'>Page</h2>
+          <BookProgressEditor
+            currentPage={book.currentPage}
+            totalPages={book.totalPages}
+            onChange={onPageChange}
+          />
+          {progressError && (
+            <p role='alert' className='mt-2 text-sm text-dr-danger'>
+              {progressError}{" "}
+              <button
+                type='button'
+                onClick={onRetryProgress}
+                className='underline'
+              >
+                Retry
+              </button>
+            </p>
+          )}
+        </section>
+
+        <div className='mt-auto grid grid-cols-3 gap-3 pt-6'>
+          {READ_ACTIONS.map((item) => (
+            <Button
+              key={item.id}
+              secondary
+              type='button'
+              onClick={() => setAction(item.id)}
+              aria-haspopup='dialog'
+              className='h-12 min-w-0 gap-1 !px-2 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent sm:text-sm'
+            >
+              <ion-icon
+                name={item.icon}
+                className='shrink-0 text-base text-dr-accent'
+                aria-hidden='true'
+              />
+              <span className='text-center leading-tight'>{item.label}</span>
+            </Button>
+          ))}
+        </div>
+      </div>
 
       {action && (
         <CapturePanel
