@@ -32,33 +32,43 @@ export function BookQueueForm({ onQueued }) {
     if (mode === "cover" && sources.some((file) => !["image/jpeg", "image/png"].includes(file.type) || !file.size)) { setError("Choose nonempty JPEG or PNG photos. Export HEIC photos as JPEG first."); return; }
     setBusy(true); setError(""); setMessage("");
     let added = 0;
+    const failures = [];
     try {
       for (let index = 0; index < sources.length; index++) {
         const source = sources[index];
         const signature = JSON.stringify([mode, typeof source === "string" ? source : [source.name, source.size, source.lastModified], index, autoSubjects, autoChapters, artistic]);
         const requestKey = pending.current.get(signature) || crypto.randomUUID();
         pending.current.set(signature, requestKey);
-        let body;
-        if (typeof source === "string") body = JSON.stringify({ reference: source, requestKey, autoSubjects, autoChapters, artistic: false });
-        else {
-          const prepared = await prepareBookCover(source);
-          body = new FormData();
-          body.append("file", prepared); body.append("requestKey", requestKey);
-          body.append("autoSubjects", String(autoSubjects)); body.append("autoChapters", String(autoChapters)); body.append("artistic", String(artistic));
+        try {
+          let body;
+          if (typeof source === "string") body = JSON.stringify({ reference: source, requestKey, autoSubjects, autoChapters, artistic: false });
+          else {
+            const prepared = await prepareBookCover(source);
+            body = new FormData();
+            body.append("file", prepared); body.append("requestKey", requestKey);
+            body.append("autoSubjects", String(autoSubjects)); body.append("autoChapters", String(autoChapters)); body.append("artistic", String(artistic));
+          }
+          const response = await fetch(`${API_BASE}/creation-jobs/books`, { method: "POST", headers: authHeaders(body instanceof FormData ? null : "application/json"), body });
+          const result = await response.json();
+          if (!response.ok || !result.success) throw new Error(result.errors || "Could not queue book");
+          added++;
+        } catch (err) {
+          failures.push(err.message || "Could not queue book");
         }
-        const response = await fetch(`${API_BASE}/creation-jobs/books`, { method: "POST", headers: authHeaders(body instanceof FormData ? null : "application/json"), body });
-        const result = await response.json();
-        if (!response.ok || !result.success) throw new Error(result.errors || "Could not queue book");
-        added++;
-        onQueued();
       }
-      pending.current.clear();
-      if (mode === "reference") setReferences("");
-      setMessage(`${added} ${added === 1 ? "book" : "books"} added to the queue. You can leave this page.`);
+      if (failures.length) {
+        setError(`${added} ${added === 1 ? "book" : "books"} added, ${failures.length} failed. ${failures[0]}. Retry to avoid duplicates.`);
+      } else {
+        pending.current.clear();
+        if (mode === "reference") setReferences("");
+        setMessage(`${added} ${added === 1 ? "book" : "books"} added to the queue. You can leave this page.`);
+      }
     } catch (err) {
       setError(`${added ? `${added} already accepted. ` : ""}${err.message || "Connection failed"}. Retry the same selection to avoid duplicate jobs.`);
+    } finally {
       onQueued();
-    } finally { setBusy(false); }
+      setBusy(false);
+    }
   };
 
   return <section className='space-y-4'>
