@@ -81,6 +81,7 @@ function CapturePanel({
   const [error, setError] = useState("");
   const [color, setColor] = useState("");
   const [excerptId, setExcerptId] = useState("");
+  const [highlightId, setHighlightId] = useState("");
   const [content, setContent] = useState("");
   const [pageReference, setPageReference] = useState("");
   const [comment, setComment] = useState("");
@@ -110,6 +111,16 @@ function CapturePanel({
     [excerpts],
   );
 
+  const categoryOptions = useMemo(
+    () =>
+      (highlights || []).map((item) => ({
+        value: String(item.id),
+        label: item.label || item.color,
+        color: item.color,
+      })),
+    [highlights],
+  );
+
   // Default the excerpt note to the latest excerpt (the list is newest first).
   useEffect(() => {
     if (!excerpts?.length) return;
@@ -124,6 +135,7 @@ function CapturePanel({
         : "Excerpt note";
   const showsColor = action === "note";
   const needsExcerpt = action === "excerptNote";
+  const needsCategory = action === "excerpt";
 
   const runAutomatic = async (file) => {
     if (busy || !file) return;
@@ -135,6 +147,10 @@ function CapturePanel({
     }
     if (needsExcerpt && !excerptId) {
       setError("Choose an excerpt first.");
+      return;
+    }
+    if (needsCategory && !highlightId) {
+      setError("Choose a category before uploading an image.");
       return;
     }
     setError("");
@@ -171,6 +187,7 @@ function CapturePanel({
         saveBody.append("content", result.text || "");
         saveBody.append("pageReference", result.pageReference || "");
         saveBody.append("comment", comment.trim());
+        saveBody.append("highlightId", highlightId);
         await libraryRequest(`/books/${bookId}/excerpts`, {
           method: "POST",
           body: saveBody,
@@ -203,6 +220,10 @@ function CapturePanel({
       setError("Choose an excerpt first.");
       return;
     }
+    if (needsCategory && !highlightId) {
+      setError("Choose a category before saving.");
+      return;
+    }
     if (!content.trim()) {
       setError(
         action === "excerpt"
@@ -232,6 +253,7 @@ function CapturePanel({
             content: content.trim(),
             pageReference: pageReference.trim(),
             comment: comment.trim(),
+            highlightId: Number(highlightId),
           }),
         });
         showToast({ type: "success", message: "Excerpt saved" });
@@ -254,6 +276,15 @@ function CapturePanel({
   };
 
   const canSubmitPhoto = !busy && (!needsExcerpt || !!excerptId);
+  const requestPhoto = () => {
+    if (busy) return;
+    if (needsCategory && !highlightId) {
+      setError("Choose a category before uploading an image.");
+      return;
+    }
+    setError("");
+    fileRef.current?.click();
+  };
 
   const automatic = (
     <div className='space-y-4'>
@@ -292,6 +323,25 @@ function CapturePanel({
           {excerptsError || "No excerpts yet. Add an excerpt first."}
         </p>
       )}
+      {needsCategory && (
+        <>
+          <Select
+            label='Category'
+            placeholder='Choose a category'
+            value={highlightId}
+            onChange={setHighlightId}
+            disabled={!!busy}
+            options={categoryOptions}
+            aria-label='Excerpt category'
+          />
+          {!highlights?.length && (
+            <p className='text-xs text-dr-text-muted'>
+              {colorsError ||
+                "No note colors yet. Create highlight colors on the Highlights page first."}
+            </p>
+          )}
+        </>
+      )}
       <div className='flex flex-col items-center gap-3 rounded-xl border border-dashed border-dr-border p-5'>
         <input
           ref={fileRef}
@@ -307,7 +357,7 @@ function CapturePanel({
         <button
           type='button'
           disabled={!canSubmitPhoto}
-          onClick={() => fileRef.current?.click()}
+          onClick={requestPhoto}
           title='Add from photo'
           className='flex h-24 w-24 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-dr-border bg-dr-bg text-dr-text-muted transition-colors hover:border-dr-accent hover:text-dr-accent disabled:opacity-50'
         >
@@ -368,6 +418,25 @@ function CapturePanel({
           options={excerptOptions}
           aria-label='Excerpt'
         />
+      )}
+      {needsCategory && (
+        <>
+          <Select
+            label='Category'
+            placeholder='Choose a category'
+            value={highlightId}
+            onChange={setHighlightId}
+            disabled={!!busy}
+            options={categoryOptions}
+            aria-label='Excerpt category'
+          />
+          {!highlights?.length && (
+            <p className='text-xs text-dr-text-muted'>
+              {colorsError ||
+                "No note colors yet. Create highlight colors on the Highlights page first."}
+            </p>
+          )}
+        </>
       )}
       {action === "excerpt" ? (
         <label className='flex flex-col gap-1.5 text-sm font-medium'>
