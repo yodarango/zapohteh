@@ -6,6 +6,7 @@ import {
   ContentLinks,
 } from "@components/shared";
 import { Input, TextArea } from "@ds";
+import { BookCoverEditor } from "./BookCoverEditor";
 import { LibraryField } from "./LibraryDialog";
 import { BookLocationSelect } from "./BookLocationSelect";
 import { bookLocationLabel, libraryRequest } from "./libraryApi";
@@ -244,6 +245,17 @@ export function BookPageDetails({
       </header>
       {expanded && (
         <div className={modal ? "min-w-0" : "min-h-0 flex-1 overflow-y-auto"}>
+          {modal && (
+            <div className='mb-4 flex justify-center'>
+              <BookCoverEditor
+                draft={draft}
+                disabled={book.reviewRequired}
+                onSave={change}
+                forceInline
+                coverClassName='h-[200px] w-[133.333px] rounded-lg aspect-[2/3]'
+              />
+            </div>
+          )}
           {(busy || status) && (
             <p role='status' className='mb-3 text-sm text-dr-text-muted'>
               {busy || status}

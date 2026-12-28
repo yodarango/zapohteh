@@ -11,6 +11,7 @@ export function BookCoverEditor({
   onSave,
   className = "",
   coverClassName = "aspect-[2/3] w-full rounded-lg",
+  forceInline = false,
 }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -18,6 +19,7 @@ export function BookCoverEditor({
   const [isSmall, setIsSmall] = useState(() => window.matchMedia("(max-width: 799px)").matches);
   const file = useRef(null);
   const regenerating = busy === "Regenerating cover…";
+  const inline = forceInline || !isSmall;
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 799px)");
@@ -108,30 +110,7 @@ export function BookCoverEditor({
           }}
         />
       )}
-      {!disabled && (isSmall ? (
-        <div className='absolute right-2 top-2'>
-          <PopupMenu
-            trigger={
-              <button
-                type='button'
-                aria-label='Cover options'
-                title='Cover options'
-                className='flex h-9 w-9 items-center justify-center rounded-lg border border-dr-border bg-dr-surface text-dr-accent shadow-sm'
-              >
-                <ion-icon name='ellipsis-vertical-outline' className='text-xl' aria-hidden='true' />
-              </button>
-            }
-          >
-            <PopupMenuItem icon={<ion-icon name='cloud-upload-outline' aria-hidden='true' />} onClick={() => file.current?.click()} disabled={!!busy}>Upload image</PopupMenuItem>
-            <PopupMenuItem icon={<ion-icon name={regenerating ? "sync-outline" : "refresh-outline"} className={regenerating ? "animate-spin" : undefined} aria-hidden='true' />} onClick={regenerate} disabled={regenerateDisabled}>Regenerate image</PopupMenuItem>
-            <PopupMenuDivider />
-            <div onClick={(event) => event.stopPropagation()} className='flex items-center justify-between gap-3 px-4 py-2'>
-              <label htmlFor='book-cover-artistic-cover' className='text-sm text-dr-text'>Creative Art</label>
-              <Switch id='book-cover-artistic-cover' size='small' checked={artistic} onChange={setArtistic} />
-            </div>
-          </PopupMenu>
-        </div>
-      ) : (
+      {!disabled && (inline ? (
         <div className='absolute right-2 top-2 flex gap-1'>
           <button
             type='button'
@@ -155,9 +134,32 @@ export function BookCoverEditor({
             <ion-icon name={regenerating ? "sync-outline" : "refresh-outline"} className={regenerating ? "animate-spin text-xl" : "text-xl"} aria-hidden='true' />
           </button>
         </div>
+      ) : (
+        <div className='absolute right-2 top-2'>
+          <PopupMenu
+            trigger={
+              <button
+                type='button'
+                aria-label='Cover options'
+                title='Cover options'
+                className='flex h-9 w-9 items-center justify-center rounded-lg border border-dr-border bg-dr-surface text-dr-accent shadow-sm'
+              >
+                <ion-icon name='ellipsis-vertical-outline' className='text-xl' aria-hidden='true' />
+              </button>
+            }
+          >
+            <PopupMenuItem icon={<ion-icon name='cloud-upload-outline' aria-hidden='true' />} onClick={() => file.current?.click()} disabled={!!busy}>Upload image</PopupMenuItem>
+            <PopupMenuItem icon={<ion-icon name={regenerating ? "sync-outline" : "refresh-outline"} className={regenerating ? "animate-spin" : undefined} aria-hidden='true' />} onClick={regenerate} disabled={regenerateDisabled}>Regenerate image</PopupMenuItem>
+            <PopupMenuDivider />
+            <div onClick={(event) => event.stopPropagation()} className='flex items-center justify-between gap-3 px-4 py-2'>
+              <label htmlFor='book-cover-artistic-cover' className='text-sm text-dr-text'>Creative Art</label>
+              <Switch id='book-cover-artistic-cover' size='small' checked={artistic} onChange={setArtistic} />
+            </div>
+          </PopupMenu>
+        </div>
       ))}
       </div>
-      {!disabled && !isSmall && (
+      {!disabled && inline && (
         <div
           className='mt-2 flex items-center justify-center gap-2 text-xs text-dr-text-muted'
           title='Reserved for books whose cover art can be adapted or reimagined without blocking cover generation.'
