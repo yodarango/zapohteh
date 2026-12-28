@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Button, Input, Loading, Switch, TextArea } from "@ds";
+import { Autocomplete, Button, FileInput, Input, Loading, Switch, SwitchInfo, TextArea } from "@ds";
 import { AuthorInput, CategoryTree } from "@components/shared";
 import { ContentTabs } from "@views/ContentFilters";
 import {
@@ -93,7 +93,6 @@ export const IntroSection = () => {
   const [url, setUrl] = useState(() => typeof saved.url === "string" ? saved.url : "");
   // the selected PDF file is intentionally not persisted to localStorage
   const [pdfFile, setPdfFile] = useState(null);
-  const [isDraggingPDF, setIsDraggingPDF] = useState(false);
   const title = titles[mode];
 
   // Persist form state to localStorage whenever it changes
@@ -353,40 +352,17 @@ export const IntroSection = () => {
 
             {mode === "pdf" && (
               <div className='flex flex-col gap-2'>
-                <label
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    if (!loading) setIsDraggingPDF(true);
+                <FileInput
+                  id='lesson-pdf-upload'
+                  accept='application/pdf,.pdf'
+                  label='Drag and drop a PDF here, or click to choose a file'
+                  disabled={loading}
+                  onDrop={(files) => selectPDF(files[0])}
+                  onChange={(e) => {
+                    selectPDF(e.target.files?.[0]);
+                    e.target.value = "";
                   }}
-                  onDragLeave={(e) => {
-                    if (!e.currentTarget.contains(e.relatedTarget)) setIsDraggingPDF(false);
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setIsDraggingPDF(false);
-                    selectPDF(e.dataTransfer.files?.[0]);
-                  }}
-                  className={`flex min-h-32 flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-5 text-center text-sm transition-colors focus-within:ring-2 focus-within:ring-dr-accent/25 ${
-                    loading
-                      ? "cursor-not-allowed border-dr-border text-dr-text-muted opacity-60"
-                      : isDraggingPDF
-                        ? "cursor-pointer border-dr-accent bg-dr-accent-light text-dr-accent"
-                        : "cursor-pointer border-dr-border text-dr-text-muted hover:border-dr-accent"
-                  }`}
-                >
-                  <input
-                    type='file'
-                    accept='application/pdf,.pdf'
-                    disabled={loading}
-                    className='sr-only'
-                    onChange={(e) => {
-                      selectPDF(e.target.files?.[0]);
-                      e.target.value = "";
-                    }}
-                  />
-                  <ion-icon name='cloud-upload-outline' className='text-2xl' aria-hidden='true' />
-                  <span>Drag and drop a PDF here, or click to choose a file</span>
-                </label>
+                />
                 {pdfFile && (
                   <p className='text-xs text-dr-text-muted'>
                     Selected: {pdfFile.name}
@@ -410,14 +386,6 @@ export const IntroSection = () => {
               />
             )}
 
-            {mode === "pdf" && <div className='flex flex-col gap-1'>
-              <div className='flex items-center justify-between gap-3'>
-                <label htmlFor='clean-pdf-text' className='text-sm font-medium text-dr-text'>Clean extracted text with Tanjreen</label>
-                <Switch id='clean-pdf-text' primary size='small' checked={cleanText} onChange={setCleanText} disabled={loading} />
-              </div>
-              {cleanText && <p className='text-xs text-dr-text-muted'>The extracted text is sent to Tanjreen for AI cleanup before translation and saving. Cleanup may take time and can alter formatting or wording.</p>}
-            </div>}
-
             {/* Research depth selector */}
             {mode === "ai" && (
             <div className='flex flex-col gap-2'>
@@ -428,15 +396,23 @@ export const IntroSection = () => {
 
             {/* Language selector */}
             {mode === "ai" && (
-            <div className='flex flex-col gap-2'>
-              <span className='text-sm font-medium text-dr-text'>Language</span>
-              <ContentTabs label='Language' value={language} onChange={setLanguage} options={LANGUAGES.map((option) => ({ value: option, label: option, icon: "globe-outline" }))} />
-            </div>
+              <Autocomplete
+                label='Language'
+                value={language}
+                onChange={setLanguage}
+                options={LANGUAGES.map((option) => ({ value: option, label: option }))}
+                placeholder='Search or choose a language'
+              />
             )}
             {mode !== "ai" && <div className='flex flex-col gap-2'>
-              <span className='text-sm font-medium text-dr-text'>Translate imported content</span>
+              <Autocomplete
+                label='Translate imported content'
+                value={translateTo}
+                onChange={setTranslateTo}
+                options={[{ value: "", label: "Original (no translation)" }, ...LANGUAGES.map((value) => ({ value, label: value }))]}
+                placeholder='Keep original language'
+              />
               <p className='text-xs text-dr-text-muted'>Choose a target language or keep the original. Translation sends the extracted text to the AI provider and may take time.</p>
-              <ContentTabs label='Translate imported content' value={translateTo} onChange={setTranslateTo} options={[{ value: "", label: "Original", icon: "document-text-outline" }, ...LANGUAGES.map((value) => ({ value, label: value, icon: "globe-outline" }))]} />
             </div>}
 
             {/* Writing style applies only to AI research. */}
@@ -447,34 +423,44 @@ export const IntroSection = () => {
             </div>
             )}
 
-            {/* Toggle to let the model search the web while elaborating chapters */}
-            {mode === "ai" && (
-              <div className='flex items-center justify-between'>
-                <label htmlFor='search-web' className='text-sm font-medium text-dr-text'>
-                  Search the web
-                </label>
-                <Switch
-                  id='search-web'
-                  primary
-                  size='small'
-                  checked={searchWeb}
-                  onChange={setSearchWeb}
-                  disabled={loading}
-                />
+            {/* Options — all creation toggles grouped together */}
+            <div className='flex flex-col gap-3 rounded-xl border border-dr-border bg-dr-surface p-4'>
+              <span className='text-sm font-medium text-dr-text'>Options</span>
+
+              {mode === "pdf" && <div className='flex flex-col gap-1'>
+                <div className='flex items-center justify-between gap-3'>
+                  <label htmlFor='clean-pdf-text' className='text-sm font-medium text-dr-text'>Clean extracted text with Tanjreen</label>
+                  <SwitchInfo title='Cleaning' label='About cleaning extracted text' description='The extracted text is sent to Tanjreen for AI cleanup before translation and saving. Cleanup may take time and can alter formatting or wording.'>
+                    <Switch id='clean-pdf-text' primary size='small' checked={cleanText} onChange={setCleanText} disabled={loading} />
+                  </SwitchInfo>
+                </div>
+                {cleanText && <p className='text-xs text-dr-text-muted'>The extracted text is sent to Tanjreen for AI cleanup before translation and saving. Cleanup may take time and can alter formatting or wording.</p>}
+              </div>}
+
+              {mode === "ai" && (
+                <div className='flex items-center justify-between gap-3'>
+                  <label htmlFor='search-web' className='text-sm font-medium text-dr-text'>Search the web</label>
+                  <SwitchInfo title='Search' label='About searching the web' description='Allow the AI to search the web while it elaborates the chapters of this lesson.'>
+                    <Switch id='search-web' primary size='small' checked={searchWeb} onChange={setSearchWeb} disabled={loading} />
+                  </SwitchInfo>
+                </div>
+              )}
+
+              <div className='flex items-center justify-between gap-3'>
+                <label htmlFor='notify-email' className='text-sm font-medium text-dr-text'>Email me when this course is ready</label>
+                <SwitchInfo title='Notify' label='About email notifications' description='Send you an email when this course finishes creating.'>
+                  <Switch id='notify-email' primary size='small' checked={notifyEmail} onChange={setNotifyEmail} disabled={loading} />
+                </SwitchInfo>
               </div>
-            )}
-            <div className='flex items-center justify-between gap-3'>
-              <label htmlFor='notify-email' className='text-sm font-medium text-dr-text'>
-                Email me when this course is ready
-              </label>
-              <Switch id='notify-email' primary size='small' checked={notifyEmail} onChange={setNotifyEmail} disabled={loading} />
+
+              <div className='flex items-center justify-between gap-3'>
+                <label htmlFor='auto-subjects' className='text-sm font-medium text-dr-text'>Automatically select subjects with AI</label>
+                <SwitchInfo title='Subjects' label='About automatic subjects' description='After creation, AI selects up to five leaf subjects. Your manual selections are kept. Subject names and lesson details are sent to the configured AI provider.'>
+                  <Switch id='auto-subjects' primary size='small' checked={autoSubjects} onChange={setAutoSubjects} disabled={loading} />
+                </SwitchInfo>
+              </div>
+              {autoSubjects && <p className='text-xs text-dr-text-muted'>After creation, AI selects up to five leaf subjects. Your manual selections are kept. Subject names and lesson details are sent to the configured AI provider.</p>}
             </div>
-            {/* Subject selector */}
-            <div className='flex items-center justify-between gap-3'>
-              <label htmlFor='auto-subjects' className='text-sm font-medium text-dr-text'>Automatically select subjects with AI</label>
-              <Switch id='auto-subjects' primary size='small' checked={autoSubjects} onChange={setAutoSubjects} disabled={loading} />
-            </div>
-            {autoSubjects && <p className='text-xs text-dr-text-muted'>After creation, AI selects up to five leaf subjects. Your manual selections are kept. Subject names and lesson details are sent to the configured AI provider.</p>}
             <div className='flex flex-col gap-2'>
               <span className='text-sm font-medium text-dr-text'>Subjects</span>
               {subjectsLoading ? (

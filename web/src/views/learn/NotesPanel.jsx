@@ -359,9 +359,9 @@ export const NotesPanel = ({ topic, bookId, audibleId, searchNoteId }) => {
           <NotePhotoButton
             onText={(text) => createNote(text)}
             disabled={creating || loading}
-            className='flex items-center gap-2 text-sm font-medium text-dr-accent disabled:opacity-50'
+            iconOnly
+            className='text-dr-accent'
             title='Add note from photo'
-            label='Photo'
             queueKey={`note-photo-${bookId || audibleId || topic || "course"}`}
           />
           <button

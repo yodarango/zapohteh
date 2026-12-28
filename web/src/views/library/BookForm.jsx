@@ -1,6 +1,6 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useRef, useState } from "react";
-import { Button, Checkbox, Input, Switch, TextArea } from "@ds";
+import { Button, Checkbox, FileInput, Input, Switch, SwitchInfo, TextArea } from "@ds";
 import { AuthorInput, CategoryTree } from "@components/shared";
 import { LibraryDialog, LibraryField } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
@@ -37,7 +37,6 @@ export function BookForm({ book, categories, lists, shelves = [], onClose, onSav
   const [coverKind, setCoverKind] = useState(book?.coverKind || "photo");
   const activeRequest = useRef(null);
   const queueRequest = useRef(null);
-  const coverInput = useRef(null);
   useEffect(() => () => activeRequest.current?.abort(), []);
   useEffect(() => {
     if (!coverPhoto) return;
@@ -208,12 +207,12 @@ export function BookForm({ book, categories, lists, shelves = [], onClose, onSav
           </button>
         ))}
       </div>}
-      {!book && <div className='mb-4 flex items-center gap-3 text-sm'><Switch id='book-auto-chapters' size='small' checked={autoChapters} disabled={!!busy || batchPending} onChange={setAutoChapters} /><label htmlFor='book-auto-chapters'>Automatically generate chapter summaries with AI</label></div>}
+      {!book && <div className='mb-4 flex items-center gap-3 text-sm'><SwitchInfo title='Chapters' label='About automatic chapters' description='The title, author and available edition details are sent to the configured AI provider for research. Results may be inaccurate or unavailable; existing chapter entries are kept.'><Switch id='book-auto-chapters' size='small' checked={autoChapters} disabled={!!busy || batchPending} onChange={setAutoChapters} /></SwitchInfo><label htmlFor='book-auto-chapters'>Automatically generate chapter summaries with AI</label></div>}
       {!book && autoChapters && <p className='mb-4 text-xs text-dr-text-muted'>The title, author and available edition details are sent to the configured AI provider for research. Results may be inaccurate or unavailable; existing chapter entries are kept.</p>}
-      {!book && <div className='mb-4 flex items-center gap-3 text-sm'><Switch id='book-auto-subjects' size='small' checked={autoSubjects} disabled={!!busy || batchPending} onChange={setAutoSubjects} /><label htmlFor='book-auto-subjects'>Automatically select subjects with AI after saving</label></div>}
+      {!book && <div className='mb-4 flex items-center gap-3 text-sm'><SwitchInfo title='Subjects' label='About automatic subjects' description='The complete subject hierarchy and book details are sent to the configured AI provider after saving. AI selects up to three subjects total, only leaf subjects and never siblings. Manual selections are kept.'><Switch id='book-auto-subjects' size='small' checked={autoSubjects} disabled={!!busy || batchPending} onChange={setAutoSubjects} /></SwitchInfo><label htmlFor='book-auto-subjects'>Automatically select subjects with AI after saving</label></div>}
       {!book && autoSubjects && <p className='mb-4 text-xs text-dr-text-muted'>The complete subject hierarchy and book details are sent to the configured AI provider after saving. AI selects up to three subjects total, only leaf subjects and never siblings. Manual selections are kept.</p>}
       <div id='book-entry-panel' role={book ? undefined : "tabpanel"} aria-labelledby={book ? undefined : `book-tab-${tab}`}>
-        {!book && tab === "ai" && <div className='mb-4 flex items-center gap-3 text-sm'><Switch id='book-batch-processing' size='small' checked={batch} disabled={!!busy || batchPending} onChange={setBatch} /><label htmlFor='book-batch-processing'>Batch processing</label></div>}
+        {!book && tab === "ai" && <div className='mb-4 flex items-center gap-3 text-sm'><SwitchInfo title='Batch' label='About batch processing' description='Add multiple cover photos at once. Books are processed one at a time and saved for review.'><Switch id='book-batch-processing' size='small' checked={batch} disabled={!!busy || batchPending} onChange={setBatch} /></SwitchInfo><label htmlFor='book-batch-processing'>Batch processing</label></div>}
         {batch && tab === "ai" && <BookBatch onPendingChange={setBatchPending} autoSubjects={autoSubjects} autoChapters={autoChapters} />}
         {(!batch || tab !== "ai") && <>
         {!book && tab === "reference" && <ReferenceBatch autoSubjects={autoSubjects} autoChapters={autoChapters} onPendingChange={setBatchPending} />}
@@ -221,21 +220,24 @@ export function BookForm({ book, categories, lists, shelves = [], onClose, onSav
           <h3 className='font-semibold'>Start with a cover photograph</h3>
           <p className='my-2 text-sm text-dr-text-muted'>Photograph the front cover clearly. AI proposes the book details, and the source photo is kept as the initial cover. You can optionally generate a flat reconstruction after the details are ready. Verify all results; an exact replica is not guaranteed. A compressed copy of your photo is retained.</p>
           <div className='my-3 flex items-center gap-3 text-sm'>
-            <Switch id='book-artistic-cover' size='small' checked={artistic} disabled={!!busy} onChange={setArtistic} />
+            <SwitchInfo title='Artistic' label='About artistic AI covers' description='Allow the AI to adapt classical nudity or reinterpret artwork that cannot be copied.'>
+              <Switch id='book-artistic-cover' size='small' checked={artistic} disabled={!!busy} onChange={setArtistic} />
+            </SwitchInfo>
             <label htmlFor='book-artistic-cover'>Allow artistic AI cover (adapt classical nudity or reinterpret artwork that cannot be copied).</label>
           </div>
           {coverPhoto && coverPhotoUrl && <div className='mb-3 flex items-center gap-3 text-sm text-dr-text-muted'>
             <img src={coverPhotoUrl} alt='Selected book cover' className='h-20 w-16 rounded-lg bg-dr-surface-light object-contain' />
             <span className='min-w-0 break-all'>{coverPhoto.name}</span>
           </div>}
-          <div onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); upload(event.dataTransfer.files?.[0], true); }}>
-            <input ref={coverInput} type='file' accept='image/jpeg,image/png' className='sr-only' aria-label='Upload book cover photo' disabled={!!busy} onChange={(event) => { upload(event.target.files?.[0], true); event.target.value = ""; }} />
-            <button type='button' disabled={!!busy} onClick={() => coverInput.current?.click()} className='flex h-[150px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-dr-border bg-dr-surface-light text-sm text-dr-text-muted transition-colors hover:border-dr-accent hover:text-dr-text disabled:opacity-50'>
-              <ion-icon name='cloud-upload-outline' className='text-2xl' />
-              {aiDetailsReady ? "Click or drop another cover photo" : "Click or drop a cover photo"}
-              <span className='text-xs'>JPEG or PNG · Large photos are resized in your browser · Sent to the compression service and configured AI provider</span>
-            </button>
-          </div>
+          <FileInput
+            id='book-cover-upload'
+            accept='image/jpeg,image/png'
+            label={aiDetailsReady ? "Click or drop another cover photo" : "Click or drop a cover photo"}
+            hint='JPEG or PNG · Large photos are resized in your browser · Sent to the compression service and configured AI provider'
+            disabled={!!busy}
+            onDrop={(files) => upload(files[0], true)}
+            onChange={(event) => { upload(event.target.files?.[0], true); event.target.value = ""; }}
+          />
         </section>}
         {busy && <p role='status' className='mb-4 flex items-center gap-2 rounded-xl bg-dr-accent-light p-3 text-sm'><ion-icon name='hourglass-outline' aria-hidden='true' />{busy} Keep this window open until finished.</p>}
         {warning && !busy && <p role='status' className='mb-4 rounded-xl border border-dr-border p-3 text-sm'>{warning}</p>}
@@ -261,7 +263,10 @@ export function BookForm({ book, categories, lists, shelves = [], onClose, onSav
               {generated && <button type='button' className='block text-sm font-medium text-dr-accent' onClick={() => { update("coverImageId", generated.id); setCoverKind(generated.kind); }}>Use AI cover</button>}
               {form.coverImageId && <button type='button' className='block text-sm text-dr-text-muted' onClick={() => update("coverImageId", "")}>No thumbnail</button>}
               {form.originalImageId && <button type='button' disabled={!form.title.trim() || !form.author.trim()} className='block text-left text-sm font-medium text-dr-accent disabled:opacity-40' onClick={retryCover}>{generated ? "Regenerate" : "Generate"} cover</button>}
-              <LibraryField label='Upload thumbnail (optional)' hint='JPEG or PNG. Large photos are resized in your browser.'><Input type='file' accept='image/jpeg,image/png' onChange={(event) => { upload(event.target.files?.[0], false); event.target.value = ""; }} className='text-xs' /></LibraryField>
+              <div className='flex flex-col gap-1.5 text-sm font-medium'>
+                <span>Upload thumbnail (optional)</span>
+                <FileInput id='book-thumbnail-upload' accept='image/jpeg,image/png' label='Click to choose a thumbnail' hint='JPEG or PNG. Large photos are resized in your browser.' disabled={!!busy} onChange={(event) => { upload(event.target.files?.[0], false); event.target.value = ""; }} />
+              </div>
             </div>
             <div className='min-w-0 space-y-4'>
               <LibraryField label='Name / title *'><Input autoFocus={!!book || tab === "manual"} required maxLength={500} value={form.title} onChange={(event) => update("title", event.target.value)} /></LibraryField>

@@ -1,7 +1,7 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Button, Input, Switch } from "@ds";
+import { Button, FileInput, Input, Switch, SwitchInfo } from "@ds";
 import { AuthorInput, CategoryTree } from "@components/shared";
 import { API_BASE, ROUTE_AUDIBLES } from "@constants";
 import { ContentTabs } from "@views/ContentFilters";
@@ -131,16 +131,25 @@ export function AudibleCreateForm({ onQueued }) {
           <legend className='mb-2 text-sm font-medium text-dr-text'>Subjects</legend>
           {categories.length ? <CategoryTree categories={categories} selectedIds={subjectIds} onToggle={(value) => setSubjectIds((current) => current.includes(value) ? current.filter((id) => id !== value) : [...current, value])} disabled={busy} /> : <p className='text-xs text-dr-text-muted'>Create subjects in Organization to organize audibles.</p>}
         </fieldset>
-        <label className='block space-y-1'><span className='text-sm font-medium text-dr-text'>Audio file <span className='text-dr-danger'>*</span> (100 MB maximum)</span><Input required type='file' accept='audio/*,.mp3,.m4a,.wav,.ogg,.flac' onChange={(event) => setFile(event.target.files?.[0] || null)} /></label>
-        <label className='block space-y-1'><span className='text-sm font-medium text-dr-text'>Narration text <span className='text-dr-danger'>*</span> (UTF-8, 25 MB maximum)</span><Input required type='file' accept='.txt,.md,text/plain,text/markdown' onChange={(event) => setTextFile(event.target.files?.[0] || null)} /><span className='text-xs text-dr-text-muted'>Upload the text corresponding to this recording.</span></label>
+        <div className='block space-y-1'>
+          <span className='text-sm font-medium text-dr-text'>Audio file <span className='text-dr-danger'>*</span> (100 MB maximum)</span>
+          <FileInput id='audible-audio-upload' accept='audio/*,.mp3,.m4a,.wav,.ogg,.flac' required label='Click or drop an audio file' onDrop={(files) => setFile(files[0] || null)} onChange={(event) => setFile(event.target.files?.[0] || null)} />
+        </div>
+        <div className='block space-y-1'>
+          <span className='text-sm font-medium text-dr-text'>Narration text <span className='text-dr-danger'>*</span> (UTF-8, 25 MB maximum)</span>
+          <FileInput id='audible-text-upload' accept='.txt,.md,text/plain,text/markdown' required label='Click or drop a narration text file' hint='Upload the text corresponding to this recording.' onDrop={(files) => setTextFile(files[0] || null)} onChange={(event) => setTextFile(event.target.files?.[0] || null)} />
+        </div>
       </>}
 
 
       {mode === "tanjreen" && <>
         <p className='text-xs text-dr-text-muted'>Upload a finished Tanjreen ZIP with its audio, text, cover and description. The description and your subjects are sent to the AI provider to select one subject. The audible type will be Book.</p>
-        <label className='block space-y-1'><span className='text-sm font-medium text-dr-text'>Tanjreen ZIP <span className='text-dr-danger'>*</span> (150 MB maximum)</span><Input ref={zipInput} required type='file' accept='.zip,application/zip' onChange={(event) => { setZip(event.target.files?.[0] || null); setMessage(""); }} /></label>
+        <div className='block space-y-1'>
+          <span className='text-sm font-medium text-dr-text'>Tanjreen ZIP <span className='text-dr-danger'>*</span> (150 MB maximum)</span>
+          <FileInput ref={zipInput} id='audible-zip-upload' accept='.zip,application/zip' required label='Click or drop a Tanjreen ZIP' onDrop={(files) => { setZip(files[0] || null); setMessage(""); }} onChange={(event) => { setZip(event.target.files?.[0] || null); setMessage(""); }} />
+        </div>
         <label className='block space-y-1'><span className='text-sm font-medium text-dr-text'>Author</span><AuthorInput maxLength={500} value={author} onChange={(event) => setAuthor(event.target.value)} placeholder='Required to complete review' /><span className='text-xs text-dr-text-muted'>Without an author, this audible remains marked to review.</span></label>
-        <div className='flex items-center justify-between'><label htmlFor='tanjreen-create-virtual' className='text-sm font-medium text-dr-text'>Create virtual from original</label><Switch id='tanjreen-create-virtual' primary size='small' checked={createVirtual} onChange={setCreateVirtual} /></div>
+        <div className='flex items-center justify-between'><label htmlFor='tanjreen-create-virtual' className='text-sm font-medium text-dr-text'>Create virtual from original</label><SwitchInfo title='Virtual' label='About creating a virtual' description='Also create a Virtual lesson from the original recording so it can be studied as a course.'><Switch id='tanjreen-create-virtual' primary size='small' checked={createVirtual} onChange={setCreateVirtual} /></SwitchInfo></div>
       </>}
 
       {mode === "link" && <>

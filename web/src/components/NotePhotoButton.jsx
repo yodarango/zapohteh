@@ -138,7 +138,7 @@ export function NotePhotoButton({ onText, disabled = false, className = "", titl
     <>
       <input ref={input} type="file" accept="image/jpeg,image/png" multiple={multiple} hidden onChange={handleFile} disabled={disabled || processing} />
       {iconOnly ? (
-        <button type="button" onClick={openPicker} disabled={disabled || processing} title={title} aria-label={title} aria-busy={processing} className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-inherit transition-colors hover:bg-black/10 disabled:opacity-40 ${className}`}>
+        <button type="button" onClick={openPicker} disabled={disabled || processing} title={title} aria-label={title} aria-busy={processing} className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-black/10 disabled:opacity-40 ${className}`}>
           <ion-icon name={processing ? "sync-outline" : "camera-outline"} className={`text-lg ${processing ? "animate-spin" : ""}`} aria-hidden="true" />
         </button>
       ) : (
