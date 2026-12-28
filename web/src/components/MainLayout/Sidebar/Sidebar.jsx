@@ -14,7 +14,6 @@ import {
   ROUTE_ORGANIZATION,
   ROUTE_SUBJECTS,
   ROUTE_ORGANIZATION_HIGHLIGHTS,
-  ROUTE_HIGHLIGHTS,
   ROUTE_USERS,
 } from "@constants";
 import { useAppContext } from "@views/context/appContextProvider";
@@ -42,7 +41,6 @@ const GENERAL = [
     { label: "Subjects", icon: "git-branch-outline", to: ROUTE_SUBJECTS },
     { label: "Highlights", icon: "color-palette-outline", to: ROUTE_ORGANIZATION_HIGHLIGHTS },
   ] },
-  { label: "Highlights", icon: "color-palette-outline", to: ROUTE_HIGHLIGHTS },
   { label: "Users", icon: "people-outline", to: ROUTE_USERS },
 ];
 

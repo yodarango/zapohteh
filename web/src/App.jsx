@@ -6,7 +6,6 @@ import {
   CoursesView,
   SubjectsView,
   OrganizationHighlightsView,
-  HighlightsView,
   MeView,
   UsersView,
   ShareView,
@@ -42,7 +41,6 @@ import {
   ROUTE_CREATE,
   ROUTE_ORGANIZATION,
   ROUTE_ORGANIZATION_HIGHLIGHTS,
-  ROUTE_HIGHLIGHTS,
   ROUTE_SHARE,
   ROUTE_NOTIFICATIONS,
   ROUTE_LIBRARY,
@@ -83,7 +81,6 @@ const router = createBrowserRouter(
           <Route path={ROUTE_ORGANIZATION} element={<Navigate to={ROUTE_SUBJECTS} replace />} />
           <Route path={ROUTE_SUBJECTS} element={<SubjectsView />} />
           <Route path={ROUTE_ORGANIZATION_HIGHLIGHTS} element={<OrganizationHighlightsView />} />
-          <Route path={ROUTE_HIGHLIGHTS} element={<HighlightsView />} />
           <Route path={ROUTE_USERS_ME} element={<MeView />} />
           <Route path={ROUTE_USERS} element={<UsersView />} />
           <Route path={`${ROUTE_LEARN}/:topic`} element={<LearnView />} />

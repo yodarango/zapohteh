@@ -51,7 +51,6 @@ export const API_PUT_COURSE = API_BASE + "/courses";
 export const API_GET_COURSE_IMAGES = API_BASE + "/course-images";
 export const API_PUT_COURSE_COVER = API_BASE + "/course-cover";
 export const API_GET_COURSE_HIGHLIGHTS = API_BASE + "/course-highlights";
-export const API_GET_ALL_COURSE_HIGHLIGHTS = API_BASE + "/course-highlights/all";
 export const API_PUT_COURSE_HIGHLIGHTS = API_BASE + "/course-highlights";
 export const API_DELETE_COURSE_HIGHLIGHTS = API_BASE + "/course-highlights";
 export const API_GET_HIGHLIGHTS = API_BASE + "/highlights";
@@ -86,7 +85,6 @@ export const TANJREEN_API_KEY = import.meta.env.TANJREEN_API_KEY;
 export const ROUTE_ORGANIZATION = "/organization";
 export const ROUTE_SUBJECTS = `${ROUTE_ORGANIZATION}/subjects`;
 export const ROUTE_ORGANIZATION_HIGHLIGHTS = `${ROUTE_ORGANIZATION}/highlights`;
-export const ROUTE_HIGHLIGHTS = "/highlights";
 export const ROUTE_SHARE = "/share";
 
 // public shared-lesson route (no authentication required)

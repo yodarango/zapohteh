@@ -8,7 +8,6 @@ export { ShareView } from "./share/View";
 export { CoursesView } from "./courses/View";
 export { SubjectsView } from "./organization/SubjectsView";
 export { OrganizationHighlightsView } from "./organization/HighlightsView";
-export { HighlightsView } from "./highlights/View";
 export { MeView } from "./users/MeView";
 export { UsersView } from "./users/View";
 export { NotificationsView } from "./notifications/View";

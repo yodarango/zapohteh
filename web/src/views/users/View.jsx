@@ -56,7 +56,7 @@ export const UsersView = () => {
         const result = await response.json();
         if (!response.ok || !result.success) throw new Error(result.errors || "Could not load users");
         if (!active || request.signal.aborted) return;
-        setUsers(result.data.users);
+        setUsers((result.data.users || []).filter((user) => Number(user.id) !== 777));
         setError("");
       } catch (err) {
         if (active && !request.signal.aborted) setError(err.message || "Could not load users");
@@ -87,38 +87,45 @@ export const UsersView = () => {
       {!users && !error && <div className='flex justify-center py-12'><Loading size={64} color='var(--color-dr-accent)' aria-label='Loading users' /></div>}
       {users?.length === 0 && <p className='text-sm text-dr-text-muted'>No users registered yet.</p>}
       {users?.length > 0 && (
-        <div className='grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4'>
+        <div className='flex flex-col gap-4'>
           {users.map((user) => {
             const avatar = avatars.find((item) => item.pathName === user.avatar);
             const name = [user.first_name, user.last_name].filter(Boolean).join(" ") || user.username;
-            const joined = new Date(user.created_at);
             return (
-              <article key={user.id} className='flex flex-col items-center gap-3 rounded-2xl border border-dr-border bg-dr-surface p-6 text-center'>
-                <div className='flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-dr-accent-light text-2xl font-bold text-dr-accent'>
-                  {avatar ? <img src={avatar.image} alt={`${name}'s avatar`} className='h-full w-full object-cover' /> : name.charAt(0).toUpperCase()}
+              <article key={user.id} className='w-full max-w-[700px] rounded-2xl border border-dr-border bg-dr-surface p-6'>
+                <div className='mb-4 flex items-center justify-end'>
+                  <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${user.is_online ? "bg-dr-success/10 text-dr-success" : "border border-dr-border bg-dr-surface-light text-dr-text-muted"}`}>
+                    <span aria-hidden='true' className={`inline-block h-2 w-2 rounded-full ${user.is_online ? "bg-dr-success" : "bg-dr-text-muted"}`} />
+                    {user.is_online ? "Online" : "Offline"}
+                  </span>
                 </div>
-                <div className='min-w-0'>
-                  <h2 className='break-words text-lg font-semibold text-dr-text'>{name}{user.is_self && <span className='ml-2 text-xs font-normal text-dr-text-muted'>(You)</span>}</h2>
-                  <p className='break-all text-sm font-medium text-dr-accent'>@{user.username}</p>
-                  {user.is_online ? (
-                    <p className='mt-1 text-xs text-dr-text-muted'><span aria-hidden='true' className='mr-1 inline-block h-2 w-2 rounded-full bg-dr-success' />Online</p>
-                  ) : <p className='mt-1 text-xs text-dr-text-muted'>{formatLastSeen(user.last_seen)}</p>}
+                <div className='flex items-start gap-4'>
+                  <div className='flex w-1/4 shrink-0 items-center justify-center overflow-hidden rounded-full bg-dr-accent-light'>
+                    {avatar ? (
+                      <img src={avatar.image} alt={`${name}'s avatar`} className='aspect-square w-full object-cover' />
+                    ) : (
+                      <div className='flex aspect-square w-full items-center justify-center text-2xl font-bold text-dr-accent'>{name.charAt(0).toUpperCase()}</div>
+                    )}
+                  </div>
+                  <div className='min-w-0 flex-1 text-left'>
+                    <h2 className='break-words text-lg font-semibold text-dr-text'>{name}{user.is_self && <span className='ml-2 text-xs font-normal text-dr-text-muted'>(You)</span>}</h2>
+                    <p className='break-all text-sm font-medium text-dr-accent'>@{user.username}</p>
+                    <p className='mt-1 text-xs text-dr-text-muted'>{formatLastSeen(user.last_seen)}</p>
+                  </div>
                 </div>
-                <footer className='mt-auto flex w-full items-center justify-between gap-3 pt-2 text-xs text-dr-text-muted'>
-                  <span className='rounded-full border border-dr-border px-2 py-1 font-semibold uppercase'>{user.status}</span>
-                  <span>Joined {Number.isNaN(joined.getTime()) ? "unknown" : joined.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}</span>
-                </footer>
                 {user.can_visit && (
-                  <Button
-                    type='button'
-                    secondary
-                    className='w-full'
-                    isLoading={visitingId === user.id}
-                    disabled={Boolean(visitingId)}
-                    onClick={() => startVisit(user)}
-                  >
-                    Visit library
-                  </Button>
+                  <div className='mt-4'>
+                    <Button
+                      type='button'
+                      secondary
+                      className='w-full'
+                      isLoading={visitingId === user.id}
+                      disabled={Boolean(visitingId)}
+                      onClick={() => startVisit(user)}
+                    >
+                      Visit library
+                    </Button>
+                  </div>
                 )}
               </article>
             );
