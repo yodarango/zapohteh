@@ -856,6 +856,33 @@ func PutCourseHighlights(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Auto-correct the note attached to any new or edited highlight before saving.
+	if _, courseId, _, err := models.ResolveCourseAccess(authUser.Id, requestBody.Topic); err == nil {
+		existingNotes := map[int]string{}
+		if rows, qerr := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT id, COALESCE(note, '') FROM course_highlights WHERE user_id=? AND course_id=?`, authUser.Id, courseId); qerr == nil {
+			for rows.Next() {
+				var highlightID int
+				var existing string
+				if rows.Scan(&highlightID, &existing) == nil {
+					existingNotes[highlightID] = existing
+				}
+			}
+			rows.Close()
+		}
+		for i := range requestBody.Highlights {
+			highlight := &requestBody.Highlights[i]
+			if strings.TrimSpace(highlight.Note) == "" {
+				continue
+			}
+			if highlight.ID > 0 {
+				if existing, ok := existingNotes[highlight.ID]; ok && existing == highlight.Note {
+					continue
+				}
+			}
+			highlight.Note = autoCorrectNote(r.Context(), highlightNoteContext(r.Context(), courseId, highlight.Text), false, highlight.ID, highlight.Note)
+		}
+	}
+
 	if err := models.WriteHighlights(authUser.Id, requestBody.Topic, requestBody.Highlights); err != nil {
 		httpResponse.Error = fmt.Sprintf("%v", err)
 		httpResponse.Success = false
@@ -2334,6 +2361,9 @@ func CreateNote(w http.ResponseWriter, r *http.Request) {
 		httpResponse.Send(w)
 		return
 	}
+	if strings.TrimSpace(note.Body) != "" {
+		note.Body = autoCorrectNote(r.Context(), courseNoteContext(r.Context(), courseId), false, 0, note.Body)
+	}
 	id, err := models.CreateNoteForCourse(authUser.Id, courseId, note)
 	if err != nil {
 		httpResponse.Error = fmt.Sprintf("%v", err)
@@ -2389,6 +2419,10 @@ func UpdateNoteHandler(w http.ResponseWriter, r *http.Request) {
 		httpResponse.Error = "Note color or comment is too long"
 		httpResponse.Send(w)
 		return
+	}
+	if note.Body != nil && strings.TrimSpace(*note.Body) != "" {
+		corrected := autoCorrectNote(r.Context(), courseNoteContextByNoteID(r.Context(), authUser.Id, noteID), false, noteID, *note.Body)
+		note.Body = &corrected
 	}
 	if err := models.UpdateNote(authUser.Id, noteID, note); err != nil {
 		httpResponse.Error = fmt.Sprintf("%v", err)

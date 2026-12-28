@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -78,6 +79,23 @@ func AudibleNotesHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Decode and auto-correct the body before opening the transaction so the AI
+	// call never holds a row lock.
+	var input models.NoteUpdate
+	if r.Method != http.MethodDelete {
+		if !libraryJSON(w, r, &input) {
+			return
+		}
+		if (input.Color != nil && utf8.RuneCountInString(*input.Color) > 255) || (input.Comment != nil && utf8.RuneCountInString(*input.Comment) > 10000) {
+			sendJobResponse(w, 400, nil, "Note color or comment is too long")
+			return
+		}
+		if input.Body != nil && strings.TrimSpace(*input.Body) != "" {
+			contextText, webSearch := audibleNoteContext(r.Context(), user, audibleID)
+			corrected := autoCorrectNote(r.Context(), contextText, webSearch, int(noteID), *input.Body)
+			input.Body = &corrected
+		}
+	}
 	tx, err := RouterConfig.DB.Conn.BeginTx(r.Context(), nil)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not save note")
@@ -95,14 +113,6 @@ func AudibleNotesHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodDelete {
 		result, err = tx.ExecContext(r.Context(), `DELETE FROM audible_notes WHERE id=? AND user_id=? AND audible_id=?`, noteID, user, audibleID)
 	} else {
-		var input models.NoteUpdate
-		if !libraryJSON(w, r, &input) {
-			return
-		}
-		if (input.Color != nil && utf8.RuneCountInString(*input.Color) > 255) || (input.Comment != nil && utf8.RuneCountInString(*input.Comment) > 10000) {
-			sendJobResponse(w, 400, nil, "Note color or comment is too long")
-			return
-		}
 		if r.Method == http.MethodPost {
 			result, err = tx.ExecContext(r.Context(), `INSERT INTO audible_notes (user_id, audible_id, body, color, comment_text, is_private) VALUES (?, ?, COALESCE(?, ''), COALESCE(?, ''), COALESCE(?, ''), COALESCE(?, 0))`, user, audibleID, input.Body, input.Color, input.Comment, input.IsPrivate)
 		} else {

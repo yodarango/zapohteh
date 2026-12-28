@@ -222,6 +222,9 @@ func LibraryExcerptsHandler(w http.ResponseWriter, r *http.Request) {
 			}
 			input.Content = polished
 		}
+		if r.Method == http.MethodPost && strings.TrimSpace(input.Comment) != "" {
+			input.Comment = autoCorrectNote(r.Context(), excerptNoteContext(r.Context(), user, bookID, input.Content), true, 0, input.Comment)
+		}
 		isPrivate := false
 		if input.IsPrivate != nil {
 			isPrivate = *input.IsPrivate
@@ -425,6 +428,13 @@ func LibraryExcerptCommentHandler(w http.ResponseWriter, r *http.Request) {
 	if input.Comment == nil || utf8.RuneCountInString(*input.Comment) > 10000 || len(*input.Comment) > 40000 {
 		sendJobResponse(w, 400, nil, "Enter a comment up to 10,000 characters")
 		return
+	}
+	if strings.TrimSpace(*input.Comment) != "" {
+		user := libraryUser(r)
+		var excerptText string
+		_ = RouterConfig.DB.Conn.QueryRowContext(r.Context(), `SELECT content FROM book_excerpts WHERE id=? AND user_id=? AND book_id=?`, id, user, bookID).Scan(&excerptText)
+		corrected := autoCorrectNote(r.Context(), excerptNoteContext(r.Context(), user, bookID, excerptText), true, int(id), *input.Comment)
+		input.Comment = &corrected
 	}
 	tx, err := RouterConfig.DB.Conn.BeginTx(r.Context(), nil)
 	if err != nil {

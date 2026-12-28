@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -83,6 +84,22 @@ func LibraryBookNotesHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Decode and auto-correct the body before opening the transaction so the AI
+	// call never holds a row lock.
+	var input models.NoteUpdate
+	if r.Method != http.MethodDelete {
+		if !libraryJSON(w, r, &input) {
+			return
+		}
+		if (input.Color != nil && utf8.RuneCountInString(*input.Color) > 255) || (input.Comment != nil && utf8.RuneCountInString(*input.Comment) > 10000) {
+			sendJobResponse(w, 400, nil, "Note color or comment is too long")
+			return
+		}
+		if input.Body != nil && strings.TrimSpace(*input.Body) != "" {
+			corrected := autoCorrectNote(r.Context(), bookNoteContext(r.Context(), user, bookID), true, int(noteID), *input.Body)
+			input.Body = &corrected
+		}
+	}
 	tx, err := RouterConfig.DB.Conn.BeginTx(r.Context(), nil)
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not save note")
@@ -105,14 +122,6 @@ func LibraryBookNotesHandler(w http.ResponseWriter, r *http.Request) {
 			result, err = tx.ExecContext(r.Context(), `DELETE FROM book_notes WHERE id=? AND user_id=? AND book_id=?`, noteID, user, bookID)
 		}
 	} else {
-		var input models.NoteUpdate
-		if !libraryJSON(w, r, &input) {
-			return
-		}
-		if (input.Color != nil && utf8.RuneCountInString(*input.Color) > 255) || (input.Comment != nil && utf8.RuneCountInString(*input.Comment) > 10000) {
-			sendJobResponse(w, 400, nil, "Note color or comment is too long")
-			return
-		}
 		if r.Method == http.MethodPost {
 			result, err = tx.ExecContext(r.Context(), `INSERT INTO book_notes (user_id, book_id, body, color, comment_text, is_private) SELECT user_id, id, COALESCE(?, ''), COALESCE(?, ''), COALESCE(?, ''), COALESCE(?, 0) FROM books WHERE id=? AND user_id=? AND review_required=0`, input.Body, input.Color, input.Comment, input.IsPrivate, bookID, user)
 		} else {

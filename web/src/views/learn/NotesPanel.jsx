@@ -9,7 +9,6 @@ import {
   API_GET_COURSE_HIGHLIGHTS,
   API_LIBRARY,
   API_AUDIBLES,
-  API_NOTES_CORRECT,
 } from '@constants';
 import { GardenNoteInput } from '../../components/GardenNoteInput';
 import { GardenText } from '../../components/GardenText';
@@ -18,7 +17,6 @@ import { NotePhotoButton } from '../../components/NotePhotoButton';
 import { Tabs, TabItem } from '@ds';
 import { authHeaders } from '@utils';
 import { noteColorStyle } from '../../utils/noteColor';
-import { lineDiff, trimBlankEdges } from '../../utils/lineDiff';
 import { useAppContext } from '@views/context/appContextProvider';
 import { avatars } from '@images';
 
@@ -38,16 +36,12 @@ export const NotesPanel = ({ topic, bookId, audibleId, searchNoteId }) => {
   const [newColor, setNewColor] = useState('');
   const [newPrivate, setNewPrivate] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [corrections, setCorrections] = useState({});
-  const [correctingIds, setCorrectingIds] = useState(new Set());
-  const [correctingAll, setCorrectingAll] = useState(false);
   const notesRef = useRef(null);
   const savesRef = useRef(new Map());
   const creationsRef = useRef(new Map());
   const confirmedRef = useRef(new Map());
   const currentNotes = useRef(notes);
   currentNotes.current = notes;
-  const kind = bookId ? 'book' : audibleId ? 'audible' : 'course';
   const notesURL = bookId
     ? `${API_LIBRARY}/books/${encodeURIComponent(bookId)}/notes`
     : audibleId
@@ -243,68 +237,6 @@ export const NotesPanel = ({ topic, bookId, audibleId, searchNoteId }) => {
     return request;
   };
 
-  const storeCorrections = (result) => {
-    const next = {};
-    for (const correction of Array.isArray(result) ? result : []) {
-      if (!correction || !/^[1-9][0-9]*$/.test(String(correction.id))) continue;
-      next[correction.id] = {
-        correctedBody: correction.correctedBody || '',
-        edits: Array.isArray(correction.edits) ? correction.edits : [],
-        segments: trimBlankEdges(lineDiff(
-          currentNotes.current.find((note) => note.id === correction.id || note.clientKey === correction.id)?.body || '',
-          correction.correctedBody || '',
-        )),
-      };
-    }
-    setCorrections((current) => ({ ...current, ...next }));
-  };
-
-  const requestCorrection = async (ids) => {
-    const list = (Array.isArray(ids) ? ids : [ids]).filter((id) => /^[1-9][0-9]*$/.test(String(id)));
-    if (!list.length) return;
-    if (list.length === 1) {
-      setCorrectingIds((current) => new Set(current).add(list[0]));
-    } else {
-      setCorrectingAll(true);
-      setCorrectingIds(new Set(list));
-    }
-    try {
-      const res = await fetch(API_NOTES_CORRECT, {
-        method: 'POST',
-        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind, noteIds: list }),
-      });
-      const result = await res.json();
-      if (!res.ok || !result.success || result.error || result.errors) {
-        throw new Error(result.error || result.errors || 'Could not correct notes');
-      }
-      storeCorrections(result.data);
-    } catch (err) {
-      showToast({ type: 'danger', message: err.message || 'Could not correct notes' });
-    } finally {
-      setCorrectingIds(new Set());
-      setCorrectingAll(false);
-    }
-  };
-
-  const applyCorrection = (id, correctedBody) => {
-    updateNote(id, { body: correctedBody });
-    setCorrections((current) => {
-      const next = { ...current };
-      delete next[id];
-      return next;
-    });
-    showToast({ type: 'success', message: 'Correction applied' });
-  };
-
-  const dismissCorrection = (id) => {
-    setCorrections((current) => {
-      const next = { ...current };
-      delete next[id];
-      return next;
-    });
-  };
-
   const deleteNote = async (id) => {
     const snapshot = currentNotes.current.find((note) => note.id === id);
     const index = currentNotes.current.findIndex((note) => note.id === id);
@@ -344,17 +276,6 @@ export const NotesPanel = ({ topic, bookId, audibleId, searchNoteId }) => {
       </Tabs>}
       <div className={!bookId && !audibleId && filter === 2 ? 'hidden' : 'flex flex-col gap-3'}>
       <div className='flex w-full items-center justify-between gap-2'>
-        {notes.some((note) => /^[1-9][0-9]*$/.test(String(note.id)) && note.body?.trim()) && (
-          <button
-            type='button'
-            onClick={() => requestCorrection(notes.filter((note) => /^[1-9][0-9]*$/.test(String(note.id)) && note.body?.trim()).map((note) => note.id))}
-            disabled={correctingAll || loading}
-            className='flex items-center gap-2 text-sm font-medium text-dr-accent disabled:opacity-50'
-          >
-            <ion-icon name='sparkles-outline' className='text-lg'></ion-icon>
-            {correctingAll ? 'Correcting…' : 'Correct all'}
-          </button>
-        )}
         <div className='ml-auto flex items-center justify-end gap-2'>
           <NotePhotoButton
             onText={(text) => createNote(text)}
@@ -416,11 +337,6 @@ export const NotesPanel = ({ topic, bookId, audibleId, searchNoteId }) => {
             onDraft={(id, changes) => setNotes((prev) => prev.map((item) => item.id === id || item.clientKey === id ? { ...item, ...changes } : item))}
             onUpdate={updateNote}
             onDelete={deleteNote}
-            correction={corrections[note.id] || corrections[note.clientKey]}
-            correcting={correctingIds.has(note.id) || correctingIds.has(note.clientKey)}
-            onCorrect={() => requestCorrection([note.id])}
-            onApplyCorrection={(id, body) => applyCorrection(id, body)}
-            onDismissCorrection={dismissCorrection}
           />
         ))}
       </div>
@@ -453,7 +369,7 @@ const ColorPicker = ({ highlights, value, onChange }) => (
   </div>
 );
 
-const NoteCard = ({ note, selected, currentUserId, bookId, highlights, onDraft, onUpdate, onDelete, correction, correcting, onCorrect, onApplyCorrection, onDismissCorrection }) => {
+const NoteCard = ({ note, selected, currentUserId, bookId, highlights, onDraft, onUpdate, onDelete }) => {
   const [expanded, setExpanded] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [body, setBody] = useState(note.body || '');
@@ -591,18 +507,6 @@ const NoteCard = ({ note, selected, currentUserId, bookId, highlights, onDraft, 
               <ion-icon name={note.isPrivate ? 'lock-closed-outline' : 'lock-open-outline'} />
             </button>
             <button type='button' onClick={() => setEditingColor((value) => !value)} disabled={deleting} aria-label='Change note color' aria-expanded={editingColor} title='Change note color' className={`flex h-6 w-6 items-center justify-center rounded hover:bg-black/10 disabled:opacity-50 ${colorStyle ? 'text-inherit' : 'text-dr-accent'}`}><ion-icon name='color-palette-outline' /></button>
-            {body.trim() && /^[1-9][0-9]*$/.test(String(note.id)) && (
-              <button
-                type='button'
-                onClick={() => onCorrect(note.id)}
-                disabled={deleting || correcting}
-                aria-label='Correct note with AI'
-                title='Correct note with AI'
-                className={`flex h-6 w-6 items-center justify-center rounded hover:bg-black/10 disabled:opacity-50 ${colorStyle ? 'text-inherit' : 'text-dr-accent'}`}
-              >
-                <ion-icon name={correcting ? 'hourglass-outline' : 'sparkles-outline'} />
-              </button>
-            )}
             <button
               type='button'
               onClick={(e) => {
@@ -668,7 +572,6 @@ const NoteCard = ({ note, selected, currentUserId, bookId, highlights, onDraft, 
             )}
           </div>
         ))}
-      {!collapsed && correction && <DiffView correction={correction} busy={correcting} onApply={() => onApplyCorrection(note.id, correction.correctedBody)} onDismiss={() => onDismissCorrection(note.id)} />}
       {!collapsed && (isOwn || comment) && <footer className={`mt-3 flex items-start gap-2 border-t pt-2 ${colorStyle ? 'border-current text-inherit' : 'border-dr-border text-dr-text'}`}>
         {editingComment && isOwn ? <GardenNoteInput autoFocus aria-label='Note comment' maxLength={10000} rows={2} value={comment} disabled={deleting} onChange={(value) => { setComment(value); scheduleSave({ comment: value }); }} onBlur={() => setEditingComment(false)} placeholder='Add a comment…' className='min-w-0 w-full resize-y border-0 bg-transparent p-0 text-sm italic opacity-70 outline-none focus:ring-0' /> : <p className='min-w-0 flex-1 whitespace-pre-wrap break-words text-sm italic opacity-70'><GardenText text={comment} owner={isOwn} /></p>}
         {isOwn && !editingComment && <button type='button' disabled={deleting} onClick={() => setEditingComment(true)} aria-label={comment ? 'Edit comment' : 'Add comment'} title={comment ? 'Edit comment' : 'Add comment'} className={`ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded hover:bg-black/10 disabled:opacity-50 ${colorStyle ? 'text-inherit' : 'text-dr-accent'}`}><ion-icon name={comment ? 'create-outline' : 'add-outline'} /></button>}
@@ -678,36 +581,3 @@ const NoteCard = ({ note, selected, currentUserId, bookId, highlights, onDraft, 
   );
 };
 
-const DiffView = ({ correction, busy, onApply, onDismiss }) => (
-  <div className='mt-3 rounded-lg border border-dr-border bg-dr-surface-light p-2'>
-    <p className='mb-1 text-xs font-semibold text-dr-accent'>Suggested correction</p>
-    <div className='max-h-64 overflow-y-auto rounded-md border border-dr-border bg-dr-surface p-2 text-sm'>
-      {(correction.segments || []).map((segment, index) => (
-        <div
-          key={`${segment.type}-${index}`}
-          className={
-            segment.type === 'removed'
-              ? 'whitespace-pre-wrap break-words bg-red-50 text-red-700 line-through'
-              : segment.type === 'added'
-                ? 'whitespace-pre-wrap break-words bg-green-50 text-green-700'
-                : 'whitespace-pre-wrap break-words text-dr-text'
-          }
-        >
-          {segment.text || '\u00a0'}
-        </div>
-      ))}
-      {(!correction.segments || correction.segments.length === 0) && <p className='text-dr-text-muted'>No changes needed.</p>}
-    </div>
-    {Array.isArray(correction.edits) && correction.edits.length > 0 && (
-      <ul className='mt-2 space-y-1 text-xs text-dr-text-muted'>
-        {correction.edits.map((edit, index) => (
-          <li key={index}>{edit.note}</li>
-        ))}
-      </ul>
-    )}
-    <div className='mt-2 flex justify-end gap-2 text-sm'>
-      <button type='button' onClick={onDismiss} disabled={busy} className='text-dr-text-muted disabled:opacity-50'>Dismiss</button>
-      <button type='button' onClick={onApply} disabled={busy} className='font-semibold text-dr-accent disabled:opacity-50'>Apply</button>
-    </div>
-  </div>
-);
