@@ -69,6 +69,7 @@
   --color-dr-info: #00cfff;
 
   --animate-heart: heartAnimation 1s ease-in-out infinite;
+  --animate-blink-soft: blinkSoft 1.6s ease-in-out infinite;
 
   @keyframes heartAnimation {
     0% {
@@ -91,6 +92,15 @@
     100% {
       opacity: 0;
       transform: translate(-50%, -50%) scale(1.1);
+    }
+  }
+
+  @keyframes blinkSoft {
+    0%, 100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.35;
     }
   }
 }

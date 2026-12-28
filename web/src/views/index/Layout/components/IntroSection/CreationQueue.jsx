@@ -191,7 +191,7 @@ export function CreationQueue({ jobs, error, navigate, onRefresh, hasMore, loadi
                 {createdAt && <p className='mt-1 text-base text-dr-text-muted'>{createdAt}</p>}
               </div>
             </div>
-            <span className={`flex shrink-0 items-center gap-1 text-base font-semibold ${color}`}><ion-icon name={icon} aria-hidden='true' />{label}</span>
+            <span className={`flex shrink-0 items-center gap-1 text-base font-semibold ${color}${job.status === "queued" ? " animate-blink-soft" : ""}`}><ion-icon name={icon} aria-hidden='true' className={job.status === "running" ? "animate-spin" : undefined} />{label}</span>
           </div>
           {(narration || audibleLink) && job.status === "running" && <div className='mt-2'><div className='flex justify-between gap-2 text-base text-dr-text-muted'><span>{job.progress}% complete</span><span>{Number.isFinite(job.remainingSeconds) ? job.remainingSeconds < 60 ? `~${job.remainingSeconds}s left` : `~${Math.ceil(job.remainingSeconds / 60)} min left` : "Estimating time left…"}</span></div><progress aria-label='Narration progress' className='mt-1 h-2 w-full accent-dr-success' max='100' value={job.progress} /></div>}
           {job.chapters?.length > 0 && <p className='mt-2 text-base text-dr-text-muted'>{job.completed?.length || 0} of {job.chapters.length} chapters completed</p>}
