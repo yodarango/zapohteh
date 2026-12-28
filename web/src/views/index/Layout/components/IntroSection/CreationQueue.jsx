@@ -117,9 +117,9 @@ function StepRow({ name, step, index, busy, onRetry }) {
     <div className='flex min-w-0 items-start gap-2'>
       {circle}
       <span className='min-w-0 flex-1 break-words text-base leading-6 text-dr-text'>{stepLabel(name)}</span>
+      {failed && onRetry && <button type='button' disabled={busy} onClick={onRetry} aria-label='Retry step' title='Retry step' className='flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-dr-accent transition-colors hover:bg-dr-accent-light disabled:opacity-50'><ion-icon name='refresh-outline' className='text-base' aria-hidden='true' /></button>}
     </div>
     {failed && step.error && <p className='ml-4 mt-1 break-words text-base leading-6 text-dr-danger'>{step.error}</p>}
-    {failed && onRetry && <button type='button' disabled={busy} className='ml-4 mt-1 text-base font-semibold text-dr-accent underline' onClick={onRetry}>Retry step</button>}
   </li>;
 }
 
@@ -182,9 +182,9 @@ export function CreationQueue({ jobs, error, navigate, onRefresh, hasMore, loadi
         const hasFailedStep = stepRows.some(([, step]) => step.status === "failed");
         return <li key={key} className='rounded-xl border border-dr-border bg-dr-surface p-3 text-base'>
           <div className='flex items-start justify-between gap-3'>
-            <div className='flex min-w-0 items-start gap-3'>
+            <div className='flex min-w-0 flex-1 items-start gap-3'>
               {job.source === "book" && job.bookHasCover && <BookJobCover jobId={job.id} alt={`Submitted cover for ${job.title || "book"}`} />}
-              <div className='min-w-0'>
+              <div className='min-w-0 flex-1'>
                 <p className='text-base font-medium text-dr-text-muted'>{audibleLink ? "Audible from link" : narration ? "Virtual narration" : kind}</p>
                 <p className='break-words text-lg font-semibold text-dr-text'>{job.courseTitle || job.title || (audibleLink ? "Web page narration" : "Untitled")}</p>
                 {job.bookReference && <p className='mt-1 break-words text-base text-dr-text-muted'><span className='font-medium'>Reference:</span> {job.bookReference}</p>}

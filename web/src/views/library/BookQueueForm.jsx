@@ -177,7 +177,7 @@ export function BookQueueForm({ onQueued }) {
               />
             </SwitchInfo>
             <label htmlFor='queue-book-chapters'>
-              Automatically generate chapter summaries with AI
+              Chapters
             </label>
           </div>
           <div className='flex items-center gap-3 text-sm'>
@@ -191,7 +191,7 @@ export function BookQueueForm({ onQueued }) {
               />
             </SwitchInfo>
             <label htmlFor='queue-book-subjects'>
-              Automatically select subjects with AI
+              Subjects
             </label>
           </div>
           {mode === "cover" && (
@@ -206,8 +206,7 @@ export function BookQueueForm({ onQueued }) {
                 />
               </SwitchInfo>
               <label htmlFor='queue-book-artistic'>
-                Allow artistic AI covers (adapt classical nudity or
-                reinterpret artwork that cannot be copied).
+                Artistic
               </label>
             </div>
           )}

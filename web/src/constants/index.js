@@ -83,7 +83,9 @@ export const API_AUDIBLES = API_BASE + "/audibles";
 export const TANJREEN_API_URL = import.meta.env.TANJREEN_API_URL;
 export const TANJREEN_API_KEY = import.meta.env.TANJREEN_API_KEY;
 
-export const ROUTE_SUBJECTS = "/subjects";
+export const ROUTE_ORGANIZATION = "/organization";
+export const ROUTE_SUBJECTS = `${ROUTE_ORGANIZATION}/subjects`;
+export const ROUTE_ORGANIZATION_HIGHLIGHTS = `${ROUTE_ORGANIZATION}/highlights`;
 export const ROUTE_HIGHLIGHTS = "/highlights";
 export const ROUTE_SHARE = "/share";
 

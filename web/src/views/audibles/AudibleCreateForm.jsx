@@ -149,7 +149,7 @@ export function AudibleCreateForm({ onQueued }) {
           <FileInput ref={zipInput} id='audible-zip-upload' accept='.zip,application/zip' required label='Click or drop a Tanjreen ZIP' onDrop={(files) => { setZip(files[0] || null); setMessage(""); }} onChange={(event) => { setZip(event.target.files?.[0] || null); setMessage(""); }} />
         </div>
         <label className='block space-y-1'><span className='text-sm font-medium text-dr-text'>Author</span><AuthorInput maxLength={500} value={author} onChange={(event) => setAuthor(event.target.value)} placeholder='Required to complete review' /><span className='text-xs text-dr-text-muted'>Without an author, this audible remains marked to review.</span></label>
-        <div className='flex items-center justify-between'><label htmlFor='tanjreen-create-virtual' className='text-sm font-medium text-dr-text'>Create virtual from original</label><SwitchInfo title='Virtual' label='About creating a virtual' description='Also create a Virtual lesson from the original recording so it can be studied as a course.'><Switch id='tanjreen-create-virtual' primary size='small' checked={createVirtual} onChange={setCreateVirtual} /></SwitchInfo></div>
+        <div className='flex items-center justify-between'><label htmlFor='tanjreen-create-virtual' className='text-sm font-medium text-dr-text'>Virtual</label><SwitchInfo title='Virtual' label='About creating a virtual' description='Also create a Virtual lesson from the original recording so it can be studied as a course.'><Switch id='tanjreen-create-virtual' primary size='small' checked={createVirtual} onChange={setCreateVirtual} /></SwitchInfo></div>
       </>}
 
       {mode === "link" && <>

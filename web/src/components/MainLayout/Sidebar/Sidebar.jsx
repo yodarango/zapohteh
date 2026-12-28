@@ -11,7 +11,9 @@ import {
   ROUTE_LIBRARY_LISTS,
   ROUTE_LIBRARY_SHELVES,
   ROUTE_VIRTUAL_READER,
+  ROUTE_ORGANIZATION,
   ROUTE_SUBJECTS,
+  ROUTE_ORGANIZATION_HIGHLIGHTS,
   ROUTE_HIGHLIGHTS,
   ROUTE_USERS,
 } from "@constants";
@@ -36,7 +38,10 @@ const GENERAL = [
     { label: "Virtuals", icon: "albums-outline", to: `${ROUTE_CREATE}/virtuals` },
     { label: "Courses", icon: "school-outline", to: `${ROUTE_CREATE}/courses` },
   ] },
-  { label: "Organization", icon: "albums-outline", to: ROUTE_SUBJECTS },
+  { label: "Organization", icon: "albums-outline", base: ROUTE_ORGANIZATION, children: [
+    { label: "Subjects", icon: "git-branch-outline", to: ROUTE_SUBJECTS },
+    { label: "Highlights", icon: "color-palette-outline", to: ROUTE_ORGANIZATION_HIGHLIGHTS },
+  ] },
   { label: "Highlights", icon: "color-palette-outline", to: ROUTE_HIGHLIGHTS },
   { label: "Users", icon: "people-outline", to: ROUTE_USERS },
 ];

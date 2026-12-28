@@ -51,7 +51,7 @@ A content-link group can associate at most one Book, Course, Virtual, and Audibl
 
 - Audibles support uploaded audio and corresponding text, Tanjreen ZIP imports, narration from a public web link, and copies of completed Virtual narration. Audio is private and owner-authenticated; playback downloads the recording and records position and bookmarks. Supported format and upload details are in `ROOT/AUDIBLES.md`; implementations are `ROOT/api/audibles.go`, `ROOT/api/audible_link.go`, `ROOT/api/audible_narration.go`, `ROOT/api/audio_player.go`, and `ROOT/web/src/views/audibles/`.
 - Star ratings and completion apply to books, courses, Virtuals, and Audibles. For linked owner-owned items, setting/clearing ratings or completion propagates across the group; progress positions do not. On linking, the latest rating and any completed state are reconciled. Collaborators' personal lesson state is separate. Editing a changed title, author, or subjects can propagate to eligible linked items, subject to validation; linking by itself does not overwrite metadata. A Course has no author. See `ROOT/REVIEWS.md` and `ROOT/LINKED_METADATA.md`.
-- Subjects form a per-user hierarchy shared by books, lessons, and Audibles; book lists are separate flat collections. See `ROOT/internal/models/subjects.go`, `ROOT/api/auto_subjects.go`, `ROOT/web/src/views/subjects/View.jsx`, and `ROOT/web/src/components/shared/CategoryTree.jsx`.
+- Subjects form a per-user hierarchy shared by books, lessons, and Audibles; book lists are separate flat collections. See `ROOT/internal/models/subjects.go`, `ROOT/api/auto_subjects.go`, `ROOT/web/src/views/organization/SubjectsView.jsx`, and `ROOT/web/src/components/shared/CategoryTree.jsx`.
 
 ### Sharing, collaboration, and notifications
 
