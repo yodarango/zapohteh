@@ -180,6 +180,23 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 	user := r.Context().Value(constants.USER_CONTEXT_AUTH_KEY).(*models.AuthUser)
 	db := RouterConfig.DB.Conn
 	if r.Method == http.MethodGet {
+		limit := 50
+		offset := 0
+		if raw := r.URL.Query().Get("limit"); raw != "" {
+			if n, err := strconv.Atoi(raw); err == nil {
+				if n < 1 {
+					n = 50
+				} else if n > 200 {
+					n = 200
+				}
+				limit = n
+			}
+		}
+		if raw := r.URL.Query().Get("offset"); raw != "" {
+			if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+				offset = n
+			}
+		}
 		rows, err := db.Query(`SELECT `+jobColumns+` FROM course_jobs j LEFT JOIN course_job_notifications n ON n.job_id=j.id WHERE j.user_id=? AND j.dismissed=0 ORDER BY CASE WHEN j.status IN ('queued','running','paused') THEN 0 ELSE 1 END, CASE WHEN j.status IN ('queued','running','paused') THEN j.id END ASC, j.id DESC`, user.Id)
 		if err != nil {
 			sendJobResponse(w, 500, nil, "Could not load creation jobs")
@@ -259,11 +276,25 @@ func CourseJobsHandler(w http.ResponseWriter, r *http.Request) {
 			}
 			return jobs[i].createdAt > jobs[j].createdAt
 		})
-		result := make([]interface{}, 0, len(jobs))
-		for _, job := range jobs {
+		total := len(jobs)
+		start := offset
+		if start > total {
+			start = total
+		}
+		end := start + limit
+		if end > total {
+			end = total
+		}
+		page := jobs[start:end]
+		result := make([]interface{}, 0, len(page))
+		for _, job := range page {
 			result = append(result, job.job)
 		}
-		sendJobResponse(w, 200, result, "")
+		sendJobResponse(w, 200, map[string]any{
+			"jobs":    result,
+			"total":   total,
+			"hasMore": end < total,
+		}, "")
 		return
 	}
 	if r.Method != http.MethodPost {

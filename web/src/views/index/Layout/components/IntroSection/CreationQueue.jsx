@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { API_BASE, ROUTE_AUDIBLES, bookPath, isVirtualSource, lessonPath } from "@constants";
 import { authHeaders, formatTaskDateTime } from "@utils";
 import { ContentTabs } from "@views/ContentFilters";
@@ -123,10 +123,11 @@ function StepRow({ name, step, index, busy, onRetry }) {
   </li>;
 }
 
-export function CreationQueue({ jobs, error, navigate, onRefresh }) {
+export function CreationQueue({ jobs, error, navigate, onRefresh, hasMore, loadingMore, onLoadMore }) {
   const [actionError, setActionError] = useState("");
   const [acting, setActing] = useState(null);
   const [tab, setTab] = useState("all");
+  const sentinelRef = useRef(null);
   const activeTab = QUEUE_TABS[tab] ? tab : "all";
   const tabOptions = Object.entries(QUEUE_TABS).map(([value, option]) => ({
     value,
@@ -134,6 +135,18 @@ export function CreationQueue({ jobs, error, navigate, onRefresh }) {
     icon: option.icon,
   }));
   const visibleJobs = jobs.filter((job) => QUEUE_TABS[activeTab].match(job.status));
+  useEffect(() => {
+    const node = sentinelRef.current;
+    if (!node || !hasMore || loadingMore) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) onLoadMore?.();
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMore, loadingMore, onLoadMore]);
   const action = async (job, name, step) => {
     const key = `${job.type || "creation"}:${job.id}`;
     setActing(key); setActionError("");
@@ -146,7 +159,7 @@ export function CreationQueue({ jobs, error, navigate, onRefresh }) {
     } catch (err) { setActionError(err.message); }
     finally { setActing(null); }
   };
-  return <aside className='lg:sticky lg:top-4 lg:self-start' aria-label='Creation queue'>
+  return <aside className='min-w-0' aria-label='Creation queue'>
     <div className='flex items-center gap-2'>
       <div className='min-w-0 flex-1'><ContentTabs label='Creation queue status' value={activeTab} onChange={setTab} options={tabOptions} /></div>
       <button type='button' aria-label='Refresh queue' onClick={onRefresh} className='rounded-lg p-2 text-dr-text-muted hover:text-dr-accent'><ion-icon name='refresh-outline' className='text-xl' /></button>
@@ -154,7 +167,7 @@ export function CreationQueue({ jobs, error, navigate, onRefresh }) {
     {(error || actionError) && <p role='alert' className='mt-3 text-base text-dr-danger'>{actionError || error}</p>}
     {!error && !jobs.length && <p className='mt-4 text-base text-dr-text-muted'>No creation jobs yet.</p>}
     {!error && jobs.length > 0 && !visibleJobs.length && <p className='mt-4 text-base text-dr-text-muted'>No {QUEUE_TABS[activeTab].label.toLowerCase()} jobs.</p>}
-    {visibleJobs.length > 0 && <ol className='mt-3 max-h-[70vh] space-y-3 overflow-y-auto' aria-label='Creation jobs'>
+    {visibleJobs.length > 0 && <ol className='mt-3 space-y-3' aria-label='Creation jobs'>
       {visibleJobs.map((job) => {
         const [label, icon, color] = statuses[job.status] || [job.status, "help-circle-outline", "text-dr-text-muted"];
         const narration = job.type === "narration";
@@ -186,7 +199,7 @@ export function CreationQueue({ jobs, error, navigate, onRefresh }) {
             {stepRows.map(([name, step], index) => <StepRow key={name} name={name} step={step} index={index + 1} busy={busy} onRetry={job.status === "failed" && step.status === "failed" ? () => action(job, "retry-step", name) : null} />)}
           </ol>}
           {job.error && (!stepRows.length || !hasFailedStep) && <p className='mt-2 break-words text-base text-dr-danger'>{job.error}</p>}
-          {job.status === "paused" && job.duplicate && <div className='mt-2 rounded-lg border border-dr-warning/40 bg-dr-warning/10 p-2 text-base text-dr-text'>
+          {job.status === "paused" && job.duplicate && <div className='mt-2 break-words rounded-lg border border-dr-warning/40 bg-dr-warning/10 p-2 text-base text-dr-text'>
             <p className='font-semibold'>Possible duplicate</p>
             <p className='mt-1'>Matches {job.duplicate.id ? "your library book" : "another queued book"}: <span className='font-semibold'>{job.duplicate.title}</span>{job.duplicate.author ? ` by ${job.duplicate.author}` : ""}{job.duplicate.publicationDate ? ` (${job.duplicate.publicationDate})` : ""}</p>
             {job.duplicate.matchedOn?.length > 0 && <p className='mt-1 text-dr-text-muted'>Same {job.duplicate.matchedOn.join(" and ")}</p>}
@@ -206,5 +219,11 @@ export function CreationQueue({ jobs, error, navigate, onRefresh }) {
         </li>;
       })}
     </ol>}
+    {hasMore && (
+      <>
+        <div ref={sentinelRef} className='h-px' aria-hidden='true' />
+        {loadingMore && <p className='mt-3 text-base text-dr-text-muted'>Loading more…</p>}
+      </>
+    )}
   </aside>;
 }

@@ -80,6 +80,9 @@ export const IntroSection = () => {
   const [loading, setLoading] = useState(false);
   const [jobs, setJobs] = useState([]);
   const [jobsError, setJobsError] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [notifyEmail, setNotifyEmail] = useState(() => saved.notifyEmail === true);
   const [autoSubjects, setAutoSubjects] = useState(true);
   const [cleanText, setCleanText] = useState(true);
@@ -160,23 +163,61 @@ export const IntroSection = () => {
 
   const loadJobs = useCallback(async () => {
     try {
-      const response = await fetch(API_COURSE_JOBS, {
+      const response = await fetch(`${API_COURSE_JOBS}?limit=50&offset=0`, {
         headers: { Authorization: "Bearer " + getAuthToken() },
       });
       const result = await response.json();
-      if (!response.ok || !result.success) throw new Error(result.errors || "Could not load jobs");
-      setJobs(result.data);
+      if (!response.ok || !result.success) throw new Error(result.errors || result.error || "Could not load jobs");
+      const next = Array.isArray(result.data?.jobs) ? result.data.jobs : [];
+      setJobs(next);
+      setOffset(next.length);
+      setHasMore(!!result.data?.hasMore);
       setJobsError("");
     } catch (err) {
       setJobsError(err.message || "Could not load jobs");
     }
   }, []);
 
+  const loadMore = useCallback(async () => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      const response = await fetch(`${API_COURSE_JOBS}?limit=50&offset=${offset}`, {
+        headers: { Authorization: "Bearer " + getAuthToken() },
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.errors || result.error || "Could not load jobs");
+      const next = Array.isArray(result.data?.jobs) ? result.data.jobs : [];
+      setJobs((current) => [...current, ...next]);
+      setOffset((current) => current + next.length);
+      setHasMore(!!result.data?.hasMore);
+    } catch (err) {
+      setJobsError(err.message || "Could not load more jobs");
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loadingMore, hasMore, offset]);
+
+  const refreshStatuses = useCallback(async () => {
+    try {
+      const response = await fetch(`${API_COURSE_JOBS}?limit=50&offset=0`, {
+        headers: { Authorization: "Bearer " + getAuthToken() },
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) return;
+      const fresh = Array.isArray(result.data?.jobs) ? result.data.jobs : [];
+      const byKey = new Map(fresh.map((job) => [`${job.type || "creation"}:${job.id}`, job]));
+      setJobs((current) => current.map((job) => byKey.get(`${job.type || "creation"}:${job.id}`) || job));
+    } catch {
+      // Polling stays quiet on transient failures; the next tick retries.
+    }
+  }, []);
+
   useEffect(() => {
     loadJobs();
-    const timer = setInterval(loadJobs, 5000);
+    const timer = setInterval(refreshStatuses, 5000);
     return () => clearInterval(timer);
-  }, [loadJobs]);
+  }, [loadJobs, refreshStatuses]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -269,8 +310,8 @@ export const IntroSection = () => {
         {books ? "Add a physical book to your library." : audibles ? "Add an audiobook, article, or blog recording." : virtuals ? "Upload a PDF or import a web article." : "Describe the topic you want to learn about."}
       </p>
 
-      <div className='grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,25rem)]'>
-      <div className='lg:rounded-2xl lg:border lg:border-dr-border lg:bg-dr-surface-light lg:p-6'>
+      <div className='grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,25rem)]'>
+      <div className='min-w-0 lg:rounded-2xl lg:border lg:border-dr-border lg:bg-dr-surface-light lg:p-6'>
         {books ? <BookQueueForm onQueued={loadJobs} /> : audibles ? <AudibleCreateForm onQueued={loadJobs} /> : <>
         <form onSubmit={handleSubmit} className='flex flex-col gap-4'>
           <fieldset disabled={loading} className='flex min-w-0 flex-col gap-3'>
@@ -470,7 +511,7 @@ export const IntroSection = () => {
 
         </>}
       </div>
-      <CreationQueue jobs={jobs} error={jobsError} navigate={navigate} onRefresh={loadJobs} />
+      <CreationQueue jobs={jobs} error={jobsError} navigate={navigate} onRefresh={loadJobs} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
       </div>
     </section>
   );
