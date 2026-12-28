@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Input, Switch, TextArea } from "@ds";
+import { Button, Switch, TextArea } from "@ds";
 import { API_BASE } from "@constants";
 import { ContentTabs } from "@views/ContentFilters";
 import { authHeaders } from "@utils";
@@ -83,7 +83,7 @@ export function BookQueueForm({ onQueued }) {
     {mode === "cover" ? <div className='space-y-3 rounded-xl border border-dashed border-dr-border p-4'>
       <div className='flex items-center gap-3 text-sm'><Switch id='queue-book-artistic' size='small' checked={artistic} disabled={busy} onChange={setArtistic} /><label htmlFor='queue-book-artistic'>Allow artistic AI covers (adapt classical nudity or reinterpret artwork that cannot be copied).</label></div>
       <div onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); add(Array.from(event.dataTransfer.files)); }}>
-        <Input ref={input} type='file' accept='image/jpeg,image/png' multiple className='sr-only' disabled={busy} aria-label='Choose book cover photos' onChange={(event) => { add(Array.from(event.target.files)); event.target.value = ""; }} />
+        <input ref={input} type='file' accept='image/jpeg,image/png' multiple className='sr-only' disabled={busy} aria-label='Choose book cover photos' onChange={(event) => { add(Array.from(event.target.files)); event.target.value = ""; }} />
         <button type='button' disabled={busy} onClick={() => input.current?.click()} className='flex min-h-28 w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-dr-border bg-dr-bg p-3 text-sm text-dr-text-muted hover:border-dr-accent disabled:opacity-50'><ion-icon name='cloud-upload-outline' className='text-2xl' aria-hidden='true' />Choose or drop one or more cover photos<span className='text-xs'>JPEG or PNG · Large photos are resized in your browser · Sent to the compression service and AI provider</span></button>
       </div>
     </div> : <form onSubmit={(event) => { event.preventDefault(); add(references.split(/\r\n|\n|\r/).map((line) => line.trim()).filter(Boolean)); }} className='space-y-3 rounded-xl border border-dashed border-dr-border p-4'>

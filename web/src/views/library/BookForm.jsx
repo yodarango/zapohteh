@@ -229,7 +229,7 @@ export function BookForm({ book, categories, lists, shelves = [], onClose, onSav
             <span className='min-w-0 break-all'>{coverPhoto.name}</span>
           </div>}
           <div onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); upload(event.dataTransfer.files?.[0], true); }}>
-            <Input ref={coverInput} type='file' accept='image/jpeg,image/png' className='sr-only' aria-label='Upload book cover photo' disabled={!!busy} onChange={(event) => { upload(event.target.files?.[0], true); event.target.value = ""; }} />
+            <input ref={coverInput} type='file' accept='image/jpeg,image/png' className='sr-only' aria-label='Upload book cover photo' disabled={!!busy} onChange={(event) => { upload(event.target.files?.[0], true); event.target.value = ""; }} />
             <button type='button' disabled={!!busy} onClick={() => coverInput.current?.click()} className='flex h-[150px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-dr-border bg-dr-surface-light text-sm text-dr-text-muted transition-colors hover:border-dr-accent hover:text-dr-text disabled:opacity-50'>
               <ion-icon name='cloud-upload-outline' className='text-2xl' />
               {aiDetailsReady ? "Click or drop another cover photo" : "Click or drop a cover photo"}
