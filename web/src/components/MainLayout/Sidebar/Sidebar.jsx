@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, NavLink, useLocation, useMatch } from "react-router-dom";
 import {
   ROUTE_CREATE,
-  ROUTE_HOME,
+  ROUTE_COURSES,
   ROUTE_LEARN,
   ROUTE_VIRTUALS,
   ROUTE_AUDIBLES,
@@ -24,7 +24,7 @@ import zapohtehLogo from "../../../../public/logo.webp";
 
 // Primary navigation, grouped the same way as the reference dashboard.
 const GENERAL = [
-  { label: "Courses", icon: "book-outline", to: ROUTE_HOME },
+  { label: "Courses", icon: "book-outline", to: ROUTE_COURSES },
   { label: "Virtuals", icon: "albums-outline", to: ROUTE_VIRTUALS },
   { label: "Audibles", icon: "headset-outline", to: ROUTE_AUDIBLES },
   { label: "My Library", icon: "library-outline", base: ROUTE_LIBRARY, children: [
@@ -104,7 +104,7 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
   const studyMatch = courseMatch || virtualMatch || libraryBookMatch;
   const notesMatch = studyMatch;
   const backLabel = libraryBookMatch ? "Back to My Library" : virtualMatch ? "Back to Virtuals" : "Back to courses";
-  const backTo = libraryBookMatch ? ROUTE_LIBRARY_BOOKS : virtualMatch ? ROUTE_VIRTUALS : ROUTE_HOME;
+  const backTo = libraryBookMatch ? ROUTE_LIBRARY_BOOKS : virtualMatch ? ROUTE_VIRTUALS : ROUTE_COURSES;
   const { state } = useAppContext();
   const isVicarious = !!state?.isVicarious;
   const generalItems = isVicarious ? GENERAL.filter((item) => item.label !== "Create") : GENERAL;

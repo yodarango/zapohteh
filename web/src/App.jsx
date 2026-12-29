@@ -4,6 +4,7 @@ import {
   AuthVerifyView,
   LearnView,
   CoursesView,
+  HomeView,
   CreationQueueView,
   SubjectsView,
   OrganizationHighlightsView,
@@ -31,6 +32,7 @@ import {
 import {
   ROUTE_AUTH_VERIFY,
   ROUTE_HOME,
+  ROUTE_COURSES,
   ROUTE_AUTH,
   ROUTE_LEARN,
   ROUTE_VIRTUALS,
@@ -67,7 +69,8 @@ const router = createBrowserRouter(
         <Route path={`${ROUTE_VIRTUAL_READER}/:topic/assets/:asset`} element={<LessonAssetView virtual />} />
         <Route path={`${ROUTE_LIBRARY}/:bookName/reading`} element={<BookReadingView />} />
         <Route element={<MainLayout />} errorElement={<></>}>
-          <Route path={ROUTE_HOME} element={<CoursesView key='courses' />} />
+          <Route path={ROUTE_HOME} element={<HomeView />} />
+          <Route path={ROUTE_COURSES} element={<CoursesView key='courses' />} />
           <Route path={ROUTE_VIRTUALS} element={<CoursesView key='virtuals' virtuals />} />
           <Route path={ROUTE_AUDIBLES} element={<AudiblesView />} />
           <Route path={`${ROUTE_AUDIBLES}/new`} element={<Navigate to={`${ROUTE_CREATE}/audibles`} replace />} />

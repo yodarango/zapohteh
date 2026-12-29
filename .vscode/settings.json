@@ -32,7 +32,8 @@
     "statusBar.debuggingForeground": "#15202b",
     "activityBar.activeBorder": "#15202b",
     "activityBarTop.activeBorder": "#15202b",
-    "statusBar.inactiveBackground": "#5eae4a"
+    "statusBar.inactiveBackground": "#5eae4a",
+    "modernActivityBarItem.activeForeground": "#15202b"
   },
   "peacock.color": "#5eae4a"
 }

@@ -93,7 +93,7 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, linkGroups
   return (
   <div data-select-id={selectId} className={selection.cardClass(selectId, "group relative flex flex-col gap-3 rounded-2xl border border-dr-border bg-dr-surface p-4 transition-colors hover:border-dr-accent")}>
     {course.authorReviewRequired && course.role !== "collaborator" && <Link to={lessonPath(course.id, course.source)} state={{ openEdit: true }} className='self-start rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900'>To review: add author</Link>}
-    <CompletionButton kind={isVirtualSource(course.source) ? "virtual" : "course"} id={course.databaseId || course.id} byTitle={!course.databaseId} onStatusChange={setCompleted} className='absolute right-6 top-6 z-10' />
+    <CompletionButton kind={isVirtualSource(course.source) ? "virtual" : "course"} id={course.databaseId || course.id} byTitle={!course.databaseId} initialCompleted={course.databaseId ? course.isRead : undefined} initialStarted={course.databaseId ? course.readingStarted : undefined} onStatusChange={setCompleted} className='absolute right-6 top-6 z-10' />
     {course.role !== "collaborator" && <Link to={lessonPath(course.id, course.source)} state={{ openEdit: true }} aria-label={`Edit ${course.name}`} title={isVirtualSource(course.source) ? "Edit Virtual" : "Edit course"} className='absolute right-18 top-6 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white text-dr-accent shadow-sm transition-colors hover:bg-dr-accent-light focus-visible:outline-2 focus-visible:outline-dr-accent'><ion-icon name='create-outline' className='text-xl' aria-hidden='true' /></Link>}
     <ContentCardBadge label={isVirtualSource(course.source) ? course.materialType : "Course"} className='right-6 top-[4.5rem]' />
     <Link
@@ -169,7 +169,7 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, linkGroups
     <SubjectTagMarquee subjects={course.subjects} />
 
     {/* eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape. */}
-    {course.databaseId > 0 && <ContentRating contentType={isVirtualSource(course.source) ? "virtual" : "course"} contentId={course.databaseId} label={`Your rating for ${course.name}`} />}
+    {course.databaseId > 0 && <ContentRating contentType={isVirtualSource(course.source) ? "virtual" : "course"} contentId={course.databaseId} label={`Your rating for ${course.name}`} initialRating={course.rating} />}
 
     <div className='mt-auto flex items-center justify-start gap-1'>
       {/* eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape. */}

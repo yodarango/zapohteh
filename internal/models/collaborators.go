@@ -601,5 +601,16 @@ func ListSharedCourses(userId uint) ([]Course, error) {
 		})
 	}
 
+	ratings, err := courseRatings(userId)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load course ratings: %w", err)
+	}
+	for i := range shared {
+		if rating, ok := ratings[shared[i].DatabaseID]; ok {
+			r := rating
+			shared[i].Rating = &r
+		}
+	}
+
 	return shared, nil
 }

@@ -7,6 +7,7 @@ export { AudioPlayerView } from "./learn/AudioPlayerView";
 export { LessonAssetView } from "./learn/LessonAssetView";
 export { ShareView } from "./share/View";
 export { CoursesView } from "./courses/View";
+export { HomeView } from "./home/View";
 export { SubjectsView } from "./organization/SubjectsView";
 export { OrganizationHighlightsView } from "./organization/HighlightsView";
 export { MeView } from "./users/MeView";

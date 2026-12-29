@@ -154,6 +154,8 @@ type Course struct {
 	StartedAt            *time.Time `json:"startedAt"`
 	FinishedAt           *time.Time `json:"finishedAt"`
 	ReadingStarted       bool       `json:"readingStarted"`
+	// Rating is the current user's personal star rating (nil when unrated).
+	Rating *float64 `json:"rating"`
 	// Role is set only by ListSharedCourses: "owner" for the caller's own shared
 	// courses, "collaborator" for courses shared with the caller.
 	Role string `json:"role,omitempty"`
@@ -411,7 +413,45 @@ func ListCourses(userId uint) ([]Course, error) {
 		})
 	}
 
+	ratings, err := courseRatings(userId)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load course ratings: %w", err)
+	}
+	for i := range courses {
+		if rating, ok := ratings[courses[i].DatabaseID]; ok {
+			r := rating
+			courses[i].Rating = &r
+		}
+	}
+
 	return courses, nil
+}
+
+// courseRatings returns the current user's personal course ratings keyed by
+// course id, loaded in a single query so listing courses does not require one
+// request per course.
+func courseRatings(userId uint) (map[int64]float64, error) {
+	out := make(map[int64]float64)
+	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
+		return out, nil
+	}
+	rows, err := ModelsRepo.DB.Conn.Query(
+		"SELECT course_id, rating FROM content_reviews WHERE user_id=? AND course_id IS NOT NULL",
+		userId,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var courseID int64
+		var rating float64
+		if err := rows.Scan(&courseID, &rating); err != nil {
+			return nil, err
+		}
+		out[courseID] = rating
+	}
+	return out, rows.Err()
 }
 
 /**************************************************************************************

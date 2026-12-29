@@ -45,7 +45,7 @@ import {
   API_POST_COURSE_SHARE,
   API_BASE,
   ROUTE_VIRTUAL_READER,
-  ROUTE_HOME,
+  ROUTE_COURSES,
   ROUTE_VIRTUALS,
   ROUTE_CREATE,
   ROUTE_CREATE_QUEUE,
@@ -1749,7 +1749,7 @@ export const LearnView = () => {
         throw new Error(result.error || "Failed to delete course");
       }
       showToast({ type: "success", message: "Course deleted" });
-      navigate(isVirtual ? ROUTE_VIRTUALS : ROUTE_HOME);
+      navigate(isVirtual ? ROUTE_VIRTUALS : ROUTE_COURSES);
     } catch (err) {
       showToast({
         type: "danger",
