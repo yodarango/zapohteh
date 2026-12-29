@@ -27,6 +27,7 @@ import { ContentFilters, ContentTabs } from "../ContentFilters";
 import { BulkActions } from "../BulkActions";
 import { matchesContentFilters, parseContentFilters, parseContentSorts, sortContentItems } from "../contentFilterUtils";
 import { bulkStatusPatch, revertPatch } from "../bulkChanges";
+import { CourseEditModal } from "./CourseEditModal";
 
 // Soft background tints rotated across the course cards to echo the reference
 // design's colorful thumbnails.
@@ -78,7 +79,7 @@ const ReadingProgress = ({ course, completed }) => {
  * own shared courses carry a small people marker.
  * *************************************************************************************************
  */
-const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, selection }) => {
+const CourseCard = ({ course, index, onDelete, onLeave, onEdit, sharedMarker, selection }) => {
   const [completed, setCompleted] = useState(course.isRead ?? false);
   const selectId = String(course.databaseId || course.id);
   // eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape.
@@ -92,9 +93,9 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, selection 
   </div>;
   return (
   <div data-select-id={selectId} className={selection.cardClass(selectId, "group relative flex flex-col gap-3 rounded-2xl border border-dr-border bg-dr-surface p-4 transition-colors hover:border-dr-accent")}>
-    {course.authorReviewRequired && course.role !== "collaborator" && <Link to={lessonPath(course.id, course.source)} state={{ openEdit: true }} className='self-start rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900'>To review: add author</Link>}
+    {course.authorReviewRequired && course.role !== "collaborator" && <button type='button' onClick={(e) => { e.preventDefault(); e.stopPropagation(); onEdit?.(course); }} className='self-start rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900'>To review: add author</button>}
     <CompletionButton kind={isVirtualSource(course.source) ? "virtual" : "course"} id={course.databaseId || course.id} byTitle={!course.databaseId} initialCompleted={course.databaseId ? course.isRead : undefined} initialStarted={course.databaseId ? course.readingStarted : undefined} onStatusChange={setCompleted} className='absolute right-6 top-6 z-10' />
-    {course.role !== "collaborator" && <Link to={lessonPath(course.id, course.source)} state={{ openEdit: true }} aria-label={`Edit ${course.name}`} title={isVirtualSource(course.source) ? "Edit Virtual" : "Edit course"} className='absolute right-18 top-6 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white text-dr-accent shadow-sm transition-colors hover:bg-dr-accent-light focus-visible:outline-2 focus-visible:outline-dr-accent'><ion-icon name='create-outline' className='text-xl' aria-hidden='true' /></Link>}
+    {course.role !== "collaborator" && <button type='button' onClick={(e) => { e.preventDefault(); e.stopPropagation(); onEdit?.(course); }} aria-label={`Edit ${course.name}`} title={isVirtualSource(course.source) ? "Edit Virtual" : "Edit course"} className='absolute right-18 top-6 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white text-dr-accent shadow-sm transition-colors hover:bg-dr-accent-light focus-visible:outline-2 focus-visible:outline-dr-accent'><ion-icon name='create-outline' className='text-xl' aria-hidden='true' /></button>}
     <ContentCardBadge label={isVirtualSource(course.source) ? course.materialType : "Course"} className='right-6 top-[4.5rem]' />
     <Link
       to={lessonPath(course.id, course.source)}
@@ -267,6 +268,12 @@ export const CoursesView = ({ virtuals = false }) => {
 
   const [courseToDelete, setCourseToDelete] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [courseToEdit, setCourseToEdit] = useState(null);
+
+  const openCourseEdit = useCallback((course) => {
+    ensureSubjects();
+    setCourseToEdit(course);
+  }, [ensureSubjects]);
 
   // "all" lists every own course with filters; "shared" lists the courses that
   // involve collaborators (mine with accepted collaborators + shared with me)
@@ -469,6 +476,7 @@ export const CoursesView = ({ virtuals = false }) => {
                   index={index}
                   selection={selection}
                   sharedMarker={course.role === "owner"}
+                  onEdit={course.role !== "collaborator" ? openCourseEdit : undefined}
                   onDelete={
                     course.role === "owner"
                       ? (c) => setCourseToDelete(c)
@@ -506,6 +514,7 @@ export const CoursesView = ({ virtuals = false }) => {
               course={course}
               index={index}
               selection={selection}
+              onEdit={openCourseEdit}
               onDelete={(c) => setCourseToDelete(c)}
             />
           ))}
@@ -529,6 +538,19 @@ export const CoursesView = ({ virtuals = false }) => {
         confirmVariant='danger'
         isLoading={isDeleting}
       />
+
+      {courseToEdit && (
+        <CourseEditModal
+          course={courseToEdit}
+          subjects={subjects}
+          onClose={() => setCourseToEdit(null)}
+          onSaved={() => {
+            setCourseToEdit(null);
+            refetchCourses();
+            if (sharedData) refetchShared();
+          }}
+        />
+      )}
     </section>
   );
 };

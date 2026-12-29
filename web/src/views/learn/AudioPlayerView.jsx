@@ -213,7 +213,7 @@ export const AudioPlayerView = () => {
         <header className='flex items-center justify-between py-4'>
           <Link to={ROUTE_AUDIBLES} aria-label='Back to audibles' className={iconButton}><ion-icon name='chevron-down-outline' /></Link>
           <div className='text-center'><p className='text-[10px] font-bold uppercase tracking-[0.22em] text-dr-text-muted'>Your listening space</p><p className='mt-1 text-sm font-semibold'>Now playing</p></div>
-          <Link to={`${ROUTE_AUDIBLES}/${encodeURIComponent(id)}/edit`} aria-label='Edit audible' className={iconButton}><ion-icon name='create-outline' /></Link>
+          <span className={`${iconButton} invisible`} aria-hidden='true'><ion-icon name='create-outline' /></span>
         </header>
         {error ? (
           <div className='my-auto rounded-3xl bg-dr-surface p-8 text-center'><h1 className='text-xl font-bold'>Unable to open player</h1><p className='mt-3 text-dr-text-muted'>{error}</p><Link className='mt-6 inline-block font-semibold text-dr-accent' to={ROUTE_AUDIBLES}>Back to audibles</Link></div>
