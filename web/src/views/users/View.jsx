@@ -77,7 +77,7 @@ export const UsersView = () => {
   }, []);
 
   return (
-    <section>
+    <section className='mx-auto w-full max-w-[800px]'>
       <h1 className='mb-1 text-2xl font-bold text-dr-text'>Users</h1>
       <p className='mb-6 text-sm text-dr-text-muted'>
         Everyone registered in Zapohteh{users ? ` (${users.length})` : ""}
@@ -93,14 +93,14 @@ export const UsersView = () => {
             const name = [user.first_name, user.last_name].filter(Boolean).join(" ") || user.username;
             return (
               <article key={user.id} className='w-full max-w-[700px] rounded-2xl border border-dr-border bg-dr-surface p-6'>
-                <div className='mb-4 flex items-center justify-end'>
+                <div className='flex items-center justify-end'>
                   <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${user.is_online ? "bg-dr-success/10 text-dr-success" : "border border-dr-border bg-dr-surface-light text-dr-text-muted"}`}>
                     <span aria-hidden='true' className={`inline-block h-2 w-2 rounded-full ${user.is_online ? "bg-dr-success" : "bg-dr-text-muted"}`} />
                     {user.is_online ? "Online" : "Offline"}
                   </span>
                 </div>
                 <div className='flex items-start gap-4'>
-                  <div className='flex w-1/4 shrink-0 items-center justify-center overflow-hidden rounded-full bg-dr-accent-light'>
+                  <div className='flex w-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-dr-accent-light'>
                     {avatar ? (
                       <img src={avatar.image} alt={`${name}'s avatar`} className='aspect-square w-full object-cover' />
                     ) : (

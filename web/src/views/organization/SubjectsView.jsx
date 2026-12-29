@@ -228,7 +228,7 @@ export const SubjectsView = () => {
   );
 
   return (
-    <section>
+    <section className='mx-auto w-full max-w-[800px]'>
       <div className='mb-1 flex items-center gap-2'>
         <h1 className='text-2xl font-bold text-dr-text'>Subjects</h1>
         <button

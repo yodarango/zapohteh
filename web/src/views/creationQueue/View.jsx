@@ -82,7 +82,7 @@ export const CreationQueueView = () => {
   }, [loadJobs, refreshStatuses]);
 
   return (
-    <section>
+    <section className='mx-auto w-full max-w-[1000px]'>
       <h1 className='mb-1 text-2xl font-bold text-dr-text'>Creation queue</h1>
       <p className='mb-6 text-sm text-dr-text-muted'>
         Track the progress of your courses, Virtuals, books, and audibles.
