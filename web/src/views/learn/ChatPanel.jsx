@@ -252,7 +252,7 @@ export const ChatPanel = ({ topic, bookId, model, onBusyChange, initialConversat
                 )}
               </p>
               <div
-                className='research-content mt-0.5 text-sm'
+                className='research-content mt-0.5 text-base'
                 dangerouslySetInnerHTML={{
                   __html: marked.parse(msg.content || "", { async: false }),
                 }}
