@@ -227,16 +227,20 @@ export const MainLayout = () => {
             />
             <div
               id='main-navigation'
-              className='fixed left-0 top-0 z-[var(--layer-drawer)] h-full max-w-[calc(100vw-1rem)] nav:hidden'
-              style={{
-                width: isStudyPage
-                  ? mobilePanelOpen
-                    ? mobileNotesWidth
-                    : mobileNavExpanded
-                      ? mobileNavWidth
-                      : 64
-                  : 256,
-              }}
+              className={`fixed left-0 top-0 z-[var(--layer-drawer)] h-full nav:hidden ${mobileNotesOpen ? "w-full" : "max-w-[calc(100vw-1rem)]"}`}
+              style={
+                mobileNotesOpen
+                  ? undefined
+                  : {
+                      width: isStudyPage
+                        ? mobilePanelOpen
+                          ? mobileNotesWidth
+                          : mobileNavExpanded
+                            ? mobileNavWidth
+                            : 64
+                        : 256,
+                    }
+              }
             >
               <Sidebar
                 onClose={closeMobileMenu}
@@ -253,7 +257,7 @@ export const MainLayout = () => {
                 }}
                 touchHighlight={touchHighlight}
               />
-              {isStudyPage && (
+              {isStudyPage && !mobileNotesOpen && (
                 <ResizeHandle
                   mobile
                   compact={!mobilePanelOpen && !mobileNavExpanded}

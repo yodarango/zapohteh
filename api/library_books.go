@@ -18,24 +18,26 @@ import (
 // image id, description, isbn, publication date) that is only needed once a
 // book is opened or edited.
 type libraryBookSummary struct {
-	ID             int64               `json:"id"`
-	Title          string              `json:"title"`
-	Author         string              `json:"author"`
-	CoverImageID   string              `json:"coverImageId"`
-	ReviewRequired bool                `json:"reviewRequired"`
-	ReviewWarning  string              `json:"reviewWarning"`
-	IsRead         bool                `json:"isRead"`
-	ReadingStarted bool                `json:"readingStarted"`
-	CurrentPage    int                 `json:"currentPage"`
-	TotalPages     *int                `json:"totalPages"`
-	FinishedAt     *time.Time          `json:"finishedAt"`
-	Location       string              `json:"location"`
-	ShelfID        *int64              `json:"shelfId"`
-	ShelfSectionID *int64              `json:"shelfSectionId"`
-	CategoryIDs    []int64             `json:"categoryIds"`
-	ListIDs        []int64             `json:"listIds"`
-	Links          []contentLinkOption `json:"links"`
-	Rating         *float64            `json:"rating"`
+	ID               int64               `json:"id"`
+	Title            string              `json:"title"`
+	Author           string              `json:"author"`
+	CoverImageID     string              `json:"coverImageId"`
+	ReviewRequired   bool                `json:"reviewRequired"`
+	ReviewWarning    string              `json:"reviewWarning"`
+	IsRead           bool                `json:"isRead"`
+	ReadingStarted   bool                `json:"readingStarted"`
+	CurrentPage      int                 `json:"currentPage"`
+	TotalPages       *int                `json:"totalPages"`
+	FinishedAt       *time.Time          `json:"finishedAt"`
+	Location         string              `json:"location"`
+	ShelfID          *int64              `json:"shelfId"`
+	ShelfSectionID   *int64              `json:"shelfSectionId"`
+	ShelfName        *string             `json:"shelfName"`
+	ShelfSectionName *string             `json:"shelfSectionName"`
+	CategoryIDs      []int64             `json:"categoryIds"`
+	ListIDs          []int64             `json:"listIds"`
+	Links            []contentLinkOption `json:"links"`
+	Rating           *float64            `json:"rating"`
 }
 
 type libraryFilterClause struct {
@@ -489,7 +491,7 @@ func LibraryBooksHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	listRows.Close()
 	orderBy := libraryOrderBy(librarySortClauses(clauses), query.Get("sort"))
-	selectSQL := "SELECT b.id, b.title, b.author, b.location, b.shelf_id, b.shelf_section_id, COALESCE(b.cover_image_id,''), b.review_required, COALESCE(b.review_warning,''), b.reading_started, b.current_page, b.total_pages, ars.completed_at FROM books b LEFT JOIN asset_read_status ars ON ars.user_id=b.user_id AND ars.book_id=b.id WHERE " + strings.Join(listConds, " AND ") + " ORDER BY " + orderBy + " LIMIT ? OFFSET ?"
+	selectSQL := "SELECT b.id, b.title, b.author, b.location, b.shelf_id, b.shelf_section_id, bs.name, bss.name, COALESCE(b.cover_image_id,''), b.review_required, COALESCE(b.review_warning,''), b.reading_started, b.current_page, b.total_pages, ars.completed_at FROM books b LEFT JOIN asset_read_status ars ON ars.user_id=b.user_id AND ars.book_id=b.id LEFT JOIN book_shelves bs ON bs.id=b.shelf_id AND bs.user_id=b.user_id LEFT JOIN book_shelf_sections bss ON bss.id=b.shelf_section_id AND bss.shelf_id=b.shelf_id AND bss.user_id=b.user_id WHERE " + strings.Join(listConds, " AND ") + " ORDER BY " + orderBy + " LIMIT ? OFFSET ?"
 	selectArgs := append(append([]any{}, listArgs...), limit, offset)
 	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), selectSQL, selectArgs...)
 	if err != nil {
@@ -502,7 +504,8 @@ func LibraryBooksHandler(w http.ResponseWriter, r *http.Request) {
 		var summary libraryBookSummary
 		var finished sql.NullTime
 		var shelfIDNull, sectionIDNull, totalPagesNull sql.NullInt64
-		if err := rows.Scan(&summary.ID, &summary.Title, &summary.Author, &summary.Location, &shelfIDNull, &sectionIDNull, &summary.CoverImageID, &summary.ReviewRequired, &summary.ReviewWarning, &summary.ReadingStarted, &summary.CurrentPage, &totalPagesNull, &finished); err != nil {
+		var shelfNameNull, sectionNameNull sql.NullString
+		if err := rows.Scan(&summary.ID, &summary.Title, &summary.Author, &summary.Location, &shelfIDNull, &sectionIDNull, &shelfNameNull, &sectionNameNull, &summary.CoverImageID, &summary.ReviewRequired, &summary.ReviewWarning, &summary.ReadingStarted, &summary.CurrentPage, &totalPagesNull, &finished); err != nil {
 			rows.Close()
 			sendJobResponse(w, 500, nil, "Could not read books")
 			return
@@ -514,6 +517,14 @@ func LibraryBooksHandler(w http.ResponseWriter, r *http.Request) {
 		if sectionIDNull.Valid {
 			value := sectionIDNull.Int64
 			summary.ShelfSectionID = &value
+		}
+		if shelfNameNull.Valid {
+			value := shelfNameNull.String
+			summary.ShelfName = &value
+		}
+		if sectionNameNull.Valid {
+			value := sectionNameNull.String
+			summary.ShelfSectionName = &value
 		}
 		if totalPagesNull.Valid {
 			value := int(totalPagesNull.Int64)

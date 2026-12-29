@@ -88,7 +88,10 @@ export function shelfLocationLabel(shelfId, shelfSectionId, shelves = []) {
 }
 
 export function bookLocationLabel(book, shelves = []) {
-  return shelfLocationLabel(book?.shelfId, book?.shelfSectionId, shelves) || book?.location || "";
+  const resolved = shelfLocationLabel(book?.shelfId, book?.shelfSectionId, shelves);
+  if (resolved) return resolved;
+  if (book?.shelfName) return book.shelfSectionName ? `${book.shelfName} · ${book.shelfSectionName}` : book.shelfName;
+  return book?.location || "";
 }
 
 export function categoryPath(category, categories) {
