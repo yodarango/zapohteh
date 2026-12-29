@@ -28,6 +28,7 @@ var tagCatalog = []Tag{
 	{"@nvirtual", "notes", "Virtual notes", "@nvirtual title | note text"},
 	{"@naudible", "notes", "Audible notes", "@naudible title | note text"},
 	{"@n", "notes", "All supported notes", "@n title | note text"},
+	{"@pineapple", "notes", "Pineapple notes", "@pineapple note text"},
 	{"@hbook", "highlights", "Book highlights", "@hbook title | highlight text"},
 	{"@hcourse", "highlights", "Course highlights", "@hcourse title | highlight text"},
 	{"@hvirtual", "highlights", "Virtual highlights", "@hvirtual title | highlight text"},
@@ -440,7 +441,7 @@ func searchCategory(kind string, item GardenPickerItem) bool {
 	case "all":
 		return true
 	case "n", "note":
-		return item.Kind == "nbvb" || item.Kind == "nbook" || item.Kind == "ncourse" || item.Kind == "nvirtual"
+		return item.Kind == "nbvb" || item.Kind == "nbook" || item.Kind == "ncourse" || item.Kind == "nvirtual" || item.Kind == "note"
 	case "h", "highlight":
 		return item.Kind == "hbook" || item.Kind == "hcourse" || item.Kind == "hvirtual"
 	case "nbook", "ncourse", "nvirtual", "naudible", "nbvb", "hbook", "hcourse", "hvirtual", "book", "course":
