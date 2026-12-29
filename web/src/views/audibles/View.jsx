@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { API_BASE, API_GET_SUBJECTS, ROUTE_AUDIBLES, ROUTE_CREATE } from "@constants";
+import { API_BASE, API_GET_SUBJECTS, ROUTE_AUDIBLES, ROUTE_CREATE, ROUTE_CREATE_QUEUE } from "@constants";
 import { AuthorInput, CategoryTree, CompletionButton, ContentRating, ContentLinks, ContentCardBadge, ContentCardLinks, AudibleDuration, AudibleProgress, useContentCardLinks, SubjectTagMarquee, useContentSelection } from "@components/shared";
 import { Button, ConfirmationModal, FileInput, Input, Select, Switch, SwitchInfo, Tabs, TabItem, Tooltip } from "@ds";
 import { authHeaders, useGet } from "@utils";
@@ -169,7 +169,7 @@ export function AudibleFormView() {
       navigate(ROUTE_AUDIBLES);
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
-  return <main className='mx-auto max-w-2xl p-5 sm:p-8'><Link to={ROUTE_AUDIBLES} className='text-sm text-dr-accent'>Back to audibles</Link><h1 className='my-5 text-2xl font-bold'>{id ? "Edit audible" : "Create audible"}</h1>{error && <p role='alert' className='mb-4 text-dr-danger'>{error}</p>}{importMessage && <p role='status' className='mb-4 text-dr-text'>{importMessage} {tab === 2 && <Link to={`${ROUTE_CREATE}/audibles`} className='font-semibold text-dr-accent underline'>Open creation queue</Link>}</p>}{loading ? <p>Loading…</p> : <>
+  return <main className='mx-auto max-w-2xl p-5 sm:p-8'><Link to={ROUTE_AUDIBLES} className='text-sm text-dr-accent'>Back to audibles</Link><h1 className='my-5 text-2xl font-bold'>{id ? "Edit audible" : "Create audible"}</h1>{error && <p role='alert' className='mb-4 text-dr-danger'>{error}</p>}{importMessage && <p role='status' className='mb-4 text-dr-text'>{importMessage} {tab === 2 && <Link to={ROUTE_CREATE_QUEUE} className='font-semibold text-dr-accent underline'>Open creation queue</Link>}</p>}{loading ? <p>Loading…</p> : <>
     {!id && <Tabs aria-label='Audible creation method' activeIndex={tab} onChange={(value) => { if (!busy) { setTab(value); setError(""); setImportMessage(""); } }}><TabItem>Manual entry</TabItem><TabItem>From Tanjreen</TabItem><TabItem>From link</TabItem></Tabs>}
     {!id && tab === 1 ? <form onSubmit={submit} className='space-y-5'>
       <p className='text-sm text-dr-text-muted'>Upload a finished Tanjreen ZIP with its audio, text, cover and description. The description and your subjects are sent to the AI provider to select one subject. The audible type will be Book.</p>

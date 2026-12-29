@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback, useRef } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useState, useEffect, useRef } from "react";
+import { useParams, useSearchParams } from "react-router-dom";
 import {
   Autocomplete,
   Button,
@@ -26,7 +26,6 @@ import {
 import { useAppContext } from "@views/context/appContextProvider";
 import { BookQueueForm } from "@views/library/BookQueueForm";
 import { AudibleCreateForm } from "@views/audibles/AudibleCreateForm";
-import { CreationQueue } from "./CreationQueue";
 
 const FORM_STATE_KEY = "zapohteh-lesson-form";
 
@@ -60,7 +59,6 @@ const MODES = [
 ];
 
 export const IntroSection = () => {
-  const navigate = useNavigate();
   const { contentType } = useParams();
   const [params] = useSearchParams();
   const requestedType = contentType || params.get("type");
@@ -120,11 +118,6 @@ export const IntroSection = () => {
   );
   const [searchWeb, setSearchWeb] = useState(() => saved.searchWeb === true);
   const [loading, setLoading] = useState(false);
-  const [jobs, setJobs] = useState([]);
-  const [jobsError, setJobsError] = useState("");
-  const [offset, setOffset] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [notifyEmail, setNotifyEmail] = useState(
     () => saved.notifyEmail === true,
   );
@@ -213,75 +206,6 @@ export const IntroSection = () => {
     }
     setPdfFile(file);
   };
-
-  const loadJobs = useCallback(async () => {
-    try {
-      const response = await fetch(`${API_COURSE_JOBS}?limit=50&offset=0`, {
-        headers: { Authorization: "Bearer " + getAuthToken() },
-      });
-      const result = await response.json();
-      if (!response.ok || !result.success)
-        throw new Error(result.errors || result.error || "Could not load jobs");
-      const next = Array.isArray(result.data?.jobs) ? result.data.jobs : [];
-      setJobs(next);
-      setOffset(next.length);
-      setHasMore(!!result.data?.hasMore);
-      setJobsError("");
-    } catch (err) {
-      setJobsError(err.message || "Could not load jobs");
-    }
-  }, []);
-
-  const loadMore = useCallback(async () => {
-    if (loadingMore || !hasMore) return;
-    setLoadingMore(true);
-    try {
-      const response = await fetch(
-        `${API_COURSE_JOBS}?limit=50&offset=${offset}`,
-        {
-          headers: { Authorization: "Bearer " + getAuthToken() },
-        },
-      );
-      const result = await response.json();
-      if (!response.ok || !result.success)
-        throw new Error(result.errors || result.error || "Could not load jobs");
-      const next = Array.isArray(result.data?.jobs) ? result.data.jobs : [];
-      setJobs((current) => [...current, ...next]);
-      setOffset((current) => current + next.length);
-      setHasMore(!!result.data?.hasMore);
-    } catch (err) {
-      setJobsError(err.message || "Could not load more jobs");
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [loadingMore, hasMore, offset]);
-
-  const refreshStatuses = useCallback(async () => {
-    try {
-      const response = await fetch(`${API_COURSE_JOBS}?limit=50&offset=0`, {
-        headers: { Authorization: "Bearer " + getAuthToken() },
-      });
-      const result = await response.json();
-      if (!response.ok || !result.success) return;
-      const fresh = Array.isArray(result.data?.jobs) ? result.data.jobs : [];
-      const byKey = new Map(
-        fresh.map((job) => [`${job.type || "creation"}:${job.id}`, job]),
-      );
-      setJobs((current) =>
-        current.map(
-          (job) => byKey.get(`${job.type || "creation"}:${job.id}`) || job,
-        ),
-      );
-    } catch {
-      // Polling stays quiet on transient failures; the next tick retries.
-    }
-  }, []);
-
-  useEffect(() => {
-    loadJobs();
-    const timer = setInterval(refreshStatuses, 5000);
-    return () => clearInterval(timer);
-  }, [loadJobs, refreshStatuses]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -386,7 +310,6 @@ export const IntroSection = () => {
         type: "success",
         message: `${virtuals ? "Virtual" : "Course"} queued. You can safely leave this page.`,
       });
-      await loadJobs();
     } catch (err) {
       showToast({
         type: "danger",
@@ -418,12 +341,12 @@ export const IntroSection = () => {
               : "Describe the topic you want to learn about."}
       </p>
 
-      <div className='grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,25rem)]'>
+      <div className='grid grid-cols-1 items-start gap-6'>
         <div className='min-w-0 lg:rounded-2xl lg:border lg:border-dr-border lg:bg-dr-surface-light lg:p-6'>
           {books ? (
-            <BookQueueForm onQueued={loadJobs} />
+            <BookQueueForm onQueued={() => {}} />
           ) : audibles ? (
-            <AudibleCreateForm onQueued={loadJobs} />
+            <AudibleCreateForm />
           ) : (
             <>
               <form onSubmit={handleSubmit} className='flex flex-col gap-4'>
@@ -743,15 +666,6 @@ export const IntroSection = () => {
             </>
           )}
         </div>
-        <CreationQueue
-          jobs={jobs}
-          error={jobsError}
-          navigate={navigate}
-          onRefresh={loadJobs}
-          hasMore={hasMore}
-          loadingMore={loadingMore}
-          onLoadMore={loadMore}
-        />
       </div>
     </section>
   );

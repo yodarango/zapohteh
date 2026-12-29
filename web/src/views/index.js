@@ -1,5 +1,6 @@
 export { AuthVerifyView } from "./auth/verify/View";
 export { IndexView } from "./index/View";
+export { CreationQueueView } from "./creationQueue/View";
 export { AuthView } from "./auth/View";
 export { LearnView } from "./learn/View";
 export { AudioPlayerView } from "./learn/AudioPlayerView";

@@ -270,6 +270,7 @@ function ExcerptCard({ item, path, selected, busy, editable = false, draft, high
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const copyTimer = useRef(null);
   const colorStyle = noteColorStyle(item.highlightColor);
 
@@ -338,8 +339,11 @@ function ExcerptCard({ item, path, selected, busy, editable = false, draft, high
       <button type='button' disabled={busy || saving || editingComment} onClick={onEdit} aria-label='Edit excerpt' title='Edit excerpt' className='flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-inherit transition-colors hover:bg-black/10 disabled:opacity-40'><ion-icon name='create-outline' className='text-lg' aria-hidden='true' /></button>
       <button type='button' disabled={busy || saving || editingComment} onClick={onDelete} aria-label='Delete excerpt' title='Delete excerpt' className='flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-inherit transition-colors hover:bg-black/10 disabled:opacity-40'><ion-icon name='trash-outline' className='text-lg' aria-hidden='true' /></button>
     </header>
-    <blockquote className='research-content min-w-0 flex-1 break-words p-4 text-sm leading-6'><GardenText text={item.content} owner markdown breaks /></blockquote>
-    <footer className='border-t border-current/20 px-3 py-2'>
+    <div className='relative min-w-0 flex-1'>
+      <blockquote className={`research-content min-w-0 break-words p-4 pb-9 text-sm leading-6 ${expanded ? "" : "line-clamp-5"}`}><GardenText text={item.content} owner markdown breaks /></blockquote>
+      <button type='button' onClick={() => setExpanded((value) => !value)} aria-expanded={expanded} aria-label={expanded ? "Close footnotes" : "Open footnotes"} title={expanded ? "Close" : "Open"} className='absolute bottom-1.5 left-2 flex h-6 w-6 items-center justify-center rounded-full text-inherit opacity-60 transition-opacity hover:opacity-100'><ion-icon name={expanded ? "chevron-up-outline" : "chevron-down-outline"} className='text-base' aria-hidden='true' /></button>
+    </div>
+    {expanded && <footer className='border-t border-current/20 px-3 py-2'>
       {editingComment ? <div className='space-y-2'>
         <div className='flex items-center justify-end'>
           <NotePhotoButton onText={setComment} disabled={saving} iconOnly title='Add comment from photo' queueKey={`excerpt-comment-photo-${path}`} />
@@ -353,6 +357,6 @@ function ExcerptCard({ item, path, selected, busy, editable = false, draft, high
       </div>}
       {!editingComment && error && <p role='alert' className='text-sm font-medium'>{error}</p>}
       <GardenBacklinks type='book_excerpt' nativeId={item.id} onlyWhenReferenced />
-    </footer>
+    </footer>}
   </li>;
 }

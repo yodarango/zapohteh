@@ -4,6 +4,7 @@ import {
   AuthVerifyView,
   LearnView,
   CoursesView,
+  CreationQueueView,
   SubjectsView,
   OrganizationHighlightsView,
   MeView,
@@ -39,6 +40,7 @@ import {
   ROUTE_USERS_ME,
   ROUTE_USERS,
   ROUTE_CREATE,
+  ROUTE_CREATE_QUEUE,
   ROUTE_ORGANIZATION,
   ROUTE_ORGANIZATION_HIGHLIGHTS,
   ROUTE_SHARE,
@@ -76,6 +78,7 @@ const router = createBrowserRouter(
           <Route path={ROUTE_LIBRARY_SHELVES} element={<LibraryView />} />
           <Route path={`${ROUTE_LIBRARY}/:bookName`} element={<LibraryBookView />} />
           <Route path={ROUTE_CREATE} element={<IndexView />} />
+          <Route path={ROUTE_CREATE_QUEUE} element={<CreationQueueView />} />
           <Route path={`${ROUTE_CREATE}/:contentType`} element={<IndexView />} />
           <Route path={ROUTE_NOTIFICATIONS} element={<NotificationsView />} />
           <Route path={ROUTE_ORGANIZATION} element={<Navigate to={ROUTE_SUBJECTS} replace />} />

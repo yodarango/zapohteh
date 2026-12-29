@@ -2,6 +2,7 @@ export * from "./layers";
 
 export const ROUTE_HOME = "/";
 export const ROUTE_CREATE = "/create";
+export const ROUTE_CREATE_QUEUE = `${ROUTE_CREATE}/queue`;
 export const ROUTE_NOTIFICATIONS = "/notifications";
 export const ROUTE_AUTH = "/auth";
 export const ROUTE_AUTH_VERIFY = "/auth/verify";

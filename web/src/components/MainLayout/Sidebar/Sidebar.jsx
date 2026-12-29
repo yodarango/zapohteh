@@ -14,6 +14,7 @@ import {
   ROUTE_ORGANIZATION,
   ROUTE_SUBJECTS,
   ROUTE_ORGANIZATION_HIGHLIGHTS,
+  ROUTE_CREATE_QUEUE,
   ROUTE_USERS,
 } from "@constants";
 import { useAppContext } from "@views/context/appContextProvider";
@@ -36,6 +37,7 @@ const GENERAL = [
     { label: "Audibles", icon: "headset-outline", to: `${ROUTE_CREATE}/audibles` },
     { label: "Virtuals", icon: "albums-outline", to: `${ROUTE_CREATE}/virtuals` },
     { label: "Courses", icon: "school-outline", to: `${ROUTE_CREATE}/courses` },
+    { label: "Queue", icon: "list-outline", to: ROUTE_CREATE_QUEUE },
   ] },
   { label: "Organization", icon: "albums-outline", base: ROUTE_ORGANIZATION, children: [
     { label: "Subjects", icon: "git-branch-outline", to: ROUTE_SUBJECTS },
