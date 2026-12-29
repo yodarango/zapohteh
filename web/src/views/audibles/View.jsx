@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { API_BASE, API_GET_SUBJECTS, ROUTE_AUDIBLES, ROUTE_CREATE, ROUTE_CREATE_QUEUE } from "@constants";
-import { AuthorInput, CategoryTree, CompletionButton, ContentRating, ContentLinks, ContentCardBadge, ContentCardLinks, AudibleDuration, AudibleProgress, useContentCardLinks, SubjectTagMarquee, useContentSelection } from "@components/shared";
+import { AuthorInput, CategoryTree, CompletionButton, ContentRating, ContentLinks, ContentCardBadge, ContentCardLinks, AudibleDuration, AudibleProgress, SubjectTagMarquee, useContentSelection } from "@components/shared";
 import { Button, ConfirmationModal, FileInput, Input, Select, Switch, SwitchInfo, Tabs, TabItem, Tooltip } from "@ds";
 import { authHeaders, useGet } from "@utils";
 import { libraryRequest } from "../library/libraryApi";
@@ -29,7 +29,6 @@ async function audibleRequest(path = "", options = {}) {
 }
 
 export function AudiblesView() {
-  const linkGroups = useContentCardLinks();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -39,8 +38,17 @@ export function AudiblesView() {
   const selection = useContentSelection();
   const [activeTab, setActiveTab] = useState("all");
   const query = typeof filters.query === "string" ? filters.query : "";
-  const { data: subjectsData, error: subjectsError } = useGet({ url: API_GET_SUBJECTS });
+  const { data: subjectsData, loading: subjectsLoading, error: subjectsError, refetch: refetchSubjects } = useGet({ url: API_GET_SUBJECTS, avoidFirstFetch: true });
   const subjects = Array.isArray(subjectsData) ? subjectsData : [];
+  // Fetch subjects on demand: the first time the subject filter popup or the bulk
+  // subject picker needs them, instead of when the page first renders.
+  const ensureSubjects = useCallback(() => {
+    if (subjectsData || subjectsLoading) return;
+    refetchSubjects();
+  }, [subjectsData, subjectsLoading, refetchSubjects]);
+  useEffect(() => {
+    if (selection.selecting) ensureSubjects();
+  }, [selection.selecting, ensureSubjects]);
   const parsed = parseContentFilters(query);
   const sortClauses = parseContentSorts(parsed);
   const applyAudibleOptimistic = (item, change) => {
@@ -94,7 +102,7 @@ export function AudiblesView() {
   return <main className='mx-auto max-w-7xl p-5 sm:p-8'>
     <header className='mb-6 flex items-center gap-2'><h1 className='text-2xl font-bold text-dr-text'>Audibles</h1><Link to={`${ROUTE_CREATE}/audibles`} aria-label='Add audible' title='Add audible' className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light'><ion-icon name='add-outline' className='text-2xl' aria-hidden='true' /></Link>{selection.selecting && selection.selected.size > 0 && <BulkActions entity='audibles' items={selectedAudibles} subjects={subjects} onOptimisticChange={applyAudibleOptimistic} onComplete={() => selection.finish()} />}</header>
     <div className='mb-4'><ContentTabs label='Audible types' value={activeTab} onChange={setActiveTab} options={AUDIBLE_TABS} /></div>
-    <div className='mb-4'><ContentFilters label='Filter audibles' value={query} onChange={(value) => updateFilter("query", value)} subjects={subjects} allowSort selectionPhase={selection.phase} onCycleSelecting={() => selection.cycleSelecting(filteredItems.map((item) => item.id))} /></div>
+    <div className='mb-4'><ContentFilters label='Filter audibles' value={query} onChange={(value) => updateFilter("query", value)} subjects={subjects} subjectsLoading={subjectsLoading} onNeedSubjects={ensureSubjects} allowSort selectionPhase={selection.phase} onCycleSelecting={() => selection.cycleSelecting(filteredItems.map((item) => item.id))} /></div>
     <FilterSyncStatus error={filterError} retry={retryFilters} />
     {subjectsError && <p role='alert' className='mb-4 text-dr-danger'>Could not load subjects: {String(subjectsError)}</p>}
     {error && <p role='alert' className='mb-4 text-dr-danger'>{error}</p>}
@@ -102,7 +110,7 @@ export function AudiblesView() {
       {filteredItems.map((item) => <article key={item.id} data-select-id={item.id} className={selection.cardClass(item.id, "flex min-w-0 flex-col rounded-xl")}>
         <div className='relative aspect-square overflow-hidden rounded-xl bg-dr-accent-light'>
           <Link to={`${ROUTE_AUDIBLES}/${item.id}/audioplayer`} aria-label={`Play ${item.title}`} className='flex h-full w-full items-center justify-center text-dr-accent hover:bg-dr-accent/10'>{item.coverImagePath ? <img src={assetUrl(item.coverImagePath)} alt='' className='h-full w-full object-cover' /> : <ion-icon name='headset-outline' className='text-6xl' aria-hidden='true' />}</Link>
-          <CompletionButton kind='audible' id={item.id} className='absolute right-2 top-2 z-10' />
+          <CompletionButton kind='audible' id={item.id} initialCompleted={item.isRead} initialStarted={item.listeningStarted} className='absolute right-2 top-2 z-10' />
           <Link to={`${ROUTE_AUDIBLES}/${item.id}/edit`} aria-label={`Edit ${item.title}`} title='Edit audible' className='absolute right-14 top-2 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white text-dr-accent shadow-sm transition-colors hover:bg-dr-accent-light focus-visible:outline-2 focus-visible:outline-dr-accent'><ion-icon name='create-outline' className='text-xl' aria-hidden='true' /></Link>
           <ContentCardBadge label={item.materialType} className='right-2 top-14' />
         </div>
@@ -110,9 +118,9 @@ export function AudiblesView() {
         {item.authorReviewRequired ? <Link to={`${ROUTE_AUDIBLES}/${item.id}/edit`} className='mt-1 self-start rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900'>To review: add author</Link> : <p className='truncate text-sm text-dr-text-muted'>{item.author}</p>}
         <AudibleProgress id={item.id} positionSeconds={item.positionSeconds || 0} completed={!!item.isRead} />
         <SubjectTagMarquee subjects={(item.subjectIds || []).map((id) => subjects.find((entry) => entry.id === id)).filter(Boolean)} className='mt-2 text-sm' />
-        <ContentRating contentType='audible' contentId={item.id} label={`Your rating for ${item.title}`} />
+        <ContentRating contentType='audible' contentId={item.id} label={`Your rating for ${item.title}`} initialRating={item.rating} />
         <div className='mt-auto flex items-center justify-start gap-1 pt-2'>
-          <ContentCardLinks kind='audible' id={item.id} title={item.title} groups={linkGroups} />
+          <ContentCardLinks kind='audible' id={item.id} title={item.title} links={item.links} />
           <button type='button' className='flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-dr-danger shadow-none focus-visible:outline-2 focus-visible:outline-dr-danger' onClick={() => setDeleting(item)} aria-label={`Delete ${item.title}`} title={`Delete ${item.title}`}><ion-icon name='trash-outline' className='text-lg' aria-hidden='true' /></button>
           <AudibleDuration id={item.id} />
         </div>

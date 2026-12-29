@@ -1,5 +1,5 @@
-import { useState, useEffect, useMemo, useRef } from "react";
-import { ContentRating, CompletionButton, ContentCardBadge, ContentCardLinks, ContentDuration, ContentProgress, useContentCardLinks, SubjectTagMarquee, useContentSelection } from "@components/shared";
+import { useCallback, useState, useEffect, useMemo, useRef } from "react";
+import { ContentRating, CompletionButton, ContentCardBadge, ContentCardLinks, ContentDuration, ContentProgress, SubjectTagMarquee, useContentSelection } from "@components/shared";
 import { Link } from "react-router-dom";
 import {
   Loading,
@@ -78,7 +78,7 @@ const ReadingProgress = ({ course, completed }) => {
  * own shared courses carry a small people marker.
  * *************************************************************************************************
  */
-const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, linkGroups, selection }) => {
+const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, selection }) => {
   const [completed, setCompleted] = useState(course.isRead ?? false);
   const selectId = String(course.databaseId || course.id);
   // eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape.
@@ -173,7 +173,7 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, linkGroups
 
     <div className='mt-auto flex items-center justify-start gap-1'>
       {/* eslint-disable-next-line react/prop-types -- CourseCard follows the existing untyped course shape. */}
-      <ContentCardLinks kind={isVirtualSource(course.source) ? "virtual" : "course"} id={course.databaseId} title={course.name} groups={linkGroups} includeLinked={course.role !== "collaborator"} />
+      <ContentCardLinks kind={isVirtualSource(course.source) ? "virtual" : "course"} id={course.databaseId} title={course.name} links={course.links} includeLinked={course.role !== "collaborator"} />
       {onLeave ? (
         <Button
           onClick={(e) => {
@@ -215,15 +215,29 @@ const CourseCard = ({ course, index, onDelete, onLeave, sharedMarker, linkGroups
  */
 export const CoursesView = ({ virtuals = false }) => {
   const { showToast } = useAppContext();
-  const linkGroups = useContentCardLinks();
   const library = virtuals ? "virtuals" : "courses";
   const createLabel = virtuals ? "Import a Virtual" : "Create a course";
   const { values: filters, update: updateFilter, ready: filtersReady, error: filterError, retry: retryFilters } = useContentFilters(library, { query: "", sortBy: virtuals ? "created" : "lastRead" });
   const selection = useContentSelection();
   const query = typeof filters.query === "string" ? filters.query : "";
 
-  const { data: subjectsData } = useGet({ url: API_GET_SUBJECTS });
+  const {
+    data: subjectsData,
+    loading: subjectsLoading,
+    refetch: refetchSubjects,
+  } = useGet({ url: API_GET_SUBJECTS, avoidFirstFetch: true });
   const subjects = useMemo(() => subjectsData || [], [subjectsData]);
+
+  // Fetch subjects on demand: the first time the subject filter popup or the bulk
+  // subject picker needs them, instead of when the page first renders.
+  const ensureSubjects = useCallback(() => {
+    if (subjectsData || subjectsLoading) return;
+    refetchSubjects();
+  }, [subjectsData, subjectsLoading, refetchSubjects]);
+
+  useEffect(() => {
+    if (selection.selecting) ensureSubjects();
+  }, [selection.selecting, ensureSubjects]);
 
   const searchUrl = `${API_GET_COURSES}?library=${library}`;
 
@@ -429,7 +443,7 @@ export const CoursesView = ({ virtuals = false }) => {
       </div>
 
       <div className='mb-6'><ContentTabs label={virtuals ? "Virtual categories" : "Course visibility"} value={activeTab} onChange={setActiveTab} options={[{ value: "all", label: "All", icon: "grid-outline" }, ...(virtuals ? VIRTUAL_MATERIAL_TYPES.map((type) => ({ value: type, label: type[0].toUpperCase() + type.slice(1), icon: VIRTUAL_TAB_ICONS[type] })) : []), { value: "shared", label: "Shared", icon: "people-outline" }]} /></div>
-      <div className='mb-4'><ContentFilters label={virtuals ? "Filter virtuals" : "Filter courses"} value={query} onChange={(value) => updateFilter("query", value)} allowSort subjects={subjects} selectionPhase={selection.phase} onCycleSelecting={() => selection.cycleSelecting((activeTab === "shared" ? filteredShared : sortedCourses).map((course) => course.databaseId || course.id))} /></div>
+      <div className='mb-4'><ContentFilters label={virtuals ? "Filter virtuals" : "Filter courses"} value={query} onChange={(value) => updateFilter("query", value)} allowSort subjects={subjects} subjectsLoading={subjectsLoading} onNeedSubjects={ensureSubjects} selectionPhase={selection.phase} onCycleSelecting={() => selection.cycleSelecting((activeTab === "shared" ? filteredShared : sortedCourses).map((course) => course.databaseId || course.id))} /></div>
       <FilterSyncStatus error={filterError} retry={retryFilters} />
 
       {activeTab === "shared" && (
@@ -453,7 +467,6 @@ export const CoursesView = ({ virtuals = false }) => {
                   key={`${course.role || "owner"}-${course.id}`}
                   course={course}
                   index={index}
-                  linkGroups={linkGroups}
                   selection={selection}
                   sharedMarker={course.role === "owner"}
                   onDelete={
@@ -492,7 +505,6 @@ export const CoursesView = ({ virtuals = false }) => {
               key={course.id}
               course={course}
               index={index}
-              linkGroups={linkGroups}
               selection={selection}
               onDelete={(c) => setCourseToDelete(c)}
             />

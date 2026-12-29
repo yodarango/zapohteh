@@ -62,6 +62,49 @@ func ContentLinkGroupsHandler(w http.ResponseWriter, r *http.Request) {
 	sendJobResponse(w, 200, groups, "")
 }
 
+// audibleLinkedFormats returns the book, course, and virtual items linked to
+// each audible in audibleIDs, keyed by audible id. The audible itself is
+// intentionally omitted so card links show only the other formats.
+func audibleLinkedFormats(r *http.Request, audibleIDs []int64) (map[int64][]contentLinkOption, error) {
+	out := make(map[int64][]contentLinkOption, len(audibleIDs))
+	if len(audibleIDs) == 0 {
+		return out, nil
+	}
+	args := make([]any, 0, len(audibleIDs)+1)
+	args = append(args, libraryUser(r))
+	for _, id := range audibleIDs {
+		args = append(args, id)
+	}
+	rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT l.audible_id, b.id, b.title, c.id, c.title, v.id, v.title
+		FROM content_links l
+		LEFT JOIN books b ON b.id=l.book_id AND b.user_id=l.user_id AND b.review_required=0
+		LEFT JOIN courses c ON c.id=l.course_id AND c.user_id=l.user_id AND c.review_required=0 AND c.source NOT IN ('doc','web')
+		LEFT JOIN courses v ON v.id=l.virtual_id AND v.user_id=l.user_id AND v.review_required=0 AND v.source IN ('doc','web')
+		WHERE l.user_id=? AND l.audible_id IN (`+libraryPlaceholders(len(audibleIDs))+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var audibleID int64
+		var ids [3]sql.NullInt64
+		var titles [3]sql.NullString
+		if err := rows.Scan(&audibleID, &ids[0], &titles[0], &ids[1], &titles[1], &ids[2], &titles[2]); err != nil {
+			return nil, err
+		}
+		options := []contentLinkOption{}
+		for i, kind := range []string{"book", "course", "virtual"} {
+			if ids[i].Valid && titles[i].Valid {
+				options = append(options, contentLinkOption{ID: ids[i].Int64, Kind: kind, Title: titles[i].String})
+			}
+		}
+		if len(options) > 0 {
+			out[audibleID] = options
+		}
+	}
+	return out, rows.Err()
+}
+
 func linkColumn(kind string) string {
 	switch kind {
 	case "book":

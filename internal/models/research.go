@@ -128,6 +128,15 @@ func (r *Research) contentInstructions() string {
 	return fmt.Sprintf("Write the response in %s. %s", lang, style)
 }
 
+// ContentLink identifies a linked content format for card navigation. It mirrors
+// the API's contentLinkOption shape so every list endpoint returns the same
+// {id, kind, title} objects.
+type ContentLink struct {
+	ID    int64  `json:"id"`
+	Kind  string `json:"kind"`
+	Title string `json:"title"`
+}
+
 // Course represents a researched topic. ID is its sanitized title (used in the
 // learn route) and Name is its Title Case version.
 type Course struct {
@@ -156,6 +165,8 @@ type Course struct {
 	ReadingStarted       bool       `json:"readingStarted"`
 	// Rating is the current user's personal star rating (nil when unrated).
 	Rating *float64 `json:"rating"`
+	// Links lists the other content formats linked to this item for card navigation.
+	Links []ContentLink `json:"links"`
 	// Role is set only by ListSharedCourses: "owner" for the caller's own shared
 	// courses, "collaborator" for courses shared with the caller.
 	Role string `json:"role,omitempty"`
@@ -424,6 +435,18 @@ func ListCourses(userId uint) ([]Course, error) {
 		}
 	}
 
+	links, err := courseLinkGroups(userId)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load course links: %w", err)
+	}
+	for i := range courses {
+		if group, ok := links[courses[i].DatabaseID]; ok {
+			courses[i].Links = group
+		} else {
+			courses[i].Links = []ContentLink{}
+		}
+	}
+
 	return courses, nil
 }
 
@@ -450,6 +473,56 @@ func courseRatings(userId uint) (map[int64]float64, error) {
 			return nil, err
 		}
 		out[courseID] = rating
+	}
+	return out, rows.Err()
+}
+
+// courseLinkGroups returns the other content formats linked to each of the
+// caller's courses and virtuals, keyed by the course's numeric database id. The
+// item itself is omitted so card links show only the other formats in the group.
+func courseLinkGroups(userId uint) (map[int64][]ContentLink, error) {
+	out := make(map[int64][]ContentLink)
+	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
+		return out, nil
+	}
+	rows, err := ModelsRepo.DB.Conn.Query(`
+		SELECT b.id,b.title,c.id,c.title,v.id,v.title,a.id,a.title
+		FROM content_links l
+		LEFT JOIN books b ON b.id=l.book_id AND b.user_id=l.user_id AND b.review_required=0
+		LEFT JOIN courses c ON c.id=l.course_id AND c.user_id=l.user_id AND c.review_required=0 AND c.source NOT IN ('doc','web')
+		LEFT JOIN courses v ON v.id=l.virtual_id AND v.user_id=l.user_id AND v.review_required=0 AND v.source IN ('doc','web')
+		LEFT JOIN audibles a ON a.id=l.audible_id AND a.user_id=l.user_id
+		WHERE l.user_id=?`, userId)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	kinds := []string{"book", "course", "virtual", "audible"}
+	for rows.Next() {
+		var ids [4]sql.NullInt64
+		var titles [4]sql.NullString
+		if err := rows.Scan(&ids[0], &titles[0], &ids[1], &titles[1], &ids[2], &titles[2], &ids[3], &titles[3]); err != nil {
+			return nil, err
+		}
+		group := make([]ContentLink, 0, 3)
+		for i, kind := range kinds {
+			if ids[i].Valid && titles[i].Valid {
+				group = append(group, ContentLink{ID: ids[i].Int64, Kind: kind, Title: titles[i].String})
+			}
+		}
+		// Attach the group (minus itself) to the course and virtual members.
+		for i := 1; i <= 2; i++ {
+			if !ids[i].Valid {
+				continue
+			}
+			links := make([]ContentLink, 0, len(group)-1)
+			for _, item := range group {
+				if item.Kind != kinds[i] {
+					links = append(links, item)
+				}
+			}
+			out[ids[i].Int64] = links
+		}
 	}
 	return out, rows.Err()
 }
