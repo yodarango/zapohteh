@@ -189,7 +189,7 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
         )}
       </nav>
 
-      {studyMatch && (
+      {studyMatch && !mobile && (
         <div className='border-t border-dr-border px-3 py-3'>
           <button
             type='button'
