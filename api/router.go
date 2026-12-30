@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 
 	"zapohteh/constants"
 	"zapohteh/internal/garden"
+	"zapohteh/internal/imagecompression"
 	"zapohteh/internal/lib"
 	"zapohteh/internal/logger"
 	"zapohteh/internal/models"
@@ -161,6 +163,7 @@ func Router() http.Handler {
 	mux.HandleFunc(constants.ROUTE_PUT_HIGHLIGHTS, models.Authenticate(PutHighlight))
 	mux.HandleFunc(constants.ROUTE_DELETE_HIGHLIGHTS, models.Authenticate(DeleteHighlight))
 	mux.HandleFunc(constants.ROUTE_POST_COURSE_COVER_IMAGE, models.Authenticate(CreateCourseCoverImage))
+	mux.HandleFunc(constants.ROUTE_POST_COURSE_COVER_UPLOAD, models.Authenticate(UploadCourseCover))
 	mux.HandleFunc(constants.ROUTE_POST_CHAPTER_IMAGE, models.Authenticate(ChapterImage))
 	mux.HandleFunc(constants.ROUTE_GET_READING_PROGRESS, models.Authenticate(ReadingProgressHandler))
 	mux.HandleFunc(constants.ROUTE_GET_SUBJECTS, models.Authenticate(SubjectsHandler))
@@ -1353,6 +1356,76 @@ func CreateCourseCoverImage(w http.ResponseWriter, r *http.Request) {
 	httpResponse.Success = true
 	httpResponse.Error = nil
 	httpResponse.Send(w)
+}
+
+/************************************************************************
+* Stores an uploaded image as the cover for an existing course. The image
+* is compressed, written into the course images folder with a unique prefix,
+* and set as the active cover, mirroring the book cover upload flow.
+*********************************************************************/
+func UploadCourseCover(w http.ResponseWriter, r *http.Request) {
+	var httpResponse models.HttpResponse
+
+	authUser, ok := r.Context().Value(constants.USER_CONTEXT_AUTH_KEY).(*models.AuthUser)
+	if !ok {
+		httpResponse.Error = "Authentication required"
+		httpResponse.Success = false
+		httpResponse.Data = nil
+		httpResponse.Send(w)
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, 11<<20)
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		if r.MultipartForm != nil {
+			r.MultipartForm.RemoveAll()
+		}
+		sendJobResponse(w, 413, nil, "Upload one image up to 10 MB")
+		return
+	}
+	defer r.MultipartForm.RemoveAll()
+
+	topic := strings.TrimSpace(r.FormValue("topic"))
+	if topic == "" {
+		sendJobResponse(w, 400, nil, "topic is required")
+		return
+	}
+
+	file, _, err := r.FormFile("file")
+	if err != nil {
+		sendJobResponse(w, 400, nil, "Choose a cover image")
+		return
+	}
+	defer file.Close()
+
+	data, err := io.ReadAll(io.LimitReader(file, (10<<20)+1))
+	if err != nil {
+		sendJobResponse(w, 400, nil, "Could not read image")
+		return
+	}
+
+	_, ext, err := validateLibraryImage(data)
+	if err != nil {
+		sendJobResponse(w, 400, nil, err.Error())
+		return
+	}
+
+	data, _, _, err = imagecompression.Process(r.Context(), data, ext, "cover")
+	if err != nil {
+		sendJobResponse(w, 502, nil, "Could not compress cover image: "+err.Error())
+		return
+	}
+
+	coverPath, err := models.SaveCourseCoverUpload(authUser.Id, topic, data)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not store cover image: "+err.Error())
+		return
+	}
+
+	sendJobResponse(w, 201, map[string]interface{}{
+		"topic":          topic,
+		"coverImagePath": coverPath,
+	}, "")
 }
 
 /************************************************************************

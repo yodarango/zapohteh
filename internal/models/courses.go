@@ -658,6 +658,35 @@ func SetCoverImagePath(userId uint, title, coverPath string) error {
 	return courseUpsert(userId, title, query, userId, title, coverPath)
 }
 
+// SaveCourseCoverUpload writes an already-compressed cover image into the course's
+// images folder, then stores its web path as the active cover. It mirrors the file
+// naming used by generated covers so uploaded covers appear alongside them in the
+// image picker.
+func SaveCourseCoverUpload(userId uint, title string, data []byte) (string, error) {
+	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
+		return "", fmt.Errorf("database is not available")
+	}
+
+	imagesDir := utils.CourseImageDir(userId, title)
+	if err := os.MkdirAll(imagesDir, 0755); err != nil {
+		return "", fmt.Errorf("failed to create images folder: %w", err)
+	}
+
+	prefix := nextImagePrefix(imagesDir)
+	fileName := fmt.Sprintf("%d-cover.webp", prefix)
+	imagePath := filepath.Join(imagesDir, fileName)
+	if err := os.WriteFile(imagePath, data, 0644); err != nil {
+		return "", fmt.Errorf("failed to write cover image file: %w", err)
+	}
+
+	webPath := webDataPath(imagePath)
+	if err := SetCoverImagePath(userId, title, webPath); err != nil {
+		return "", fmt.Errorf("failed to save cover image path: %w", err)
+	}
+
+	return webPath, nil
+}
+
 // updateFolderReferences replaces an old encoded folder name with a new one in all
 // markdown files under the given folder.
 func updateFolderReferences(folder, oldEncoded, newEncoded string) error {

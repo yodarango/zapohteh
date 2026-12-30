@@ -1,29 +1,144 @@
 /* eslint-disable react/prop-types */
-import { useEffect, useState } from "react";
-import { Button, Input, Modal, Select } from "@ds";
+import { useRef, useState } from "react";
+import { Autocomplete, Button, Input, Modal, Select, Thumbnail } from "@ds";
 import { AuthorInput, CategoryTree, ContentLinks } from "@components/shared";
 import {
-  API_GET_COURSE_IMAGES,
+  API_POST_COURSE_COVER_IMAGE,
+  API_POST_COURSE_COVER_UPLOAD,
   API_PUT_COURSE,
-  API_PUT_COURSE_COVER,
   isVirtualSource,
   VIRTUAL_MATERIAL_TYPES,
 } from "@constants";
 import { authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 
-const LANGUAGE_OPTIONS = [
-  { value: "", label: "Select language" },
-  { value: "english", label: "English" },
-  { value: "spanish", label: "Spanish" },
-  { value: "italian", label: "Italian" },
-  { value: "german", label: "German" },
-  { value: "koine greek", label: "Koine Greek" },
-];
+const LANGUAGES = ["English", "Italian", "Spanish", "German"];
 
-// Owner edit dialog for a course or Virtual, opened in place from the courses /
-// virtuals grid. It mirrors the edit modal shown on the lesson page so both
-// surfaces stay in sync.
+const iconButton =
+  "flex h-9 w-9 items-center justify-center rounded-lg border border-dr-border bg-dr-surface text-dr-accent shadow-sm disabled:opacity-50";
+
+// Course/virtual cover editor: shows the current cover with in-thumbnail upload
+// and regenerate buttons, mirroring the book cover editor.
+function CourseCoverEditor({ topic, title, coverImage, onCoverChange, disabled }) {
+  const { showToast } = useAppContext();
+  const fileRef = useRef(null);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+
+  const upload = async (file) => {
+    if (!file) return;
+    if (!["image/jpeg", "image/png"].includes(file.type) || !file.size) {
+      setError("Choose a nonempty JPEG or PNG image.");
+      return;
+    }
+    setBusy("Uploading cover…");
+    setError("");
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      body.append("topic", topic);
+      const res = await fetch(API_POST_COURSE_COVER_UPLOAD, {
+        method: "POST",
+        headers: authHeaders(null),
+        body,
+      });
+      const result = await res.json();
+      if (!res.ok || !result.success) {
+        throw new Error(result.errors || result.error || "Could not upload cover image");
+      }
+      onCoverChange(result.data?.coverImagePath || "");
+      showToast({ type: "success", message: "Cover image updated" });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const regenerate = async () => {
+    if (busy) return;
+    setBusy("Regenerating cover…");
+    setError("");
+    try {
+      const res = await fetch(API_POST_COURSE_COVER_IMAGE, {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ topic }),
+      });
+      const result = await res.json();
+      if (!res.ok || result.error) {
+        throw new Error(result.error || "Failed to create cover image");
+      }
+      onCoverChange(result.data?.coverImagePath || "");
+      showToast({ type: "success", message: "Cover image recreated" });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  return (
+    <div className='flex w-full justify-center'>
+      <div className='relative w-fit'>
+        {coverImage ? (
+          <Thumbnail
+            src={coverImage}
+            alt={title}
+            className='h-44 w-full min-w-[200px] max-w-[280px] rounded-xl'
+          />
+        ) : (
+          <div className='flex h-44 w-full min-w-[200px] max-w-[280px] items-center justify-center rounded-xl bg-dr-surface-light'>
+            <ion-icon name='book-outline' className='text-5xl text-dr-text-muted' aria-hidden='true' />
+          </div>
+        )}
+        {!disabled && (
+          <>
+            <input
+              ref={fileRef}
+              type='file'
+              accept='image/jpeg,image/png'
+              className='hidden'
+              onChange={(event) => {
+                upload(event.target.files?.[0]);
+                event.target.value = "";
+              }}
+            />
+            <div className='absolute right-2 top-2 flex gap-1'>
+              <button
+                type='button'
+                onClick={() => fileRef.current?.click()}
+                disabled={!!busy}
+                aria-label='Upload course cover'
+                title='Upload course cover'
+                className={iconButton}
+              >
+                <ion-icon name='cloud-upload-outline' className='text-xl' aria-hidden='true' />
+              </button>
+              <button
+                type='button'
+                onClick={regenerate}
+                disabled={!!busy}
+                aria-label='Regenerate course cover'
+                title='Regenerate course cover'
+                className={iconButton}
+              >
+                <ion-icon
+                  name={busy === "Regenerating cover…" ? "sync-outline" : "refresh-outline"}
+                  className={busy === "Regenerating cover…" ? "animate-spin text-xl" : "text-xl"}
+                  aria-hidden='true'
+                />
+              </button>
+            </div>
+          </>
+        )}
+        {busy && <p role='status' className='mt-1 text-xs text-dr-text-muted'>{busy}</p>}
+        {error && <p role='alert' className='mt-1 text-xs text-dr-danger'>{error}</p>}
+      </div>
+    </div>
+  );
+}
+
 export function CourseEditModal({ course, subjects = [], onClose, onSaved }) {
   const { showToast } = useAppContext();
   const isVirtual = isVirtualSource(course.source);
@@ -37,24 +152,7 @@ export function CourseEditModal({ course, subjects = [], onClose, onSaved }) {
     () => new Set((course.subjects || []).map((subject) => subject.id)),
   );
   const [coverImage, setCoverImage] = useState(course.coverImagePath || "");
-  const [courseImages, setCourseImages] = useState([]);
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch(`${API_GET_COURSE_IMAGES}?topic=${encodeURIComponent(topic)}`, {
-      headers: authHeaders(),
-      signal: controller.signal,
-    })
-      .then((res) => res.json())
-      .then((result) => {
-        if (result.data?.images) setCourseImages(result.data.images);
-      })
-      .catch(() => {
-        // Ignore image loading errors; the thumbnail picker simply stays hidden.
-      });
-    return () => controller.abort();
-  }, [topic]);
 
   const save = async () => {
     const trimmed = title.trim();
@@ -76,9 +174,7 @@ export function CourseEditModal({ course, subjects = [], onClose, onSaved }) {
           body: JSON.stringify({
             title: trimmed,
             language,
-            ...(isVirtual
-              ? { materialType, author: author.trim() }
-              : {}),
+            ...(isVirtual ? { materialType, author: author.trim() } : {}),
             subjectIds: Array.from(subjectIds),
           }),
         },
@@ -86,18 +182,6 @@ export function CourseEditModal({ course, subjects = [], onClose, onSaved }) {
       const result = await response.json();
       if (!response.ok || result.error) {
         throw new Error(result.error || "Failed to update");
-      }
-
-      if (coverImage && coverImage !== course.coverImagePath) {
-        const coverRes = await fetch(API_PUT_COURSE_COVER, {
-          method: "PUT",
-          headers: authHeaders(),
-          body: JSON.stringify({ topic, coverImagePath: coverImage }),
-        });
-        const coverResult = await coverRes.json();
-        if (!coverRes.ok || coverResult.error) {
-          throw new Error(coverResult.error || "Failed to update cover image");
-        }
       }
 
       showToast({
@@ -118,6 +202,14 @@ export function CourseEditModal({ course, subjects = [], onClose, onSaved }) {
   return (
     <Modal open onClose={onClose} title={isVirtual ? "Edit Virtual" : "Edit course"}>
       <div className='flex flex-col gap-4'>
+        <CourseCoverEditor
+          topic={topic}
+          title={title}
+          coverImage={coverImage}
+          onCoverChange={setCoverImage}
+          disabled={saving}
+        />
+
         <div>
           <label className='mb-1 block text-sm font-medium text-dr-text'>
             Title
@@ -128,6 +220,7 @@ export function CourseEditModal({ course, subjects = [], onClose, onSaved }) {
             placeholder='Course title'
           />
         </div>
+
         {isVirtual && (
           <label className='block space-y-1'>
             <span className='text-sm font-medium text-dr-text'>Author</span>
@@ -154,21 +247,21 @@ export function CourseEditModal({ course, subjects = [], onClose, onSaved }) {
             }))}
           />
         )}
+
         <ContentLinks
           kind={isVirtual ? "virtual" : "course"}
           id={topic}
           byTitle
         />
-        <div>
-          <label className='mb-1 block text-sm font-medium text-dr-text'>
-            Language
-          </label>
-          <Select
-            value={language}
-            onChange={setLanguage}
-            options={LANGUAGE_OPTIONS}
-          />
-        </div>
+
+        <Autocomplete
+          label='Language'
+          value={language}
+          onChange={setLanguage}
+          options={LANGUAGES.map((option) => ({ value: option, label: option }))}
+          placeholder='Search or choose a language'
+        />
+
         <div>
           <label className='mb-1 block text-sm font-medium text-dr-text'>
             Subjects
@@ -186,41 +279,7 @@ export function CourseEditModal({ course, subjects = [], onClose, onSaved }) {
             }
           />
         </div>
-        {courseImages.length > 0 && (
-          <div>
-            <label className='mb-1 block text-sm font-medium text-dr-text'>
-              Thumbnail
-            </label>
-            <div className='grid grid-cols-3 gap-2'>
-              {courseImages.map((image) => {
-                const selected = coverImage === image;
-                return (
-                  <button
-                    key={image}
-                    type='button'
-                    onClick={() => setCoverImage(image)}
-                    className={`relative overflow-hidden rounded-xl border-2 transition-all ${
-                      selected
-                        ? "border-dr-accent"
-                        : "border-transparent hover:border-dr-border"
-                    }`}
-                  >
-                    <img
-                      src={image}
-                      alt='Course thumbnail option'
-                      className='aspect-square w-full object-cover'
-                    />
-                    {selected && (
-                      <div className='absolute right-1 top-1 rounded-full bg-dr-accent p-1 text-white'>
-                        <ion-icon name='checkmark-outline' />
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+
         <div className='flex justify-end gap-2'>
           <Button secondary onClick={onClose} disabled={saving}>
             Cancel

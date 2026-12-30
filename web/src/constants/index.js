@@ -59,6 +59,7 @@ export const API_POST_HIGHLIGHTS = API_BASE + "/highlights";
 export const API_PUT_HIGHLIGHTS = API_BASE + "/highlights";
 export const API_DELETE_HIGHLIGHTS = API_BASE + "/highlights";
 export const API_POST_COURSE_COVER_IMAGE = API_BASE + "/course-cover-image";
+export const API_POST_COURSE_COVER_UPLOAD = API_BASE + "/course-cover-upload";
 export const API_POST_CHAPTER_IMAGE = API_BASE + "/chapter-image";
 export const API_GET_READING_PROGRESS = API_BASE + "/reading-progress";
 export const API_POST_READING_PROGRESS = API_BASE + "/reading-progress";
