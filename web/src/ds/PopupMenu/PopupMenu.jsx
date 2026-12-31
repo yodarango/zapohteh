@@ -1,6 +1,6 @@
 /* eslint-disable react/prop-types */
 import React, { useState, useRef, useEffect, useCallback } from "react";
-import { Portal } from "@ds";
+import { Portal } from "../Portal/Portal";
 import { getLayerZIndex } from "@constants";
 
 export const PopupMenu = ({

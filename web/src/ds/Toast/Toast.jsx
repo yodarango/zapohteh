@@ -1,6 +1,6 @@
 import React, { useEffect } from "react";
 import { createPortal } from "react-dom";
-import { If } from "@ds";
+import { If } from "../utils/If";
 import { getLayerZIndex } from "@constants";
 import { playToastSound } from "@utils";
 

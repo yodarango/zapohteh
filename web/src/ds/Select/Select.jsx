@@ -1,4 +1,4 @@
-import { Portal } from "@ds";
+import { Portal } from "../Portal/Portal";
 import { getLayerZIndex } from "@constants";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 

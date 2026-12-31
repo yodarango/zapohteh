@@ -1,21 +1,31 @@
 /* eslint-disable react/prop-types */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Input } from "@ds";
+import { useAppContext } from "@views/context/appContextProvider";
 
 const MAX_PAGE = 1000000;
+const SAVE_DEBOUNCE_MS = 3000;
 
 // A string input keeps the custom ds/Input component in play while `inputMode`
-// brings up the numeric keypad on mobile instead of the full keyboard.
+// brings up the numeric keypad on mobile instead of the full keyboard. The page
+// is shown as a read-only "a / b" label until it is clicked, then edited inline
+// and saved automatically after a short debounce.
 export function BookProgressEditor({ currentPage, totalPages, onChange }) {
+  const { showToast } = useAppContext();
   const total = Number(totalPages) > 0 ? Math.min(Number(totalPages), MAX_PAGE) : null;
+  const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(() => String(currentPage ?? 0));
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const timer = useRef(null);
+  const commitRef = useRef(null);
 
   const current = Number(currentPage) || 0;
   const percent =
     total != null && total > 0
       ? Math.max(0, Math.min(100, Math.round((current / total) * 100)))
       : 0;
+  const label = total != null ? `${current} / ${total}` : String(current);
 
   // Keep the field in sync when the surrounding draft or server record changes.
   useEffect(() => {
@@ -23,29 +33,70 @@ export function BookProgressEditor({ currentPage, totalPages, onChange }) {
     setError("");
   }, [currentPage, total]);
 
-  const commit = () => {
-    const trimmed = value.trim();
-    if (trimmed === "") {
-      setValue(String(currentPage ?? 0));
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const commit = useCallback(
+    async (raw) => {
+      clearTimeout(timer.current);
+      const trimmed = String(raw ?? "").trim();
+      if (trimmed === "") {
+        setValue(String(currentPage ?? 0));
+        setError("");
+        setEditing(false);
+        return;
+      }
+      if (!/^\d+$/.test(trimmed)) {
+        setError("Enter the page number using digits only.");
+        return;
+      }
+      let page = Number(trimmed);
+      if (page > MAX_PAGE) page = total != null ? Math.min(total, MAX_PAGE) : MAX_PAGE;
+      if (total != null && page > total) page = total;
+      setValue(String(page));
       setError("");
-      return;
-    }
-    if (!/^\d+$/.test(trimmed)) {
-      setError("Enter the page number using digits only.");
-      return;
-    }
-    let page = Number(trimmed);
-    if (page > MAX_PAGE) page = total != null ? Math.min(total, MAX_PAGE) : MAX_PAGE;
-    if (total != null && page > total) page = total;
-    setValue(String(page));
-    setError("");
-    if (page === (Number(currentPage) || 0)) return;
-    onChange({ currentPage: page, totalPages: total });
-  };
+      if (page === (Number(currentPage) || 0)) {
+        setEditing(false);
+        return;
+      }
+      setSaving(true);
+      try {
+        const result = await onChange({ currentPage: page, totalPages: total });
+        if (result?.ok) {
+          showToast({ type: "success", message: "Reading progress saved." });
+        } else {
+          setValue(String(currentPage ?? 0));
+          showToast({
+            type: "danger",
+            message: result?.message || "Could not save reading progress.",
+          });
+        }
+      } catch (err) {
+        setValue(String(currentPage ?? 0));
+        showToast({
+          type: "danger",
+          message: err?.message || "Could not save reading progress.",
+        });
+      } finally {
+        setSaving(false);
+        setEditing(false);
+      }
+    },
+    [currentPage, total, onChange, showToast],
+  );
+
+  commitRef.current = commit;
 
   const handleChange = (event) => {
-    setValue(event.target.value.replace(/\D/g, "").slice(0, 7));
+    const next = event.target.value.replace(/\D/g, "").slice(0, 7);
+    setValue(next);
     setError("");
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => commitRef.current(next), SAVE_DEBOUNCE_MS);
+  };
+
+  const startEdit = () => {
+    if (editing || saving) return;
+    setEditing(true);
   };
 
   return (
@@ -64,25 +115,54 @@ export function BookProgressEditor({ currentPage, totalPages, onChange }) {
             style={{ width: `${percent}%` }}
           />
         </div>
-        <div className='w-32 shrink-0'>
-          <Input
-            type='text'
-            inputMode='numeric'
-            pattern='[0-9]*'
-            autoComplete='off'
-            maxLength={7}
-            value={value}
-            onChange={handleChange}
-            onBlur={commit}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                commit();
-              }
-            }}
-            aria-label='Current page'
-            className='text-center'
-          />
+        <div className='flex shrink-0 items-center gap-1'>
+          {saving && (
+            <ion-icon
+              name='sync-outline'
+              className='animate-spin text-lg text-dr-accent'
+              aria-hidden='true'
+            />
+          )}
+          <div className='w-32'>
+            {editing ? (
+              <Input
+                type='text'
+                inputMode='numeric'
+                pattern='[0-9]*'
+                autoComplete='off'
+                autoFocus
+                maxLength={7}
+                value={value}
+                onChange={handleChange}
+                disabled={saving}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    clearTimeout(timer.current);
+                    commitRef.current(value);
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    clearTimeout(timer.current);
+                    setValue(String(currentPage ?? 0));
+                    setError("");
+                    setEditing(false);
+                  }
+                }}
+                aria-label='Current page'
+                className='text-center'
+              />
+            ) : (
+              <button
+                type='button'
+                onClick={startEdit}
+                aria-label={`Reading progress ${current} of ${total ?? "unknown"} pages. Click to edit`}
+                title='Edit current page'
+                className='w-full rounded-xl border border-dr-border bg-dr-surface px-4 py-3 text-center tabular-nums text-dr-text outline-none transition-colors hover:border-dr-accent hover:text-dr-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent'
+              >
+                {label}
+              </button>
+            )}
+          </div>
         </div>
       </div>
       {error && (

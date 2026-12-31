@@ -1,4 +1,5 @@
-import { Loading, IfElse } from "@ds";
+import { Loading } from "../Loading";
+import { IfElse } from "../utils/IfElse";
 import React from "react";
 
 export const Button = (props) => {

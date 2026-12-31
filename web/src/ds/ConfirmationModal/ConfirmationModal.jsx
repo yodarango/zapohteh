@@ -1,4 +1,5 @@
-import { Button, Portal } from "@ds";
+import { Button } from "../Button/Button";
+import { Portal } from "../Portal/Portal";
 import { getLayerZIndex } from "@constants";
 
 export const ConfirmationModal = ({

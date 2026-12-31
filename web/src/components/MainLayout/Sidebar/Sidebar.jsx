@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useMatch } from "react-router-dom";
 import {
   ROUTE_CREATE,
   ROUTE_COURSES,
+  ROUTE_HOME,
   ROUTE_LEARN,
   ROUTE_VIRTUALS,
   ROUTE_AUDIBLES,
@@ -114,11 +115,19 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
     <>
       {/* Brand and mobile drawer close button */}
       <div className={`flex items-center ${mobile ? `justify-between py-4 ${compact ? "px-1" : "px-5"}` : `py-5 ${compact ? "justify-center px-2" : "px-5"}`}`}>
-        <img
-          src={zapohtehLogo}
-          alt='Logo'
-          className={`${mobile && compact ? "h-6 w-6" : "h-8 w-8"} rounded-lg object-contain`}
-        />
+        <Link
+          to={ROUTE_HOME}
+          onClick={onClose}
+          aria-label='Go to home page'
+          title='Go to home page'
+          className={`block shrink-0 rounded-lg transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent`}
+        >
+          <img
+            src={zapohtehLogo}
+            alt='Logo'
+            className={`${mobile && compact ? "h-6 w-6" : "h-8 w-8"} rounded-lg object-contain`}
+          />
+        </Link>
         {mobile && (
           <button
             type='button'

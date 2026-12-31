@@ -1,4 +1,6 @@
-import { Button, Modal, Thumbnail } from "@ds";
+import { Button } from "../Button/Button";
+import { Modal } from "../Modal/Modal";
+import { Thumbnail } from "../Thumbnail/Thumbnail";
 import { useEffect, useState } from "react";
 import { avatars } from "@images";
 

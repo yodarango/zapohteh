@@ -25,13 +25,13 @@ export function useBookPageEditor(book, onSaved) {
   }, [book]);
   const save = useCallback(async () => {
     clearTimeout(timer.current);
-    if (inFlight.current || !dirty.current.size) return;
+    if (inFlight.current || !dirty.current.size) return { ok: true };
     const snapshot = { ...draftRef.current }, keys = [...dirty.current];
-    if (!snapshot.title.trim() || !snapshot.author.trim()) { setError("Title and author are required."); return; }
-    if (keys.includes("chapters") && snapshot.chapters.some((chapter) => !chapter.title.trim() || !chapter.summary.trim())) { setError("Enter a title and summary for every chapter before saving."); return; }
+    if (!snapshot.title.trim() || !snapshot.author.trim()) { const message = "Title and author are required."; setError(message); return { ok: false, message }; }
+    if (keys.includes("chapters") && snapshot.chapters.some((chapter) => !chapter.title.trim() || !chapter.summary.trim())) { const message = "Enter a title and summary for every chapter before saving."; setError(message); return { ok: false, message }; }
     const currentPage = Number(snapshot.currentPage), totalPages = snapshot.totalPages === "" || snapshot.totalPages == null ? null : Number(snapshot.totalPages);
     const progressChanged = keys.includes("currentPage") || keys.includes("totalPages");
-    if (progressChanged && (snapshot.currentPage === "" || !Number.isInteger(currentPage) || currentPage < 0 || currentPage > 1000000 || (totalPages === null && currentPage !== 0) || (totalPages !== null && (!Number.isInteger(totalPages) || totalPages < 1 || totalPages > 1000000 || currentPage > totalPages)))) { setError("Enter a valid current page and total. Set total pages in Other details."); return; }
+    if (progressChanged && (snapshot.currentPage === "" || !Number.isInteger(currentPage) || currentPage < 0 || currentPage > 1000000 || (totalPages === null && currentPage !== 0) || (totalPages !== null && (!Number.isInteger(totalPages) || totalPages < 1 || totalPages > 1000000 || currentPage > totalPages)))) { const message = "Enter a valid current page and total. Set total pages in Other details."; setError(message); return { ok: false, message }; }
     inFlight.current = true; setStatus("Saving…"); setError("");
     let failed = false;
     try {
@@ -49,7 +49,8 @@ export function useBookPageEditor(book, onSaved) {
         else window.dispatchEvent(new CustomEvent("asset-completion-saved", { detail }));
       }
       setStatus(dirty.current.size ? "Unsaved changes" : "Saved");
-    } catch (err) { failed = true; setError(`${err.message} Changes have not been saved.`); setStatus("Unsaved changes"); }
+      return { ok: true };
+    } catch (err) { failed = true; const message = `${err.message} Changes have not been saved.`; setError(message); setStatus("Unsaved changes"); return { ok: false, message }; }
     finally {
       inFlight.current = false;
       if (dirty.current.size && (!failed || [...dirty.current].some((key) => draftRef.current[key] !== snapshot[key]))) {
@@ -59,6 +60,17 @@ export function useBookPageEditor(book, onSaved) {
     }
   }, [book?.id]);
   saveRef.current = save;
+  // Save only reading progress immediately (the progress editor owns its own
+  // debounce) and report success/failure so the caller can show feedback.
+  const saveProgress = useCallback(async (progress) => {
+    if (!book) return { ok: false, message: "Book not loaded" };
+    draftRef.current = { ...draftRef.current, ...progress };
+    setDraft(draftRef.current);
+    Object.keys(progress).forEach((key) => dirty.current.add(key));
+    setError("");
+    clearTimeout(timer.current);
+    return saveRef.current();
+  }, [book?.id]);
   const change = useCallback((changes, immediate = false, delay = 3000) => {
     draftRef.current = { ...draftRef.current, ...changes }; setDraft(draftRef.current);
     Object.keys(changes).forEach((key) => dirty.current.add(key));
@@ -72,7 +84,7 @@ export function useBookPageEditor(book, onSaved) {
     const dirtyFields = dirty.current;
     return () => { unmounted.current = true; clearTimeout(timer.current); if (dirtyFields.size && !inFlight.current) saveRef.current(); };
   }, []);
-  return { draft, change, save, error, status };
+  return { draft, change, save, saveProgress, error, status };
 }
 
 export function BookListPicker({ lists, selectedIds, onChange, disabled, onOpen, loading = false, modalOnMobile = false, modalLayer = "modal" }) {

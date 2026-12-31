@@ -1,6 +1,7 @@
 /* eslint-disable react/prop-types */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Input, Portal } from "@ds";
+import { Input } from "../Input/Input";
+import { Portal } from "../Portal/Portal";
 import { getLayerZIndex } from "@constants";
 
 const OptionMarker = ({ option }) => {

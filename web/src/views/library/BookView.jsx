@@ -449,7 +449,7 @@ export function LibraryBookView() {
                     onChange={(ids) => editor.change({ categoryIds: [...ids] }, true)}
                   />
                 </div>}
-                {!book.reviewRequired && <BookProgressEditor key={book.id} currentPage={editor.draft?.currentPage ?? book.currentPage} totalPages={editor.draft ? editor.draft.totalPages : book.totalPages} onChange={(progress) => editor.change(progress, false, 2000)} />}
+                {!book.reviewRequired && <BookProgressEditor key={book.id} currentPage={editor.draft?.currentPage ?? book.currentPage} totalPages={editor.draft ? editor.draft.totalPages : book.totalPages} onChange={editor.saveProgress} />}
                 {!book.reviewRequired && <div className='mt-2'><ContentRating contentType='book' contentId={book.id} label={`Your rating for ${book.title}`} initialRating={book.rating} /></div>}
                 {!book.reviewRequired && <GardenBacklinks type='book' nativeId={book.id} onlyWhenReferenced />}
                 {editor.error && <p role='alert' className='mt-2 text-sm text-dr-danger'>{editor.error} <button type='button' onClick={editor.save} className='underline'>Retry</button></p>}

@@ -30,7 +30,7 @@ export function BookReadingView() {
 
   const editor = useBookPageEditor(book, () => {});
 
-  const handlePage = (progress) => editor.change(progress, false, 2000);
+  const handlePage = (progress) => editor.saveProgress(progress);
 
   const goBack = () => {
     if (book) navigate(bookPath(book), { replace: true });
