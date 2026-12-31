@@ -275,6 +275,25 @@ export const CoursesView = ({ virtuals = false }) => {
     setCourseToEdit(course);
   }, [ensureSubjects]);
 
+  // "all" lists every own course with filters; "shared" lists the courses that
+  // involve collaborators (mine with accepted collaborators + shared with me)
+  const [activeTab, setActiveTab] = useState("all");
+  const materialTab = virtuals && activeTab !== "all" && activeTab !== "shared" ? activeTab : "";
+  const hasFilters = !!query.trim() || !!materialTab;
+
+  const {
+    data: sharedData,
+    loading: sharedLoading,
+    error: sharedError,
+    refetch: refetchShared,
+    setData: setSharedData,
+  } = useGet({ url: `${API_GET_SHARED_COURSES}?library=${library}`, avoidFirstFetch: true });
+  const sharedCourses = useMemo(() => sharedData || [], [sharedData]);
+  const coursesRef = useRef(courses);
+  coursesRef.current = courses;
+  const sharedRef = useRef(sharedCourses);
+  sharedRef.current = sharedCourses;
+
   // Auto-saved edits from the course/virtual modal patch the matching card in
   // place so the grid stays current without a full refetch (which would flash
   // the loading state). `previousId` is the topic the modal saved to, which may
@@ -297,25 +316,6 @@ export const CoursesView = ({ virtuals = false }) => {
     setCoursesData((current) => (Array.isArray(current) ? current.map(patch) : current));
     setSharedData((current) => (Array.isArray(current) ? current.map(patch) : current));
   }, [subjects, setCoursesData, setSharedData]);
-
-  // "all" lists every own course with filters; "shared" lists the courses that
-  // involve collaborators (mine with accepted collaborators + shared with me)
-  const [activeTab, setActiveTab] = useState("all");
-  const materialTab = virtuals && activeTab !== "all" && activeTab !== "shared" ? activeTab : "";
-  const hasFilters = !!query.trim() || !!materialTab;
-
-  const {
-    data: sharedData,
-    loading: sharedLoading,
-    error: sharedError,
-    refetch: refetchShared,
-    setData: setSharedData,
-  } = useGet({ url: `${API_GET_SHARED_COURSES}?library=${library}`, avoidFirstFetch: true });
-  const sharedCourses = useMemo(() => sharedData || [], [sharedData]);
-  const coursesRef = useRef(courses);
-  coursesRef.current = courses;
-  const sharedRef = useRef(sharedCourses);
-  sharedRef.current = sharedCourses;
 
   // fetch the shared list the first time the Shared tab is opened
   useEffect(() => {
