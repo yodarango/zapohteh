@@ -79,6 +79,7 @@ export const API_DELETE_NOTES = API_BASE + "/notes";
 export const API_NOTES_CORRECT = API_BASE + "/notes/correct";
 export const API_NOTE_IMAGE_TO_TEXT = API_BASE + "/notes/image-to-text";
 export const API_AUDIBLES = API_BASE + "/audibles";
+export const API_HOME_CONTINUE = API_BASE + "/home/continue";
 
 // tanjreen audiobook transformation API
 export const TANJREEN_API_URL = import.meta.env.TANJREEN_API_URL;

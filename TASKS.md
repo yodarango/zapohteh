@@ -1,12 +1,8 @@
-- [x] ~~remove the highlights page and all of its code. make sure you don't remove code used in other pages that might break them. I just want this whole menu option and page gone. I no longer need it~~
+* The way I update the progress of a book right now is through a slider bar. This is very complicated because for books that have a lot of pages, I need to be very precise. Let’s change this, I would like for this to be a string type input validate that the input is actually a number. However, in mobile devices I would like for it to bring up the number key pad rather than the keyboard with letters while remaining a string input. This is so that we can use our custom ds/input component. If it is not possible to keep an input number and bring up the number pad, then we should build our own number keypad component and integrate it into the ds/input and display that one as an option via a prop
 
-- [x] ~~Make the cards for each of the users in the lobby as follows:~~
-
-* [x] ~~at the very top row in the right top corner the status badge (online of offline).~~
-* [x] ~~below that row a section with two columns: in the left column the avatar image spanning only 25% width of the card but keeping its ratio.~~
-* [x] ~~in the right column, the name. Below the name the username. Below the username the last seen time. Make sure to align left all the text~~
-* [x] ~~hide the joined date and that account status (active/ inactive etc)~~
-
-- [x] ~~set the width of each user card to 100% so they show on a row not on a grid. Limit their max width to 700px.~~
-
-- [x] ~~hide the scholar bible user (777 I believe the id is)~~
+* In the home page currently I hav Ean empty page with a message coming soon, I would like for this page to actually all the material that I have currently as marked in progress across all 4 content types in order of last accessed. I only need to see the following things about each: 
+    * The thumbnail in square dimensions (round edges)
+    * Title in bold letters
+    * Author in non Bold smaller letters opacity .60
+    * Progress bar with a percentage number to the left 
+    * That’s is nothing more. When clicked I am taken to their corresponding page.

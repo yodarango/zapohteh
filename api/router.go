@@ -99,6 +99,7 @@ func Router() http.Handler {
 	mux.HandleFunc("POST /api/library/images", models.Authenticate(LibraryImageHandler))
 	mux.HandleFunc("GET /api/library/images/{id}", models.Authenticate(LibraryImageHandler))
 	mux.HandleFunc("POST /api/library/ai/{action}", models.Authenticate(LibraryAIHandler))
+	mux.HandleFunc("GET /api/home/continue", models.Authenticate(HomeContinueHandler))
 
 	mux.HandleFunc(constants.ROUTE_GET_AUTH_SAMPLE, models.Authenticate(SampleAuth))
 	mux.HandleFunc(constants.ROUTE_GET_PUBLIC_SAMPLE, SamplePub)
