@@ -8,7 +8,7 @@ import {
 import { Input, TextArea } from "@ds";
 import { BookCoverEditor } from "./BookCoverEditor";
 import { LibraryField } from "./LibraryDialog";
-import { BookLocationSelect } from "./BookLocationSelect";
+import { ShelfPicker } from "./ShelfPicker";
 import { bookLocationLabel, libraryRequest } from "./libraryApi";
 import { BookListPicker, iconButton } from "./BookPageEditor";
 
@@ -367,11 +367,12 @@ export function BookPageDetails({
                 {shelvesLoading ? (
                   <p className='text-sm text-dr-text-muted'>Loading shelves…</p>
                 ) : (
-                  <BookLocationSelect
+                  <ShelfPicker
                     shelves={shelves}
                     shelfId={draft.shelfId}
                     shelfSectionId={draft.shelfSectionId}
                     legacyLocation={draft.location}
+                    allowClear
                     onChange={(location) => change(location)}
                   />
                 )}
