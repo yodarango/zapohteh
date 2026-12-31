@@ -3,7 +3,7 @@ import { Input, Portal, TextArea } from "@ds";
 import { getLayerZIndex } from "@constants";
 import { ContentLinks } from "@components/shared";
 import { LibraryField } from "./LibraryDialog";
-import { BookLocationSelect } from "./BookLocationSelect";
+import { ShelfPicker } from "./ShelfPicker";
 import { BookListPicker } from "./BookPageEditor";
 import { SubjectFilter } from "../../components/shared/SubjectFilter";
 
@@ -114,11 +114,12 @@ export function BookEditModal({
               {shelvesLoading ? (
                 <p className='text-sm text-dr-text-muted'>Loading shelves…</p>
               ) : (
-                <BookLocationSelect
+                <ShelfPicker
                   shelves={shelves}
                   shelfId={draft.shelfId}
                   shelfSectionId={draft.shelfSectionId}
                   legacyLocation={draft.location}
+                  allowClear
                   onChange={(location) => change(location)}
                 />
               )}
