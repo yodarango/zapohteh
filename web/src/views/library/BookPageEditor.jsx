@@ -69,10 +69,8 @@ export function useBookPageEditor(book, onSaved) {
   }, []);
   useEffect(() => {
     unmounted.current = false;
-    const warn = (event) => { if (dirty.current.size || inFlight.current) { event.preventDefault(); event.returnValue = ""; } };
     const dirtyFields = dirty.current;
-    window.addEventListener("beforeunload", warn);
-    return () => { unmounted.current = true; window.removeEventListener("beforeunload", warn); clearTimeout(timer.current); if (dirtyFields.size && !inFlight.current) saveRef.current(); };
+    return () => { unmounted.current = true; clearTimeout(timer.current); if (dirtyFields.size && !inFlight.current) saveRef.current(); };
   }, []);
   return { draft, change, save, error, status };
 }

@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * validation function can reject a snapshot before it is persisted.
  *
  * Pending changes are flushed on unmount so closing the editor does not lose
- * work, and `beforeunload` warns while changes are unsaved or in flight.
+ * work.
  */
 export function useAutosave({ value, save, delay = 3000, validate }) {
   const [draft, setDraft] = useState(value);
@@ -88,16 +88,8 @@ export function useAutosave({ value, save, delay = 3000, validate }) {
   useEffect(() => {
     unmounted.current = false;
     const dirtyFields = dirty.current;
-    const warn = (event) => {
-      if (dirty.current.size || inFlight.current) {
-        event.preventDefault();
-        event.returnValue = "";
-      }
-    };
-    window.addEventListener("beforeunload", warn);
     return () => {
       unmounted.current = true;
-      window.removeEventListener("beforeunload", warn);
       clearTimeout(timer.current);
       if (dirtyFields.size && !inFlight.current) saveRef.current();
     };

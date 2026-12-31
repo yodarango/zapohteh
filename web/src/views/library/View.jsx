@@ -126,6 +126,21 @@ export function LibraryView() {
   }, [booksPath]);
 
   const refresh = useCallback(() => setRefreshKey((value) => value + 1), []);
+  const quietRequestRef = useRef(null);
+  // Re-fetch the first page without flipping the full-screen loading state, so a
+  // saved edit can re-apply server-side filters (e.g. @shelf: None) in place.
+  const refreshQuietly = useCallback(async () => {
+    quietRequestRef.current?.abort();
+    const controller = new AbortController();
+    quietRequestRef.current = controller;
+    try {
+      await fetchBooks(0, { signal: controller.signal });
+    } catch (err) {
+      if (err.name !== "AbortError") setError(err.message);
+    } finally {
+      if (quietRequestRef.current === controller) quietRequestRef.current = null;
+    }
+  }, [fetchBooks]);
 
   useEffect(() => {
     if (tab === "books") loadMetaPart("lists");
@@ -627,7 +642,10 @@ export function LibraryView() {
           lists={meta.lists}
           shelves={meta.shelves}
           onClose={() => setEditor(null)}
-          onSaved={(updated) => setBooks((current) => current.map((item) => item.id === updated.id ? { ...item, ...updated } : item))}
+          onSaved={(updated) => {
+            setBooks((current) => current.map((item) => item.id === updated.id ? { ...item, ...updated } : item));
+            refreshQuietly();
+          }}
           onDelete={() => { setEditor(null); askDelete("books", editor.item); }}
         />
       )}

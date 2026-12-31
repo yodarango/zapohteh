@@ -74,9 +74,7 @@ export function ContentLinks({ kind, id, byTitle = false, autoSave = false }) {
   };
 
   useEffect(() => {
-    const warn = (event) => { if (autoSave && (pending.current || active.current)) { event.preventDefault(); event.returnValue = ""; } };
-    window.addEventListener("beforeunload", warn);
-    return () => { window.removeEventListener("beforeunload", warn); clearTimeout(timer.current); if (autoSave && pending.current) saveRef.current(pending.current); };
+    return () => { clearTimeout(timer.current); if (autoSave && pending.current) saveRef.current(pending.current); };
   }, [autoSave]);
 
   const linkedEntries = KINDS

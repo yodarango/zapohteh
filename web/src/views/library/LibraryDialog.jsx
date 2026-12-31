@@ -28,8 +28,8 @@ export function LibraryDialog({ title, children, onClose, busy = false, inline =
               <ion-icon name={saveBusy ? 'sync-outline' : 'checkmark'} className={`text-lg ${saveBusy ? 'animate-spin' : ''}`} aria-hidden='true' />
             </button>
           )}
-          <button type='button' onClick={onClose} disabled={busy} aria-label='Close dialog' className='rounded-lg p-2 hover:bg-dr-surface-light disabled:opacity-40'>
-            <ion-icon name='close-outline' className='text-lg' aria-hidden='true' />
+          <button type='button' onClick={onClose} disabled={busy} aria-label={busy ? 'Saving' : 'Close dialog'} className='rounded-lg p-2 hover:bg-dr-surface-light disabled:opacity-40'>
+            <ion-icon name={busy ? 'sync-outline' : 'close-outline'} className={`text-lg ${busy ? 'animate-spin' : ''}`} aria-hidden='true' />
           </button>
         </div>
       </header>

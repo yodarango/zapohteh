@@ -22,7 +22,8 @@ export function BookEditModal({
   onLoadLists,
   onDelete,
 }) {
-  const { draft, change } = editor;
+  const { draft, change, status } = editor;
+  const saving = status === "Saving…";
   if (!open) return null;
 
   const listIds = draft.listIds || [];
@@ -33,7 +34,7 @@ export function BookEditModal({
       <div
         className='fixed inset-0 flex justify-center overflow-y-auto bg-dr-accent/40 p-4'
         style={{ zIndex: getLayerZIndex("modal") }}
-        onClick={onClose}
+        onClick={saving ? undefined : onClose}
       >
         <div
           className='my-8 h-fit w-full max-w-xl rounded-2xl border border-dr-border bg-dr-surface p-6 shadow-lg'
@@ -44,10 +45,11 @@ export function BookEditModal({
             <button
               type='button'
               onClick={onClose}
-              aria-label='Close'
-              className='flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-dr-text-muted transition-colors hover:bg-dr-surface-light hover:text-dr-text'
+              disabled={saving}
+              aria-label={saving ? 'Saving' : 'Close'}
+              className='flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-dr-text-muted transition-colors hover:bg-dr-surface-light hover:text-dr-text disabled:opacity-40'
             >
-              <ion-icon name='close-outline' className='text-xl' aria-hidden='true' />
+              <ion-icon name={saving ? 'sync-outline' : 'close-outline'} className={`text-xl ${saving ? 'animate-spin' : ''}`} aria-hidden='true' />
             </button>
           </div>
 

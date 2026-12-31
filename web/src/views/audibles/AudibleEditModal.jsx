@@ -49,7 +49,7 @@ export function AudibleEditModal({ item, categories = [], onClose, onSaved }) {
   });
 
   return (
-    <Modal open onClose={onClose} title='Edit audible'>
+    <Modal open busy={saving} onClose={onClose} title='Edit audible'>
       <div className='space-y-5'>
         <Select
           label='Type *'

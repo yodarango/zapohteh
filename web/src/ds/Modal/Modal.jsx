@@ -8,6 +8,7 @@ export const Modal = ({
   showCloseButton = true,
   showWaves = true,
   height = "auto",
+  busy = false,
   // eslint-disable-next-line react/prop-types
   layer = "modal",
   children,
@@ -21,6 +22,10 @@ export const Modal = ({
   const zIndex = getLayerZIndex(layer);
 
   const handleBackdropClick = (e) => {
+    if (busy) {
+      e.stopPropagation();
+      return;
+    }
     if (closeOnBackdropClick && onClose) {
       e.stopPropagation();
       onClose(e);
@@ -32,7 +37,7 @@ export const Modal = ({
   // handle the click on the content propagation unless it is the close button or the closeOnBackdropClick is true
   const handleContentClick = (e) => {
     if (e.target.closest("[data-modal-close]")) {
-      onClose();
+      if (!busy) onClose();
     } else {
       e.stopPropagation();
     }
@@ -60,10 +65,12 @@ export const Modal = ({
         {showCloseButton && (
           <button
             data-modal-close
-            className='absolute right-4 top-4 z-30 bg-transparent border-none cursor-pointer text-2xl text-dr-text'
+            disabled={busy}
+            aria-label={busy ? 'Saving' : 'Close'}
+            className='absolute right-4 top-4 z-30 bg-transparent border-none cursor-pointer text-2xl text-dr-text disabled:cursor-not-allowed disabled:opacity-50'
             onClick={onClose}
           >
-            <ion-icon name='close-outline' />
+            <ion-icon name={busy ? 'sync-outline' : 'close-outline'} className={busy ? 'animate-spin' : ''} />
           </button>
         )}
         <h4 className='mb-6 px-4 text-center text-xl font-bold'>{title}</h4>

@@ -194,7 +194,7 @@ export function CourseEditModal({ course, subjects = [], onClose, onSaved }) {
   });
 
   return (
-    <Modal open onClose={onClose} title={isVirtual ? "Edit Virtual" : "Edit course"}>
+    <Modal open busy={saving} onClose={onClose} title={isVirtual ? "Edit Virtual" : "Edit course"}>
       <div className='flex flex-col gap-4'>
         <CourseCoverEditor
           topic={topic}

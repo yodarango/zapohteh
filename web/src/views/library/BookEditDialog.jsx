@@ -23,10 +23,7 @@ export function BookEditDialog({ book, categories, lists, shelves = [], onClose,
   }, [book.id]);
   const editor = useBookPageEditor(full || book, onSaved);
   const saving = busy || editor.status === "Saving…";
-  const close = () => {
-    if (editor.status === "Unsaved changes" && !window.confirm("Changes are still waiting to save. Close the editor anyway?")) return;
-    onClose();
-  };
+  const close = () => onClose();
 
   return <LibraryDialog title='Edit book' busy={saving} onClose={close}>
     {loadError && <p role='alert' className='mb-3 text-sm text-dr-danger'>{loadError}</p>}
