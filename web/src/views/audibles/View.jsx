@@ -105,9 +105,11 @@ export function AudiblesView() {
   if (!filtersReady) return filterError ? <FilterSyncStatus error={filterError} retry={retryFilters} /> : <p role='status' className='py-12 text-center text-dr-text-muted'>Loading saved filters…</p>;
   const selectedAudibles = items.filter((item) => selection.selected.has(String(item.id)));
   return <main className='mx-auto max-w-7xl p-5 sm:p-8'>
-    <header className='mb-6 flex items-center gap-2'><h1 className='text-2xl font-bold text-dr-text'>Audibles</h1><Link to={`${ROUTE_CREATE}/audibles`} aria-label='Add audible' title='Add audible' className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light'><ion-icon name='add-outline' className='text-2xl' aria-hidden='true' /></Link>{selection.selecting && selection.selected.size > 0 && <BulkActions entity='audibles' items={selectedAudibles} subjects={subjects} onOptimisticChange={applyAudibleOptimistic} onComplete={() => selection.finish()} />}</header>
-    <div className='mb-4'><ContentTabs label='Audible types' value={activeTab} onChange={setActiveTab} options={AUDIBLE_TABS} /></div>
-    <div className='mb-4'><ContentFilters label='Filter audibles' value={query} onChange={(value) => updateFilter("query", value)} subjects={subjects} subjectsLoading={subjectsLoading} onNeedSubjects={ensureSubjects} allowSort selectionPhase={selection.phase} onCycleSelecting={() => selection.cycleSelecting(filteredItems.map((item) => item.id))} /></div>
+    <div className={selection.selecting ? "sticky top-[72px] z-20 bg-dr-bg pb-3" : undefined}>
+      <header className='mb-6 flex items-center gap-2'><h1 className='text-2xl font-bold text-dr-text'>Audibles</h1><Link to={`${ROUTE_CREATE}/audibles`} aria-label='Add audible' title='Add audible' className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-accent hover:bg-dr-accent-light'><ion-icon name='add-outline' className='text-2xl' aria-hidden='true' /></Link>{selection.selecting && selection.selected.size > 0 && <BulkActions entity='audibles' items={selectedAudibles} subjects={subjects} onOptimisticChange={applyAudibleOptimistic} onComplete={() => selection.finish()} />}</header>
+      <div className='mb-4'><ContentTabs label='Audible types' value={activeTab} onChange={setActiveTab} options={AUDIBLE_TABS} /></div>
+      <div className='mb-4'><ContentFilters label='Filter audibles' value={query} onChange={(value) => updateFilter("query", value)} subjects={subjects} subjectsLoading={subjectsLoading} onNeedSubjects={ensureSubjects} allowSort selectionPhase={selection.phase} onCycleSelecting={() => selection.cycleSelecting(filteredItems.map((item) => item.id))} /></div>
+    </div>
     <FilterSyncStatus error={filterError} retry={retryFilters} />
     {subjectsError && <p role='alert' className='mb-4 text-dr-danger'>Could not load subjects: {String(subjectsError)}</p>}
     {error && <p role='alert' className='mb-4 text-dr-danger'>{error}</p>}

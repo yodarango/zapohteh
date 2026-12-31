@@ -301,7 +301,8 @@ export function LibraryView() {
 
   return (
     <div className='space-y-6'>
-      <header className='flex flex-wrap items-start justify-between gap-4'>
+      <div className={selection.selecting ? "sticky top-[72px] z-20 bg-dr-bg pb-3 space-y-6" : "space-y-6"}>
+        <header className='flex flex-wrap items-start justify-between gap-4'>
         <div>
           <div className='flex items-center gap-2'>
             <h1 className='text-3xl font-bold text-dr-text'>My Library</h1>
@@ -368,24 +369,29 @@ export function LibraryView() {
           </button>
         </p>
       )}
+      {tab === "books" && (
+        <section className='min-w-0 space-y-4'>
+          <ContentTabs
+            label='Book lists'
+            value={list}
+            onChange={setList}
+            options={[
+              { value: "", label: `All (${filteredTotal})`, icon: "library-outline" },
+              ...meta.lists.map((item) => ({
+                value: String(item.id),
+                label: `${item.name} (${listCounts[String(item.id)] ?? 0})`,
+                icon: item.icon,
+                color: item.color || "#2f6bff",
+              })),
+            ]}
+          />
+          <ContentFilters label='Filter books' value={query} onChange={setQuery} subjects={meta.categories} shelves={meta.shelves} subjectsLoading={subjectsLoading} shelvesLoading={shelvesLoading} onNeedSubjects={handleNeedSubjects} onNeedShelves={handleNeedShelves} statusOptions={BOOK_STATUS_OPTIONS} allowSort selectionPhase={selection.phase} onCycleSelecting={() => selection.cycleSelecting(books.map((book) => book.id))} />
+        </section>
+      )}
+      </div>
       {tab === "books" ? (
         <div>
           <section className='min-w-0 space-y-4'>
-            <ContentTabs
-              label='Book lists'
-              value={list}
-              onChange={setList}
-              options={[
-                { value: "", label: `All (${filteredTotal})`, icon: "library-outline" },
-                ...meta.lists.map((item) => ({
-                  value: String(item.id),
-                  label: `${item.name} (${listCounts[String(item.id)] ?? 0})`,
-                  icon: item.icon,
-                  color: item.color || "#2f6bff",
-                })),
-              ]}
-            />
-            <ContentFilters label='Filter books' value={query} onChange={setQuery} subjects={meta.categories} shelves={meta.shelves} subjectsLoading={subjectsLoading} shelvesLoading={shelvesLoading} onNeedSubjects={handleNeedSubjects} onNeedShelves={handleNeedShelves} statusOptions={BOOK_STATUS_OPTIONS} allowSort selectionPhase={selection.phase} onCycleSelecting={() => selection.cycleSelecting(books.map((book) => book.id))} />
             {loading ? (
               <p role='status' className='py-12 text-center text-dr-text-muted'>
                 Loading your library…

@@ -452,28 +452,30 @@ export const CoursesView = ({ virtuals = false }) => {
 
   return (
     <section>
-      <div className='mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between'>
-        <div>
-          <div className='mb-1 flex items-center gap-2'>
-            <h1 className='text-2xl font-bold text-dr-text'>{virtuals ? "Virtuals" : "Courses"}</h1>
-            <Link
-              to={`${ROUTE_CREATE}/${library}`}
-              aria-label={createLabel}
-              title={createLabel}
-              className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-accent transition-colors hover:bg-dr-accent-light focus-visible:outline-2 focus-visible:outline-dr-accent'
-            >
-              <ion-icon name='add-outline' className='text-2xl' aria-hidden='true' />
-            </Link>
-            {selection.selecting && selection.selected.size > 0 && <BulkActions entity='courses' items={selectedCourses} subjects={subjects} onOptimisticChange={applyCourseOptimistic} onComplete={() => selection.finish()} />}
+      <div className={selection.selecting ? "sticky top-[72px] z-20 bg-dr-bg pb-3" : undefined}>
+        <div className='mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between'>
+          <div>
+            <div className='mb-1 flex items-center gap-2'>
+              <h1 className='text-2xl font-bold text-dr-text'>{virtuals ? "Virtuals" : "Courses"}</h1>
+              <Link
+                to={`${ROUTE_CREATE}/${library}`}
+                aria-label={createLabel}
+                title={createLabel}
+                className='flex h-8 w-8 items-center justify-center rounded-lg text-dr-accent transition-colors hover:bg-dr-accent-light focus-visible:outline-2 focus-visible:outline-dr-accent'
+              >
+                <ion-icon name='add-outline' className='text-2xl' aria-hidden='true' />
+              </Link>
+              {selection.selecting && selection.selected.size > 0 && <BulkActions entity='courses' items={selectedCourses} subjects={subjects} onOptimisticChange={applyCourseOptimistic} onComplete={() => selection.finish()} />}
+            </div>
+            <p className='text-sm text-dr-text-muted'>
+              {virtuals ? "Read and annotate your imported PDFs and web articles." : "Your AI-generated lessons."}
+            </p>
           </div>
-          <p className='text-sm text-dr-text-muted'>
-            {virtuals ? "Read and annotate your imported PDFs and web articles." : "Your AI-generated lessons."}
-          </p>
         </div>
-      </div>
 
-      <div className='mb-6'><ContentTabs label={virtuals ? "Virtual categories" : "Course visibility"} value={activeTab} onChange={setActiveTab} options={[{ value: "all", label: "All", icon: "grid-outline" }, ...(virtuals ? VIRTUAL_MATERIAL_TYPES.map((type) => ({ value: type, label: type[0].toUpperCase() + type.slice(1), icon: VIRTUAL_TAB_ICONS[type] })) : []), { value: "shared", label: "Shared", icon: "people-outline" }]} /></div>
-      <div className='mb-4'><ContentFilters label={virtuals ? "Filter virtuals" : "Filter courses"} value={query} onChange={(value) => updateFilter("query", value)} allowSort subjects={subjects} subjectsLoading={subjectsLoading} onNeedSubjects={ensureSubjects} selectionPhase={selection.phase} onCycleSelecting={() => selection.cycleSelecting((activeTab === "shared" ? filteredShared : sortedCourses).map((course) => course.databaseId || course.id))} /></div>
+        <div className='mb-6'><ContentTabs label={virtuals ? "Virtual categories" : "Course visibility"} value={activeTab} onChange={setActiveTab} options={[{ value: "all", label: "All", icon: "grid-outline" }, ...(virtuals ? VIRTUAL_MATERIAL_TYPES.map((type) => ({ value: type, label: type[0].toUpperCase() + type.slice(1), icon: VIRTUAL_TAB_ICONS[type] })) : []), { value: "shared", label: "Shared", icon: "people-outline" }]} /></div>
+        <div className='mb-4'><ContentFilters label={virtuals ? "Filter virtuals" : "Filter courses"} value={query} onChange={(value) => updateFilter("query", value)} allowSort subjects={subjects} subjectsLoading={subjectsLoading} onNeedSubjects={ensureSubjects} selectionPhase={selection.phase} onCycleSelecting={() => selection.cycleSelecting((activeTab === "shared" ? filteredShared : sortedCourses).map((course) => course.databaseId || course.id))} /></div>
+      </div>
       <FilterSyncStatus error={filterError} retry={retryFilters} />
 
       {activeTab === "shared" && (
