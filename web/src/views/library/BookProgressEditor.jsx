@@ -11,6 +11,12 @@ export function BookProgressEditor({ currentPage, totalPages, onChange }) {
   const [value, setValue] = useState(() => String(currentPage ?? 0));
   const [error, setError] = useState("");
 
+  const current = Number(currentPage) || 0;
+  const percent =
+    total != null && total > 0
+      ? Math.max(0, Math.min(100, Math.round((current / total) * 100)))
+      : 0;
+
   // Keep the field in sync when the surrounding draft or server record changes.
   useEffect(() => {
     setValue(String(currentPage ?? 0));
@@ -44,28 +50,40 @@ export function BookProgressEditor({ currentPage, totalPages, onChange }) {
 
   return (
     <div className='mt-2 w-full max-w-md'>
-      <div className='flex items-center gap-2'>
-        <Input
-          type='text'
-          inputMode='numeric'
-          pattern='[0-9]*'
-          autoComplete='off'
-          maxLength={7}
-          value={value}
-          onChange={handleChange}
-          onBlur={commit}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              commit();
-            }
-          }}
-          aria-label='Current page'
-          className='max-w-[8rem] text-center'
-        />
-        <span className='shrink-0 text-sm tabular-nums text-dr-text-muted'>
-          {total != null ? `/ ${total} pages` : "pages"}
-        </span>
+      <div className='flex items-center gap-3'>
+        <div
+          role='progressbar'
+          aria-label='Reading progress'
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          className='h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-dr-border'
+        >
+          <div
+            className={`h-full rounded-full ${percent === 100 ? "bg-dr-success" : "bg-dr-accent"}`}
+            style={{ width: `${percent}%` }}
+          />
+        </div>
+        <div className='w-32 shrink-0'>
+          <Input
+            type='text'
+            inputMode='numeric'
+            pattern='[0-9]*'
+            autoComplete='off'
+            maxLength={7}
+            value={value}
+            onChange={handleChange}
+            onBlur={commit}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                commit();
+              }
+            }}
+            aria-label='Current page'
+            className='text-center'
+          />
+        </div>
       </div>
       {error && (
         <p role='alert' className='mt-1 text-xs text-dr-danger'>
