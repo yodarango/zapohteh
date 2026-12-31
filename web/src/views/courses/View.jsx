@@ -275,6 +275,29 @@ export const CoursesView = ({ virtuals = false }) => {
     setCourseToEdit(course);
   }, [ensureSubjects]);
 
+  // Auto-saved edits from the course/virtual modal patch the matching card in
+  // place so the grid stays current without a full refetch (which would flash
+  // the loading state). `previousId` is the topic the modal saved to, which may
+  // change when a title is renamed.
+  const applyCourseSaved = useCallback((saved) => {
+    const patch = (course) =>
+      String(course.id) === String(saved.previousId)
+        ? {
+            ...course,
+            id: saved.id,
+            name: saved.title,
+            language: saved.language,
+            ...(saved.materialType != null ? { materialType: saved.materialType } : {}),
+            ...(saved.author != null ? { author: saved.author, authorReviewRequired: !saved.author } : {}),
+            ...(saved.subjectIds
+              ? { subjects: saved.subjectIds.map((id) => subjects.find((subject) => subject.id === id)).filter(Boolean) }
+              : {}),
+          }
+        : course;
+    setCoursesData((current) => (Array.isArray(current) ? current.map(patch) : current));
+    setSharedData((current) => (Array.isArray(current) ? current.map(patch) : current));
+  }, [subjects, setCoursesData, setSharedData]);
+
   // "all" lists every own course with filters; "shared" lists the courses that
   // involve collaborators (mine with accepted collaborators + shared with me)
   const [activeTab, setActiveTab] = useState("all");
@@ -544,11 +567,7 @@ export const CoursesView = ({ virtuals = false }) => {
           course={courseToEdit}
           subjects={subjects}
           onClose={() => setCourseToEdit(null)}
-          onSaved={() => {
-            setCourseToEdit(null);
-            refetchCourses();
-            if (sharedData) refetchShared();
-          }}
+          onSaved={applyCourseSaved}
         />
       )}
     </section>

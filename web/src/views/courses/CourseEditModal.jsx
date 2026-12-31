@@ -1,6 +1,6 @@
 /* eslint-disable react/prop-types */
 import { useRef, useState } from "react";
-import { Autocomplete, Button, Input, Modal, Select, Thumbnail } from "@ds";
+import { Autocomplete, Input, Modal, Select, Thumbnail } from "@ds";
 import { AuthorInput, CategoryTree, ContentLinks } from "@components/shared";
 import {
   API_POST_COURSE_COVER_IMAGE,
@@ -9,7 +9,7 @@ import {
   isVirtualSource,
   VIRTUAL_MATERIAL_TYPES,
 } from "@constants";
-import { authHeaders } from "@utils";
+import { authHeaders, useAutosave } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 
 const LANGUAGES = ["English", "Italian", "Spanish", "German"];
@@ -140,42 +140,39 @@ function CourseCoverEditor({ topic, title, coverImage, onCoverChange, disabled }
 }
 
 export function CourseEditModal({ course, subjects = [], onClose, onSaved }) {
-  const { showToast } = useAppContext();
   const isVirtual = isVirtualSource(course.source);
-  const topic = course.id;
-
-  const [title, setTitle] = useState(course.name || "");
-  const [language, setLanguage] = useState(course.language || "");
-  const [materialType, setMaterialType] = useState(course.materialType || "");
-  const [author, setAuthor] = useState(course.author || "");
-  const [subjectIds, setSubjectIds] = useState(
-    () => new Set((course.subjects || []).map((subject) => subject.id)),
-  );
+  const [topic, setTopic] = useState(course.id);
   const [coverImage, setCoverImage] = useState(course.coverImagePath || "");
-  const [saving, setSaving] = useState(false);
 
-  const save = async () => {
-    const trimmed = title.trim();
-    if (!trimmed) {
-      showToast({ type: "danger", message: "Title is required" });
-      return;
-    }
-    if (isVirtual && !VIRTUAL_MATERIAL_TYPES.includes(materialType)) {
-      showToast({ type: "danger", message: "Choose a Virtual material type" });
-      return;
-    }
-    setSaving(true);
-    try {
+  const { draft, change, flush, error, status, saving } = useAutosave({
+    value: {
+      title: course.name || "",
+      language: course.language || "",
+      materialType: course.materialType || "",
+      author: course.author || "",
+      subjectIds: new Set((course.subjects || []).map((subject) => subject.id)),
+    },
+    delay: 3000,
+    validate: (snapshot) => {
+      if (!(snapshot.title || "").trim()) return "Title is required.";
+      if (isVirtual && !VIRTUAL_MATERIAL_TYPES.includes(snapshot.materialType)) {
+        return "Choose a Virtual material type";
+      }
+      return null;
+    },
+    save: async (snapshot) => {
+      const title = snapshot.title.trim();
+      const author = snapshot.author.trim();
       const response = await fetch(
         `${API_PUT_COURSE}/${encodeURIComponent(topic)}`,
         {
           method: "PUT",
           headers: authHeaders(),
           body: JSON.stringify({
-            title: trimmed,
-            language,
-            ...(isVirtual ? { materialType, author: author.trim() } : {}),
-            subjectIds: Array.from(subjectIds),
+            title,
+            language: snapshot.language,
+            ...(isVirtual ? { materialType: snapshot.materialType, author } : {}),
+            subjectIds: Array.from(snapshot.subjectIds),
           }),
         },
       );
@@ -183,28 +180,25 @@ export function CourseEditModal({ course, subjects = [], onClose, onSaved }) {
       if (!response.ok || result.error) {
         throw new Error(result.error || "Failed to update");
       }
-
-      showToast({
-        type: "success",
-        message: isVirtual ? "Virtual updated" : "Course updated",
+      const nextId = result.data?.id ?? topic;
+      if (nextId !== topic) setTopic(nextId);
+      onSaved?.({
+        previousId: topic,
+        id: nextId,
+        title,
+        language: snapshot.language,
+        ...(isVirtual ? { materialType: snapshot.materialType, author } : {}),
+        subjectIds: Array.from(snapshot.subjectIds),
       });
-      onSaved?.();
-    } catch (err) {
-      showToast({
-        type: "danger",
-        message: err.message || "Failed to update",
-      });
-    } finally {
-      setSaving(false);
-    }
-  };
+    },
+  });
 
   return (
     <Modal open onClose={onClose} title={isVirtual ? "Edit Virtual" : "Edit course"}>
       <div className='flex flex-col gap-4'>
         <CourseCoverEditor
           topic={topic}
-          title={title}
+          title={draft.title}
           coverImage={coverImage}
           onCoverChange={setCoverImage}
           disabled={saving}
@@ -215,8 +209,8 @@ export function CourseEditModal({ course, subjects = [], onClose, onSaved }) {
             Title
           </label>
           <Input
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
+            value={draft.title}
+            onChange={(event) => change({ title: event.target.value })}
             placeholder='Course title'
           />
         </div>
@@ -226,8 +220,8 @@ export function CourseEditModal({ course, subjects = [], onClose, onSaved }) {
             <span className='text-sm font-medium text-dr-text'>Author</span>
             <AuthorInput
               maxLength={500}
-              value={author}
-              onChange={(event) => setAuthor(event.target.value)}
+              value={draft.author}
+              onChange={(event) => change({ author: event.target.value })}
               placeholder='Required to complete review'
             />
             <span className='text-xs text-dr-text-muted'>
@@ -238,8 +232,8 @@ export function CourseEditModal({ course, subjects = [], onClose, onSaved }) {
         {isVirtual && (
           <Select
             label='Material type'
-            value={materialType}
-            onChange={setMaterialType}
+            value={draft.materialType}
+            onChange={(value) => change({ materialType: value }, true)}
             placeholder='Choose a material type'
             options={VIRTUAL_MATERIAL_TYPES.map((type) => ({
               value: type,
@@ -249,15 +243,17 @@ export function CourseEditModal({ course, subjects = [], onClose, onSaved }) {
         )}
 
         <ContentLinks
+          key={topic}
           kind={isVirtual ? "virtual" : "course"}
           id={topic}
           byTitle
+          autoSave
         />
 
         <Autocomplete
           label='Language'
-          value={language}
-          onChange={setLanguage}
+          value={draft.language}
+          onChange={(value) => change({ language: value })}
           options={LANGUAGES.map((option) => ({ value: option, label: option }))}
           placeholder='Search or choose a language'
         />
@@ -268,26 +264,29 @@ export function CourseEditModal({ course, subjects = [], onClose, onSaved }) {
           </label>
           <CategoryTree
             categories={subjects}
-            selectedIds={subjectIds}
-            onToggle={(id) =>
-              setSubjectIds((current) => {
-                const next = new Set(current);
-                if (next.has(id)) next.delete(id);
-                else next.add(id);
-                return next;
-              })
-            }
+            selectedIds={draft.subjectIds}
+            onToggle={(id) => {
+              const next = new Set(draft.subjectIds);
+              if (next.has(id)) next.delete(id);
+              else next.add(id);
+              change({ subjectIds: next }, true);
+            }}
           />
         </div>
 
-        <div className='flex justify-end gap-2'>
-          <Button secondary onClick={onClose} disabled={saving}>
-            Cancel
-          </Button>
-          <Button primary onClick={save} isLoading={saving} disabled={saving}>
-            Save
-          </Button>
-        </div>
+        {status !== "Saved" && !error && (
+          <p role='status' className='text-sm text-dr-text-muted'>
+            {saving ? "Saving…" : status}
+          </p>
+        )}
+        {error && (
+          <p role='alert' className='text-sm text-dr-danger'>
+            {error}{" "}
+            <button type='button' onClick={flush} className='underline'>
+              Retry
+            </button>
+          </p>
+        )}
       </div>
     </Modal>
   );

@@ -1,10 +1,8 @@
 /* eslint-disable react/prop-types */
-import { useState } from "react";
-import { Button, Input, Modal, Select } from "@ds";
+import { Input, Modal, Select } from "@ds";
 import { AuthorInput, CategoryTree, ContentLinks } from "@components/shared";
 import { API_BASE } from "@constants";
-import { authHeaders } from "@utils";
-import { useAppContext } from "@views/context/appContextProvider";
+import { authHeaders, useAutosave } from "@utils";
 
 async function audibleRequest(path = "", options = {}) {
   const response = await fetch(`${API_BASE}/audibles${path}`, {
@@ -20,53 +18,44 @@ async function audibleRequest(path = "", options = {}) {
 
 // Owner edit dialog for an Audible, opened in place from the audibles grid.
 export function AudibleEditModal({ item, categories = [], onClose, onSaved }) {
-  const { showToast } = useAppContext();
-  const [title, setTitle] = useState(item.title || "");
-  const [author, setAuthor] = useState(item.author || "");
-  const [materialType, setMaterialType] = useState(item.materialType || "");
-  const [subjectIds, setSubjectIds] = useState(item.subjectIds || []);
-  const [busy, setBusy] = useState(false);
-
-  const submit = async (event) => {
-    event.preventDefault();
-    if (!materialType) {
-      showToast({ type: "danger", message: "Choose a type." });
-      return;
-    }
-    setBusy(true);
-    try {
-      await audibleRequest(`/${item.id}`, {
+  const { draft, change, flush, error, status, saving } = useAutosave({
+    value: {
+      title: item.title || "",
+      author: item.author || "",
+      materialType: item.materialType || "",
+      subjectIds: item.subjectIds || [],
+    },
+    delay: 3000,
+    validate: (snapshot) => {
+      if (!(snapshot.title || "").trim()) return "Choose a name.";
+      if (!snapshot.materialType) return "Choose a type.";
+      if ((snapshot.author || "").trim().length > 500) {
+        return "Author must be at most 500 characters.";
+      }
+      return null;
+    },
+    save: async (snapshot) => {
+      const updated = await audibleRequest(`/${item.id}`, {
         method: "PUT",
         body: JSON.stringify({
-          title: title.trim(),
-          author: author.trim(),
-          materialType,
-          subjectIds,
+          title: snapshot.title.trim(),
+          author: snapshot.author.trim(),
+          materialType: snapshot.materialType,
+          subjectIds: snapshot.subjectIds,
         }),
       });
-      showToast({ type: "success", message: "Audible updated" });
-      onSaved?.({
-        title: title.trim(),
-        author: author.trim(),
-        materialType,
-        subjectIds,
-      });
-    } catch (err) {
-      showToast({ type: "danger", message: err.message });
-    } finally {
-      setBusy(false);
-    }
-  };
+      onSaved?.(updated);
+    },
+  });
 
   return (
     <Modal open onClose={onClose} title='Edit audible'>
-      <form onSubmit={submit} className='space-y-5'>
+      <div className='space-y-5'>
         <Select
           label='Type *'
           placeholder='Choose a type'
-          value={materialType}
-          onChange={setMaterialType}
-          disabled={busy}
+          value={draft.materialType}
+          onChange={(value) => change({ materialType: value }, true)}
           options={[
             { value: "book", label: "Book" },
             { value: "article", label: "Article" },
@@ -76,40 +65,39 @@ export function AudibleEditModal({ item, categories = [], onClose, onSaved }) {
         <label className='block space-y-1'>
           <span className='font-semibold'>Name *</span>
           <Input
-            required
             maxLength={500}
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            disabled={busy}
+            value={draft.title}
+            onChange={(event) => change({ title: event.target.value })}
           />
         </label>
         <label className='block space-y-1'>
           <span className='font-semibold'>Author</span>
           <AuthorInput
             maxLength={500}
-            value={author}
-            onChange={(event) => setAuthor(event.target.value)}
+            value={draft.author}
+            onChange={(event) => change({ author: event.target.value })}
             placeholder='Required to complete review'
-            disabled={busy}
           />
           <span className='text-sm text-dr-text-muted'>
             Without an author, this audible remains marked to review.
           </span>
         </label>
-        <fieldset disabled={busy} className='space-y-2'>
+        <fieldset className='space-y-2'>
           <legend className='font-semibold'>Subjects</legend>
           {categories.length ? (
             <CategoryTree
               categories={categories}
-              selectedIds={subjectIds}
+              selectedIds={draft.subjectIds}
               onToggle={(value) =>
-                setSubjectIds((current) =>
-                  current.includes(value)
-                    ? current.filter((id) => id !== value)
-                    : [...current, value],
+                change(
+                  {
+                    subjectIds: draft.subjectIds.includes(value)
+                      ? draft.subjectIds.filter((id) => id !== value)
+                      : [...draft.subjectIds, value],
+                  },
+                  true,
                 )
               }
-              disabled={busy}
             />
           ) : (
             <p className='text-sm text-dr-text-muted'>
@@ -117,11 +105,21 @@ export function AudibleEditModal({ item, categories = [], onClose, onSaved }) {
             </p>
           )}
         </fieldset>
-        <ContentLinks kind='audible' id={item.id} />
-        <Button primary type='submit' disabled={busy}>
-          {busy ? "Saving…" : "Save audible"}
-        </Button>
-      </form>
+        <ContentLinks kind='audible' id={item.id} autoSave />
+        {status !== "Saved" && !error && (
+          <p role='status' className='text-sm text-dr-text-muted'>
+            {saving ? "Saving…" : status}
+          </p>
+        )}
+        {error && (
+          <p role='alert' className='text-sm text-dr-danger'>
+            {error}{" "}
+            <button type='button' onClick={flush} className='underline'>
+              Retry
+            </button>
+          </p>
+        )}
+      </div>
     </Modal>
   );
 }

@@ -139,7 +139,6 @@ export function AudiblesView() {
         onClose={() => setEditingAudible(null)}
         onSaved={(updated) => {
           setItems((current) => current.map((entry) => String(entry.id) === String(editingAudible.id) ? { ...entry, ...updated } : entry));
-          setEditingAudible(null);
         }}
       />
     )}
