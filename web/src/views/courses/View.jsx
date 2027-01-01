@@ -19,7 +19,7 @@ import {
   isVirtualSource,
   VIRTUAL_MATERIAL_TYPES,
 } from "@constants";
-import { useGet, formatLocalTime, getAuthToken } from "@utils";
+import { useGet, formatLocalTime, getAuthToken, usePreserveScroll } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 import { useContentFilters } from "../useContentFilters";
 import { FilterSyncStatus } from "../FilterSyncStatus";
@@ -221,6 +221,9 @@ export const CoursesView = ({ virtuals = false }) => {
   const { values: filters, update: updateFilter, ready: filtersReady, error: filterError, retry: retryFilters } = useContentFilters(library, { query: "", sortBy: virtuals ? "created" : "lastRead" });
   const selection = useContentSelection();
   const query = typeof filters.query === "string" ? filters.query : "";
+  // Keep the viewport on the filter input when a filter commit re-renders the
+  // course/virtual list below (the browser can otherwise jump to the bottom).
+  usePreserveScroll(query);
 
   const {
     data: subjectsData,

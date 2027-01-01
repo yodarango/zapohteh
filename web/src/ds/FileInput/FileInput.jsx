@@ -57,19 +57,19 @@ export const FileInput = forwardRef(function FileInput(
         <ion-icon name={icon} className='text-2xl text-dr-text-muted' aria-hidden='true' />
         <span className='text-sm text-dr-text-muted'>{label}</span>
         {hint && <span className='text-xs text-dr-text-muted'>{hint}</span>}
+        <input
+          ref={ref}
+          id={id}
+          type='file'
+          accept={accept}
+          multiple={multiple}
+          required={required}
+          disabled={disabled}
+          className='sr-only'
+          onChange={onChange}
+          {...rest}
+        />
       </label>
-      <input
-        ref={ref}
-        id={id}
-        type='file'
-        accept={accept}
-        multiple={multiple}
-        required={required}
-        disabled={disabled}
-        className='sr-only'
-        onChange={onChange}
-        {...rest}
-      />
     </div>
   );
 });

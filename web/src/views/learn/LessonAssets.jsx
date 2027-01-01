@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { API_BASE } from "@constants";
-import { ConfirmationModal } from "@ds";
+import { ConfirmationModal, FileInput } from "@ds";
 import { authHeaders } from "@utils";
 
 const extensions = [".pdf", ".txt", ".md", ".png", ".jpg", ".jpeg", ".webp", ".svg", ".mp3", ".mp4", ".mov", ".html", ".htm"];
@@ -15,7 +15,6 @@ export function LessonAssets({ topic, canManage }) {
   const [deleting, setDeleting] = useState(null);
   const [uploadProgress, setUploadProgress] = useState(null);
   const { pathname } = useLocation();
-  const input = useRef(null);
   const uploadController = useRef(null);
   const query = `topic=${encodeURIComponent(topic)}`;
   useEffect(() => {
@@ -100,9 +99,17 @@ export function LessonAssets({ topic, canManage }) {
   };
 
   return <div className='min-h-0 overflow-y-auto'>
-    {canManage && <div onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); upload(event.dataTransfer.files); }} className='mb-3'>
-      <input ref={input} type='file' accept={extensions.join(",")} multiple className='sr-only' aria-label='Upload assets' disabled={busy} onChange={(event) => { upload(event.target.files); event.target.value = ""; }} />
-      <button type='button' disabled={busy} onClick={() => input.current?.click()} className='flex h-[150px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-dr-border bg-dr-surface-light text-sm text-dr-text-muted disabled:opacity-50'><ion-icon name='cloud-upload-outline' className='text-2xl' />{uploadProgress ? `Uploading ${uploadProgress.current} of ${uploadProgress.total}…` : busy ? "Working…" : "Click or drop assets"}<span className='text-xs'>Images up to 10 MiB; other files up to 50 MiB</span></button>
+    {canManage && <div className='mb-3'>
+      <FileInput
+        id='lesson-assets-upload'
+        accept={extensions.join(",")}
+        multiple
+        label={uploadProgress ? `Uploading ${uploadProgress.current} of ${uploadProgress.total}…` : busy ? "Working…" : "Click or drop assets"}
+        hint='Images up to 10 MiB; other files up to 50 MiB'
+        disabled={busy}
+        onDrop={(files) => upload(files)}
+        onChange={(event) => { upload(event.target.files); event.target.value = ""; }}
+      />
     </div>}
     {error && <p role='alert' className='mb-3 whitespace-pre-wrap text-sm text-dr-danger'>{error}</p>}
     {message && <p role='status' className='mb-3 text-sm text-dr-text-muted'>{message}</p>}

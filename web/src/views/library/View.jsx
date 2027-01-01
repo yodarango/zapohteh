@@ -10,6 +10,7 @@ import { LibraryDialog } from "./LibraryDialog";
 import { LibraryImage } from "./LibraryImage";
 import { bookLocationLabel, libraryRequest } from "./libraryApi";
 import { useAppContext } from "@views/context/appContextProvider";
+import { usePreserveScroll } from "@utils";
 import { useContentFilters } from "../useContentFilters";
 import { FilterSyncStatus } from "../FilterSyncStatus";
 import { ContentFilters, ContentTabs } from "../ContentFilters";
@@ -69,6 +70,9 @@ export function LibraryView() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const { query, sort } = filters;
+  // Library results come from a server fetch, so restore the viewport when the
+  // fetch finishes and the grid re-renders (not while typing or paging).
+  usePreserveScroll(loading);
   const setQuery = (value) => updateFilter("query", value);
   const [editor, setEditor] = useState(null);
   const [deleting, setDeleting] = useState(null);

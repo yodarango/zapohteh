@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { API_BASE, API_GET_SUBJECTS, ROUTE_AUDIBLES, ROUTE_CREATE } from "@constants";
 import { CompletionButton, ContentRating, ContentCardBadge, ContentCardLinks, AudibleDuration, AudibleProgress, SubjectTagMarquee, useContentSelection } from "@components/shared";
 import { ConfirmationModal, Tooltip } from "@ds";
-import { authHeaders, useGet } from "@utils";
+import { authHeaders, useGet, usePreserveScroll } from "@utils";
 import { useContentFilters } from "../useContentFilters";
 import { FilterSyncStatus } from "../FilterSyncStatus";
 import { ContentFilters, ContentTabs } from "../ContentFilters";
@@ -39,6 +39,9 @@ export function AudiblesView() {
   const selection = useContentSelection();
   const [activeTab, setActiveTab] = useState("all");
   const query = typeof filters.query === "string" ? filters.query : "";
+  // Keep the viewport on the filter input when a filter commit re-renders the
+  // audible list below (the browser can otherwise jump to the bottom).
+  usePreserveScroll(query);
   const { data: subjectsData, loading: subjectsLoading, error: subjectsError, refetch: refetchSubjects } = useGet({ url: API_GET_SUBJECTS, avoidFirstFetch: true });
   const subjects = Array.isArray(subjectsData) ? subjectsData : [];
   // Fetch subjects on demand: the first time the subject filter popup or the bulk
