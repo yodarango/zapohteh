@@ -191,6 +191,25 @@ func ListCollaborators(ownerId uint, courseTitle string) ([]Collaborator, error)
 	return collaborators, nil
 }
 
+/**************************************************************************************
+* CountCollaborators returns how many pending and accepted collaborators a course has.
+**************************************************************************************/
+func CountCollaborators(courseId int) (int, error) {
+	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
+		return 0, fmt.Errorf("database is not available")
+	}
+
+	var count int
+	err := ModelsRepo.DB.Conn.QueryRow(
+		`SELECT COUNT(*) FROM course_collaborators WHERE course_id = ? AND status IN ('pending', 'accepted')`,
+		courseId,
+	).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("failed to count collaborators: %w", err)
+	}
+	return count, nil
+}
+
 // Invite is a pending collaboration request shown in the invitee's inbox.
 type Invite struct {
 	ID              int       `json:"id"`

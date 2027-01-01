@@ -23,7 +23,6 @@ import {
 } from "@ds";
 import {
   API_GET_TOPIC,
-  API_POST_COURSE_COVER_IMAGE,
   API_POST_CHAPTER_IMAGE,
   API_GET_READING_PROGRESS,
   API_VIRTUAL_CHECKPOINT,
@@ -314,6 +313,8 @@ export const LearnView = () => {
   const [lessonError, setLessonError] = useState("");
   const loadedTopic = useRef(null);
   const openedEditLocation = useRef(null);
+  // topic we have already auto-scrolled to its first unread chapter for
+  const autoScrolledTopic = useRef(null);
   // titles of chapters whose images are currently being generated
   const [generating, setGenerating] = useState(new Set());
   // zero-based indices of chapters that have been marked as read
@@ -321,9 +322,10 @@ export const LearnView = () => {
   // all available subjects and the ids currently assigned to this course
   const [subjects, setSubjects] = useState([]);
   const [courseSubjectIds, setCourseSubjectIds] = useState(new Set());
-  const [coverImageLoading, setCoverImageLoading] = useState(false);
   // token of the public share link when the lesson is shared, "" otherwise
   const [shareToken, setShareToken] = useState("");
+  // pending + accepted collaborators, loaded alongside the lesson domain data
+  const [collaboratorCount, setCollaboratorCount] = useState(0);
   // caller's role on this lesson: "owner" or "collaborator" (drives which
   // management controls are rendered)
   const [role, setRole] = useState("owner");
@@ -1068,6 +1070,7 @@ export const LearnView = () => {
       setRevision("");
       setSource("");
       setReadChapters(new Set());
+      setCollaboratorCount(0);
       setHighlights([]);
       setVirtualPages([]);
       setVirtualChapters([]);
@@ -1130,6 +1133,7 @@ export const LearnView = () => {
           setMaterialType(topicResult.data?.materialType || "");
           setAuthor(topicResult.data?.author || "");
           setShareToken(topicResult.data?.shareToken || "");
+          setCollaboratorCount(topicResult.data?.collaboratorCount ?? 0);
           setRole(topicResult.data?.role || "owner");
           setSource(topicResult.data?.source || "");
           setRevision(topicResult.data?.revision || "");
@@ -1214,6 +1218,24 @@ export const LearnView = () => {
     return () => controller.abort();
   }, [routeTopic, showToast, isAuthenticated]);
 
+  // When a course is reopened, scroll the reading pane to the first chapter that
+  // still needs reading so the reader resumes where they left off.
+  useEffect(() => {
+    if (loading || isVirtual || loadedTopic.current !== routeTopic) return;
+    // A deep link to a specific highlight takes priority over resuming reading.
+    if (locationState?.searchHighlightId) return;
+    if (autoScrolledTopic.current === routeTopic) return;
+    autoScrolledTopic.current = routeTopic;
+    if (readChapters.size === 0) return;
+    const firstUnread = chapters.findIndex(
+      (_, index) => !readChapters.has(index),
+    );
+    const target = chapterRefs.current[firstUnread];
+    if (firstUnread >= 0 && target) {
+      target.scrollIntoView({ behavior: "auto", block: "start" });
+    }
+  }, [loading, isVirtual, routeTopic, chapters, readChapters, locationState]);
+
   const openEditModal = useCallback(() => {
     setEditingCourse({
       id: topic,
@@ -1291,37 +1313,6 @@ export const LearnView = () => {
         next.delete(chapter);
         return next;
       });
-    }
-  };
-
-  const createCoverImage = async () => {
-    setCoverImageLoading(true);
-    try {
-      const res = await fetch(API_POST_COURSE_COVER_IMAGE, {
-        method: "POST",
-        headers: authHeaders(),
-        body: JSON.stringify({ topic }),
-      });
-      const result = await res.json();
-      if (!res.ok || result.error) {
-        throw new Error(result.error || "Failed to create cover image");
-      }
-      if (result.data?.coverImagePath) {
-        setCoverImagePath(result.data.coverImagePath);
-      }
-      showToast({
-        type: "success",
-        message: coverImagePath
-          ? "Cover image recreated"
-          : "Cover image created",
-      });
-    } catch (err) {
-      showToast({
-        type: "danger",
-        message: err.message || "Failed to create cover image",
-      });
-    } finally {
-      setCoverImageLoading(false);
     }
   };
 
@@ -1942,6 +1933,29 @@ export const LearnView = () => {
                 />
               </div>
             )}
+            {!isVirtual && !isVicarious && (
+              <div className='absolute right-3 top-3 flex items-center gap-2'>
+                <button
+                  type='button'
+                  onClick={() => navigate(ROUTE_COURSES)}
+                  className='flex h-10 items-center gap-1 rounded-full border border-dr-danger bg-dr-danger px-3 text-xs font-semibold text-white shadow-md transition-colors hover:bg-dr-danger/90'
+                  aria-label='End course'
+                  title='End course'
+                >
+                  <ion-icon name='exit-outline' className='text-lg' aria-hidden='true' />
+                  End course
+                </button>
+                <CompletionButton
+                  kind='course'
+                  id={routeTopic}
+                  byTitle
+                  action
+                  showLabel
+                  onStatusChange={setAssetCompleted}
+                  className='w-32 [&_button]:shadow-md'
+                />
+              </div>
+            )}
           </div>
 
           <div className='mb-6'>
@@ -2327,7 +2341,7 @@ export const LearnView = () => {
           }
           isOpen={isChaptersOpen}
           onToggle={() => setIsChaptersOpen((open) => !open)}
-          completion={routeTopic}
+          completion={isVirtual ? routeTopic : undefined}
           onCompletionChange={setAssetCompleted}
           assets={<LessonAssets topic={topic} canManage={role === "owner" && !isVicarious} />}
           actions={[
@@ -2339,33 +2353,17 @@ export const LearnView = () => {
             ...(role === "owner" && !isVicarious
               ? [
                   {
-                    label: "Share lesson",
-                    icon: "share-social-outline",
-                    onClick: shareCourse,
+                    label: shareToken ? "Unshare" : "Share lesson",
+                    icon: shareToken ? "eye-off-outline" : "share-social-outline",
+                    onClick: shareToken ? unshareCourse : shareCourse,
                   },
                   {
-                    label: "Unshare",
-                    icon: "eye-off-outline",
-                    onClick: unshareCourse,
-                    disabled: !shareToken,
-                  },
-                  {
-                    label: "Collaborate",
+                    label:
+                      collaboratorCount > 0
+                        ? `Collaborate (${collaboratorCount})`
+                        : "Collaborate",
                     icon: "people-outline",
                     onClick: () => setShowCollaborateModal(true),
-                  },
-                  {
-                    label: isVirtual ? "Edit Virtual" : "Edit course",
-                    icon: "create-outline",
-                    onClick: openEditModal,
-                  },
-                  {
-                    label: coverImagePath
-                      ? "Recreate cover image"
-                      : "Create cover image",
-                    icon: "image-outline",
-                    onClick: createCoverImage,
-                    disabled: coverImageLoading,
                   },
                 ]
               : []),

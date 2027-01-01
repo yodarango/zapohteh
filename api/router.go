@@ -1224,6 +1224,12 @@ func GetTopic(w http.ResponseWriter, r *http.Request) {
 	if role == models.CourseRoleOwner && !models.IsVicarious(r.Context()) {
 		data["shareToken"] = models.GetCourseShareToken(ownerId, name)
 	}
+	// collaborator count (pending + accepted) powers the Collaborate action label.
+	if role == models.CourseRoleOwner {
+		if count, err := models.CountCollaborators(courseID); err == nil {
+			data["collaboratorCount"] = count
+		}
+	}
 	httpResponse.Data = data
 	httpResponse.Success = true
 	httpResponse.Error = nil
