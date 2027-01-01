@@ -51,6 +51,22 @@
   vertical-align: -0.1em;
 }
 
+/* Course side panel: when the panel is narrower than 340px the section tabs
+   collapse to icons only so the labels never wrap or overflow. */
+.course-nav {
+  container-type: inline-size;
+}
+
+.course-nav-tab-label {
+  display: inline;
+}
+
+@container (max-width: 339px) {
+  .course-nav-tab-label {
+    display: none;
+  }
+}
+
 @theme {
   --breakpoint-nav: 800px;
 

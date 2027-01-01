@@ -110,6 +110,9 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
   const isVicarious = !!state?.isVicarious;
   const generalItems = isVicarious ? GENERAL.filter((item) => item.label !== "Create") : GENERAL;
   const mobile = !!(showCloseButton && onClose);
+  const activeHighlightColor = touchHighlight?.active
+    ? (touchHighlight.highlights || []).find((highlight) => highlight.id === touchHighlight.selectedId)?.color || ""
+    : "";
 
   return (
     <>
@@ -190,8 +193,12 @@ export const SidebarNav = ({ onClose, showCloseButton = false, compact = false, 
               <ion-icon name='document-text-outline' className={mobile ? 'shrink-0 text-xl' : 'text-lg'}></ion-icon>
               <span className={compact ? "sr-only" : "flex-1"}>{libraryBookMatch ? 'Book notes' : 'Course notes'}</span>
             </button>
-            {touchHighlight && <button type='button' onClick={touchHighlight.onToggle} aria-label='Touch highlighter' aria-expanded={touchHighlight.open} title='Touch highlighter' className={`flex w-full items-center gap-3 rounded-xl py-2 text-left ${mobile ? "text-base" : "text-sm"} font-medium text-dr-text-muted transition-colors hover:bg-dr-surface-light ${compact ? "justify-center px-0" : "px-3"}`}>
-              <ion-icon name='color-wand-outline' className={mobile ? 'shrink-0 text-xl' : 'text-lg'} />
+            {touchHighlight && <button type='button' onClick={touchHighlight.onToggle} aria-label='Touch highlighter' aria-expanded={touchHighlight.open} aria-pressed={touchHighlight.active} title={touchHighlight.active ? 'Deactivate highlighter' : 'Touch highlighter'} className={`flex w-full items-center gap-3 rounded-xl py-2 text-left ${mobile ? "text-base" : "text-sm"} font-medium text-dr-text-muted transition-colors hover:bg-dr-surface-light ${compact ? "justify-center px-0" : "px-3"}`}>
+              {touchHighlight.active && activeHighlightColor ? (
+                <span aria-hidden='true' className='h-5 w-5 shrink-0 rounded-full border border-dr-border' style={{ backgroundColor: activeHighlightColor }} />
+              ) : (
+                <ion-icon name='color-wand-outline' className={mobile ? 'shrink-0 text-xl' : 'text-lg'} />
+              )}
               <span className={compact ? "sr-only" : "flex-1"}>Touch highlighter</span>
             </button>}
           </div>
@@ -256,7 +263,7 @@ export const Sidebar = ({ onClose, compact = false, notesOpen = false, searchNot
             )}
           </div>
           <div className='min-h-0 flex-1 overflow-y-auto px-3 pt-3'>
-            {touchHighlight?.open ? <TouchHighlightPanel highlights={touchHighlight.highlights} selectedId={touchHighlight.selectedId} onSelect={touchHighlight.onSelect} onCreated={touchHighlight.onCreated} onReady={touchHighlight.onReady} /> : <NotesPanel key={bookId ? `book-${bookId}` : `course-${studyMatch.params.topic}`} bookId={bookId} topic={studyMatch?.params.topic} searchNoteId={searchNoteId} />}
+            {touchHighlight?.open ? <TouchHighlightPanel highlights={touchHighlight.highlights} selectedId={touchHighlight.selectedId} onSelect={touchHighlight.onSelect} onCreated={touchHighlight.onCreated} /> : <NotesPanel key={bookId ? `book-${bookId}` : `course-${studyMatch.params.topic}`} bookId={bookId} topic={studyMatch?.params.topic} searchNoteId={searchNoteId} />}
           </div>
         </>
       ) : (

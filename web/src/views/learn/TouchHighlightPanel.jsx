@@ -4,7 +4,7 @@ import { Button, Input, Loading } from "@ds";
 import { API_POST_HIGHLIGHTS } from "@constants";
 import { authHeaders } from "@utils";
 
-export function TouchHighlightPanel({ highlights, selectedId, onSelect, onCreated, onReady }) {
+export function TouchHighlightPanel({ highlights, selectedId, onSelect, onCreated }) {
   const [label, setLabel] = useState("");
   const [color, setColor] = useState("#ffeb3b");
   const [creating, setCreating] = useState(false);
@@ -43,7 +43,6 @@ export function TouchHighlightPanel({ highlights, selectedId, onSelect, onCreate
           {selectedId === highlight.id && <ion-icon name='checkmark-outline' className='ml-auto text-xl text-dr-accent' />}
         </button>)}
       </div>
-      {selectedId && <Button type='button' primary onClick={onReady}>Start highlighting</Button>}
     </> : <form onSubmit={create} className='flex flex-col gap-3'>
       <h3 className='text-sm font-semibold'>Create a new highlight category</h3>
       <label className='text-sm font-medium' htmlFor='touch-highlight-label'>Label</label>

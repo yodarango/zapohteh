@@ -55,7 +55,7 @@ export const Modal = ({
         style={{ zIndex: 0 }}
       ></div>
       <div
-        className='relative w-[90vw] max-w-[60rem] overflow-hidden rounded-2xl bg-dr-surface p-6'
+        className='relative w-[90vw] max-w-[60rem] max-h-[90dvh] overflow-hidden rounded-2xl bg-dr-surface p-6'
         onClick={handleContentClick}
         style={{
           zIndex: 1,
@@ -75,7 +75,7 @@ export const Modal = ({
         )}
         <h4 className='mb-6 px-4 text-center text-xl font-bold'>{title}</h4>
         <div
-          className='w-full max-h-[calc(90vh-10rem)] overflow-y-auto'
+          className='w-full max-h-[calc(90dvh-10rem)] overflow-y-auto'
           style={{ ...contentContainerStyle }}
         >
           {children}

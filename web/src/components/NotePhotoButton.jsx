@@ -142,9 +142,9 @@ export function NotePhotoButton({ onText, disabled = false, className = "", titl
           <ion-icon name={processing ? "sync-outline" : "camera-outline"} className={`text-lg ${processing ? "animate-spin" : ""}`} aria-hidden="true" />
         </button>
       ) : (
-        <button type="button" onClick={openPicker} disabled={disabled || processing} title={title} className={`flex h-20 w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-dr-border bg-dr-bg text-dr-text-muted transition-colors hover:border-dr-accent hover:text-dr-accent disabled:opacity-50 ${className}`}>
-          <ion-icon name={processing ? "sync-outline" : "camera-outline"} className={`text-2xl ${processing ? "animate-spin" : ""}`} aria-hidden="true" />
-          <span className={`px-1 text-center text-[10px] leading-tight ${processing ? "animate-pulse" : ""}`}>{processing ? "annotating…" : label}</span>
+        <button type="button" onClick={openPicker} disabled={disabled || processing} title={title} aria-busy={processing} className={`inline-flex items-center gap-1.5 rounded text-xs font-medium text-dr-accent transition-colors hover:underline disabled:opacity-50 ${className}`}>
+          <ion-icon name={processing ? "sync-outline" : "camera-outline"} className={`text-base ${processing ? "animate-spin" : ""}`} aria-hidden="true" />
+          <span className={processing ? "animate-pulse" : ""}>{processing ? "annotating…" : label}</span>
         </button>
       )}
     </>

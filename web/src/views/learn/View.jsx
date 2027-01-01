@@ -108,7 +108,7 @@ const CourseNavigation = ({
 
   return (
     <div
-      className={`flex min-h-0 flex-1 flex-col gap-3 ${isOpen ? "w-full" : "w-12 shrink-0"}`}
+      className={`course-nav flex min-h-0 flex-1 flex-col gap-3 ${isOpen ? "w-full" : "w-12 shrink-0"}`}
     >
       <button
         type='button'
@@ -155,7 +155,7 @@ const CourseNavigation = ({
             className={`flex min-h-10 min-w-0 items-center justify-center gap-1 rounded-lg text-xs font-semibold transition-colors ${isOpen ? "flex-1 px-0.5" : "w-full"} ${activeTab === tab.id ? "bg-dr-accent-light text-dr-accent" : "text-dr-text-muted hover:bg-dr-surface-light"}`}
           >
             <ion-icon name={tab.icon} className='shrink-0 text-base' />
-            {isOpen && <span>{tab.label}</span>}
+            {isOpen && <span className='course-nav-tab-label'>{tab.label}</span>}
           </button>
         ))}
       </div>
@@ -702,6 +702,17 @@ export const LearnView = () => {
   useEffect(() => {
     setIsChaptersOpen(false);
   }, [routeTopic]);
+
+  // The touch highlighter (launched from the sidebar) asks the reading view to
+  // close its right-hand navigation panel so the two panels never overlap.
+  useEffect(() => {
+    const close = () => {
+      setIsChaptersOpen(false);
+      closeLearnMenu();
+    };
+    window.addEventListener("zapohteh-close-course-nav", close);
+    return () => window.removeEventListener("zapohteh-close-course-nav", close);
+  }, [closeLearnMenu]);
 
   const renderMarkdownWithHighlights = useCallback(
     (markdown, chapter = "") => {
@@ -1934,25 +1945,21 @@ export const LearnView = () => {
               </div>
             )}
             {!isVirtual && !isVicarious && (
-              <div className='absolute right-3 top-3 flex items-center gap-2'>
+              <div className='absolute right-3 top-3 z-10 flex items-center gap-2'>
                 <button
                   type='button'
-                  onClick={() => navigate(ROUTE_COURSES)}
-                  className='flex h-10 items-center gap-1 rounded-full border border-dr-danger bg-dr-danger px-3 text-xs font-semibold text-white shadow-md transition-colors hover:bg-dr-danger/90'
-                  aria-label='End course'
-                  title='End course'
+                  onClick={openEditModal}
+                  className='flex h-10 w-10 items-center justify-center rounded-full bg-white text-dr-accent shadow-sm transition-colors hover:bg-dr-accent-light focus-visible:outline-2 focus-visible:outline-dr-accent'
+                  aria-label='Edit course'
+                  title='Edit course'
                 >
-                  <ion-icon name='exit-outline' className='text-lg' aria-hidden='true' />
-                  End course
+                  <ion-icon name='create-outline' className='text-xl' aria-hidden='true' />
                 </button>
                 <CompletionButton
                   kind='course'
                   id={routeTopic}
                   byTitle
-                  action
-                  showLabel
                   onStatusChange={setAssetCompleted}
-                  className='w-32 [&_button]:shadow-md'
                 />
               </div>
             )}
@@ -2236,7 +2243,7 @@ export const LearnView = () => {
                     })}
                   </div>
                   <div className='flex items-center justify-end'>
-                    <NotePhotoButton onText={setHighlightNote} className='flex items-center gap-1.5 text-xs font-medium text-dr-accent disabled:opacity-50' label='Add from photo' queueKey='highlight-note-photo' />
+                    <NotePhotoButton onText={setHighlightNote} label='Add from photo' queueKey='highlight-note-photo' />
                   </div>
                   <GardenNoteInput
                     value={highlightNote}

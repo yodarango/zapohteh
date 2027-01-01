@@ -147,20 +147,45 @@ export const MainLayout = () => {
     setTouchPanelOpen(false);
   };
 
+  // The course reading view owns its right-hand navigation panel; ask it to close
+  // whenever the touch highlighter takes over so the two panels never overlap.
+  const closeCourseNavigation = () => {
+    window.dispatchEvent(new CustomEvent("zapohteh-close-course-nav"));
+  };
+
   const touchHighlight =
     isLessonPage && touchDevice
       ? {
           ...touchHighlightData,
           open: touchPanelOpen,
+          active: touchHighlightActive,
           onToggle: () => {
+            if (touchHighlightActive) {
+              setTouchHighlightActive(false);
+              return;
+            }
+            closeCourseNavigation();
             setTouchPanelOpen((open) => !open);
             setDesktopNotesOpen(false);
             setMobileNotesOpen(false);
           },
-          onReady: () => {
+          onSelect: (id) => {
+            setTouchHighlightData((current) => ({ ...current, selectedId: id }));
+            touchHighlightData.onSelect?.(id);
+            closeCourseNavigation();
             setTouchHighlightActive(true);
             setTouchPanelOpen(false);
             setMobileMenuOpen(false);
+            setDesktopNotesOpen(false);
+          },
+          onCreated: (highlight) => {
+            setTouchHighlightData((current) => ({ ...current, selectedId: highlight.id }));
+            touchHighlightData.onCreated?.(highlight);
+            closeCourseNavigation();
+            setTouchHighlightActive(true);
+            setTouchPanelOpen(false);
+            setMobileMenuOpen(false);
+            setDesktopNotesOpen(false);
           },
         }
       : null;
