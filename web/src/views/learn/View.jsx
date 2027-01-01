@@ -61,6 +61,9 @@ import { NarrationSettingsModal } from "./NarrationSettingsModal";
 import { CourseEditModal } from "../courses/CourseEditModal";
 import { LessonAssets } from "./LessonAssets";
 import { TouchHighlighter } from "./TouchHighlighter";
+import { NotesPanel } from "./NotesPanel";
+import { ReaderSettings } from "./reader/ReaderSettings";
+import { loadReaderSettings, readerThemeVars } from "./reader/readerPrefs";
 import { authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
 
@@ -70,6 +73,13 @@ const chapterSlug = (title) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
+
+// Plain text used for in-book search: renders markdown then strips markup.
+const markdownPlainText = (markdown) => {
+  if (!markdown) return "";
+  const doc = new DOMParser().parseFromString(marked.parse(markdown), "text/html");
+  return doc.body.textContent || "";
+};
 
 // Keep the reading DOM in place when unrelated state (such as a toast) changes.
 const ReadingMarkdown = memo(function ReadingMarkdown({ html }) {
@@ -363,6 +373,17 @@ export const LearnView = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const pageRefs = useRef([]);
 
+  // Immersive reader preferences (persisted) and UI state for Virtuals.
+  const [readerPrefs, setReaderPrefs] = useState(loadReaderSettings);
+  const [readerChrome, setReaderChrome] = useState(true);
+  const [readerPanel, setReaderPanel] = useState(null); // null | "aa" | "toc" | "notes" | "search" | "more"
+  const [readerInfoOpen, setReaderInfoOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const searchCleanupRef = useRef(null);
+  const setReaderPref = useCallback((patch) => {
+    setReaderPrefs((current) => ({ ...current, ...patch }));
+  }, []);
+
   const topic = routeTopic || "";
   const isAuthenticated = state.isAuthenticated;
   const isVirtual = isVirtualSource(source);
@@ -375,6 +396,56 @@ export const LearnView = () => {
     return chapter ? chapter.title : `Page ${pageNumber}`;
   };
   const isPageReader = isVirtual && virtualPages.length > 0;
+
+  // Persist reader preferences (theme/font/size/spacing/margins) locally.
+  useEffect(() => {
+    try {
+      localStorage.setItem("zapohteh-virtual-reader", JSON.stringify(readerPrefs));
+    } catch {
+      // ignore storage failures
+    }
+  }, [readerPrefs]);
+
+  // Reset reader-only UI when a different topic is opened.
+  useEffect(() => {
+    setReaderChrome(true);
+    setReaderPanel(null);
+    setReaderInfoOpen(false);
+    setSearchQuery("");
+    searchCleanupRef.current?.();
+    searchCleanupRef.current = null;
+  }, [routeTopic]);
+
+  // Turn to a specific page in the horizontal paged reader.
+  const goToPage = useCallback(
+    (pageNumber) => {
+      const total = virtualPages.length || 1;
+      const target = Math.max(1, Math.min(total, pageNumber));
+      const scroller = readingRef.current;
+      const element = pageRefs.current[target];
+      if (element) element.scrollTop = 0;
+      if (scroller && element) {
+        scroller.scrollTo({ left: element.offsetLeft, behavior: "smooth" });
+      }
+      setCurrentPage(target);
+      closeLearnMenu();
+      setReaderPanel(null);
+    },
+    [virtualPages.length, closeLearnMenu],
+  );
+
+  // Keep the current page in sync as the reader scrolls between pages.
+  const handleReaderScroll = useCallback(() => {
+    const scroller = readingRef.current;
+    if (!scroller) return;
+    const width = scroller.clientWidth || 1;
+    const total = virtualPages.length || 1;
+    const page = Math.max(
+      1,
+      Math.min(total, Math.round(scroller.scrollLeft / width) + 1),
+    );
+    setCurrentPage(page);
+  }, [virtualPages.length]);
 
   useEffect(() => {
     setTouchHighlightId(null);
@@ -878,6 +949,80 @@ export const LearnView = () => {
     [chapters, renderMarkdownWithHighlights],
   );
 
+  // Pre-rendered page payloads for the paged Virtual reader. Keeping all pages
+  // mounted is what lets the reading checkpoint and highlights index the whole
+  // document while still presenting one page at a time.
+  const renderedPages = useMemo(() => {
+    if (!isPageReader) return [];
+    return virtualPages.map((page) => {
+      const chapter = virtualChapters.find(
+        (entry) =>
+          page.pageNumber >= entry.startPage && page.pageNumber <= entry.endPage,
+      );
+      const label = chapter ? chapter.title : `Page ${page.pageNumber}`;
+      return {
+        pageNumber: page.pageNumber,
+        chapter: label,
+        html: renderMarkdownWithHighlights(page.content, label),
+      };
+    });
+  }, [isPageReader, virtualPages, virtualChapters, renderMarkdownWithHighlights]);
+
+  // Precomputed plain text per page so in-book search stays fast while typing.
+  const pagePlainTexts = useMemo(() => {
+    if (!isPageReader) return [];
+    return virtualPages.map((page) => markdownPlainText(page.content));
+  }, [isPageReader, virtualPages]);
+
+  // In-book search results (page + snippet), computed from the page model.
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim();
+    if (!q || !isPageReader) return [];
+    const lower = q.toLowerCase();
+    const results = [];
+    for (let i = 0; i < virtualPages.length; i++) {
+      const page = virtualPages[i];
+      const text = pagePlainTexts[i] || "";
+      const hay = text.toLowerCase();
+      let from = 0;
+      let at;
+      while ((at = hay.indexOf(lower, from)) !== -1) {
+        const chapter = virtualChapters.find(
+          (entry) =>
+            page.pageNumber >= entry.startPage && page.pageNumber <= entry.endPage,
+        );
+        results.push({
+          pageNumber: page.pageNumber,
+          chapter: chapter ? chapter.title : `Page ${page.pageNumber}`,
+          snippet: text.slice(Math.max(0, at - 60), at + q.length + 80),
+        });
+        from = at + q.length;
+        if (results.length >= 200) break;
+      }
+      if (results.length >= 200) break;
+    }
+    return results;
+  }, [searchQuery, isPageReader, virtualPages, virtualChapters, pagePlainTexts]);
+
+  // Arrow keys turn pages in the paged reader.
+  useEffect(() => {
+    if (!isVirtual || !isPageReader) return undefined;
+    const onKey = (event) => {
+      const target = event.target;
+      if (target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
+      if (event.shiftKey) return;
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        goToPage(currentPage - 1);
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        goToPage(currentPage + 1);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isVirtual, isPageReader, goToPage, currentPage]);
+
   const locatedSearchHighlight = useRef("");
   useEffect(() => {
     if (loading || !locationState?.searchHighlightId || !readingRef.current)
@@ -913,6 +1058,7 @@ export const LearnView = () => {
     chapters,
     renderedIntro,
     renderedChapters,
+    renderedPages,
   ]);
 
   useEffect(() => {
@@ -977,6 +1123,7 @@ export const LearnView = () => {
     getCheckpointRange,
     renderedIntro,
     renderedChapters,
+    renderedPages,
     bibliography,
   ]);
 
@@ -991,6 +1138,27 @@ export const LearnView = () => {
       });
       return;
     }
+
+    // In the paged reader the checkpoint lives inside a single page section;
+    // turn to that page, then scroll the page vertically to the word.
+    const node =
+      range.startContainer.nodeType === Node.TEXT_NODE
+        ? range.startContainer.parentElement
+        : range.startContainer;
+    const pageSection = node?.closest?.("section[data-page-number]");
+    if (isVirtual && pageSection) {
+      const pageNumber = Number(pageSection.dataset.pageNumber);
+      goToPage(pageNumber);
+      requestAnimationFrame(() => {
+        const rect = range.getBoundingClientRect();
+        const pageRect = pageSection.getBoundingClientRect();
+        const top =
+          pageSection.scrollTop + (rect.top - pageRect.top) - pageSection.clientHeight / 3;
+        pageSection.scrollTo?.({ top, behavior: "smooth" });
+      });
+      return;
+    }
+
     reader.scrollTop +=
       range.getBoundingClientRect().top -
       reader.getBoundingClientRect().top -
@@ -1618,13 +1786,96 @@ export const LearnView = () => {
     closeLearnMenu();
   };
 
-  const scrollToPage = (pageNumber) => {
-    const element = pageRefs.current[pageNumber];
-    if (element) {
-      element.scrollIntoView({ behavior: "auto", block: "start" });
-      setCurrentPage(pageNumber);
+  const toggleReaderPanel = (id) => {
+    setReaderPanel((current) => (current === id ? null : id));
+    setReaderChrome(true);
+  };
+
+  const clearSearchMarks = () => {
+    searchCleanupRef.current?.();
+    searchCleanupRef.current = null;
+  };
+
+  // Highlights every occurrence of a query on one page and scrolls to the first
+  // hit. Temporary marks are cleaned up before the next search.
+  const highlightSearchInPage = (pageNumber, query) => {
+    clearSearchMarks();
+    const q = query.trim();
+    if (!q) return;
+    const section = pageRefs.current[pageNumber];
+    const root = section?.querySelector?.(".research-content");
+    if (!root) return;
+
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const textNodes = [];
+    let contentText = "";
+    let previousBlock = null;
+    let node;
+    while ((node = walker.nextNode())) {
+      if (node.parentElement?.closest?.("mark.highlight, mark.reader-search-hit, script, style")) {
+        contentText += "\0";
+        continue;
+      }
+      const block = node.parentElement?.closest?.(
+        "p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, td, th",
+      );
+      if (previousBlock && block !== previousBlock) contentText += "\n";
+      const start = contentText.length;
+      contentText += node.textContent;
+      textNodes.push({ node, start, end: contentText.length });
+      previousBlock = block;
     }
-    closeLearnMenu();
+
+    const needle = q.toLowerCase();
+    const lower = contentText.toLowerCase();
+    const pieces = [];
+    let from = 0;
+    let at;
+    while ((at = lower.indexOf(needle, from)) !== -1) {
+      pieces.push({ start: at, end: at + q.length });
+      from = at + q.length;
+      if (pieces.length > 200) break;
+    }
+    if (!pieces.length) return;
+
+    pieces.reverse().forEach(({ start, end }) => {
+      textNodes.forEach((entry) => {
+        if (entry.start >= end || entry.end <= start) return;
+        const s = Math.max(start, entry.start) - entry.start;
+        const e = Math.min(end, entry.end) - entry.start;
+        if (s >= e) return;
+        entry.node.splitText(e);
+        const selected = entry.node.splitText(s);
+        const mark = document.createElement("mark");
+        mark.className = "reader-search-hit";
+        selected.parentNode.replaceChild(mark, selected);
+        mark.appendChild(selected);
+      });
+    });
+
+    const firstHit = root.querySelector("mark.reader-search-hit");
+    if (firstHit) {
+      const rect = firstHit.getBoundingClientRect();
+      const pageRect = section.getBoundingClientRect();
+      section.scrollTo?.({
+        top:
+          section.scrollTop + (rect.top - pageRect.top) - section.clientHeight / 3,
+        behavior: "smooth",
+      });
+    }
+
+    searchCleanupRef.current = () => {
+      root.querySelectorAll("mark.reader-search-hit").forEach((mark) => {
+        mark.replaceWith(document.createTextNode(mark.textContent));
+      });
+    };
+  };
+
+  const goToSearchResult = (result) => {
+    goToPage(result.pageNumber);
+    requestAnimationFrame(() => {
+      highlightSearchInPage(result.pageNumber, searchQuery);
+    });
   };
 
   // Enables the public share link for this lesson and copies it to the
@@ -1915,8 +2166,588 @@ export const LearnView = () => {
       const label = noteBtn.getAttribute("data-highlight-label") || "";
 
       setViewingNote({ note, text, chapter, label });
+      return;
+    }
+
+    // Virtual paged reader: tap the left/right edge to turn the page, tap the
+    // middle to show or hide the reader chrome. Selection and interactive
+    // elements never trigger a page turn.
+    if (isVirtual && !touchHighlightActive) {
+      if (target.closest("button, a, mark.highlight, input, textarea, [contenteditable]")) return;
+      if (window.getSelection()?.toString().trim()) return;
+      const scroller = readingRef.current;
+      if (!scroller) return;
+      const rect = scroller.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      if (x < rect.width * 0.2) goToPage(currentPage - 1);
+      else if (x > rect.width * 0.8) goToPage(currentPage + 1);
+      else setReaderChrome((visible) => !visible);
     }
   };
+
+  if (isVirtual && isPageReader) {
+    return (
+      <div
+        className='virtual-reader fixed inset-0 z-[var(--layer-layout)] flex flex-col overflow-hidden'
+        style={readerThemeVars(readerPrefs)}
+      >
+        {showCompletionConfetti && <Confetti />}
+        <div
+          className={`virtual-reader-topbar relative z-[var(--layer-drawer)] flex h-14 shrink-0 items-center gap-1 border-b px-2 sm:px-3 ${
+            readerChrome ? "" : "virtual-reader-topbar-hidden"
+          }`}
+          style={{ background: "var(--vr-surface)", borderColor: "var(--vr-border)", color: "var(--vr-text)" }}
+        >
+          <button
+            type='button'
+            onClick={() => navigate(ROUTE_VIRTUALS)}
+            aria-label='Back to Virtuals'
+            title='Back to Virtuals'
+            className='flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-xl'
+            style={{ color: "var(--vr-text)" }}
+          >
+            <ion-icon name='chevron-back-outline' />
+          </button>
+          <button
+            type='button'
+            onClick={() => setReaderInfoOpen(true)}
+            className='flex min-w-0 flex-1 flex-col items-start justify-center text-left'
+            title={topic}
+          >
+            <span className='block w-full truncate text-sm font-semibold'>{topic}</span>
+            {author && (
+              <span className='block w-full truncate text-xs' style={{ color: "var(--vr-muted)" }}>
+                {author}
+              </span>
+            )}
+          </button>
+          <button
+            type='button'
+            onClick={() => toggleReaderPanel("aa")}
+            aria-label='Reading settings'
+            aria-pressed={readerPanel === "aa"}
+            title='Reading settings'
+            className='flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-sm font-bold'
+            style={{ color: "var(--vr-text)" }}
+          >
+            Aa
+          </button>
+          <button
+            type='button'
+            onClick={() => toggleReaderPanel("toc")}
+            aria-label='Contents'
+            aria-pressed={readerPanel === "toc"}
+            title='Contents'
+            className='flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-xl'
+            style={{ color: "var(--vr-text)" }}
+          >
+            <ion-icon name='list-outline' />
+          </button>
+          <button
+            type='button'
+            onClick={() => toggleReaderPanel("search")}
+            aria-label='Find in book'
+            aria-pressed={readerPanel === "search"}
+            title='Find in book'
+            className='flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-xl'
+            style={{ color: "var(--vr-text)" }}
+          >
+            <ion-icon name='search-outline' />
+          </button>
+          <button
+            type='button'
+            onClick={() => toggleReaderPanel("notes")}
+            aria-label='Notes and highlights'
+            aria-pressed={readerPanel === "notes"}
+            title='Notes and highlights'
+            className='flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-xl'
+            style={{ color: "var(--vr-text)" }}
+          >
+            <ion-icon name='document-text-outline' />
+          </button>
+          <button
+            type='button'
+            onClick={() => toggleReaderPanel("more")}
+            aria-label='More'
+            aria-pressed={readerPanel === "more"}
+            title='More'
+            className='flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-xl'
+            style={{ color: "var(--vr-text)" }}
+          >
+            <ion-icon name='ellipsis-horizontal-outline' />
+          </button>
+        </div>
+        <div className='relative min-h-0 flex-1'>
+          <div
+            ref={readingRef}
+            onScroll={handleReaderScroll}
+            onMouseUp={handleTextSelection}
+            onKeyUp={(event) => {
+              if (event.shiftKey && event.key.startsWith("Arrow"))
+                handleTextSelection(event);
+            }}
+            onClick={handleContentClick}
+            className='virtual-reader-scroller relative flex h-full overflow-x-auto'
+          >
+            {renderedPages.map(({ pageNumber, chapter, html }) => {
+              const startsChapter = virtualChapters.some(
+                (entry) => entry.startPage === pageNumber,
+              );
+              return (
+                <section
+                  key={pageNumber}
+                  data-page-number={pageNumber}
+                  ref={(element) => {
+                    pageRefs.current[pageNumber] = element;
+                  }}
+                  className='virtual-reader-page'
+                >
+                  <div className='virtual-reader-page-inner'>
+                    {startsChapter && (
+                      <h2 data-reading-heading className='virtual-reader-chapter-heading'>
+                        {chapter}
+                      </h2>
+                    )}
+                    <ReadingMarkdown html={html} />
+                    <footer className='virtual-reader-page-footer' style={{ color: "var(--vr-muted)" }}>
+                      {pageNumber}
+                    </footer>
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+
+          <div
+            className='absolute inset-x-0 bottom-0 flex h-10 items-center gap-3 border-t px-4 text-xs'
+            style={{ background: "var(--vr-surface)", borderColor: "var(--vr-border)", color: "var(--vr-muted)" }}
+          >
+            <span className='max-w-[45%] truncate'>
+              {chapterTitleForPage(currentPage)}
+            </span>
+            <span className='relative min-w-0 flex-1'>
+              <span className='block h-1 w-full overflow-hidden rounded-full' style={{ background: "var(--vr-border)" }}>
+                <span
+                  className='block h-full rounded-full transition-[width] duration-300'
+                  style={{
+                    width: `${Math.floor((currentPage / (virtualPageCount || 1)) * 100)}%`,
+                    background: "var(--vr-accent)",
+                  }}
+                />
+              </span>
+            </span>
+            <span className='shrink-0'>
+              {currentPage} / {virtualPageCount || 1}
+              {virtualPDFPageCount ? ` · ${virtualPDFPageCount} PDF pages` : ""}
+            </span>
+          </div>
+        </div>
+        {readerPanel === "toc" && (
+          <div className='virtual-reader-sheet virtual-reader-sheet-left' role='dialog' aria-label='Contents'>
+            <div className='virtual-reader-sheet-backdrop' onClick={() => setReaderPanel(null)} aria-hidden='true' />
+            <div className='virtual-reader-sheet-panel'>
+              <header className='flex items-center justify-between border-b px-4 py-3' style={{ borderColor: "var(--vr-border)" }}>
+                <span className='text-sm font-semibold'>Contents</span>
+                <button type='button' onClick={() => setReaderPanel(null)} aria-label='Close contents' className='text-2xl' style={{ color: "var(--vr-text)" }}>×</button>
+              </header>
+              <div className='flex flex-col gap-1 px-3 py-3'>
+                <button
+                  type='button'
+                  onClick={() => setReaderInfoOpen(true)}
+                  className='flex items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:opacity-70'
+                >
+                  <ion-icon name='information-circle-outline' className='text-lg' />
+                  <span className='min-w-0'>About this Virtual</span>
+                </button>
+                {virtualChapters.map((entry) => (
+                  <button
+                    key={entry.chapterIndex}
+                    type='button'
+                    onClick={() => goToPage(entry.startPage)}
+                    className={`flex items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:opacity-70 ${
+                      currentPage >= entry.startPage && currentPage <= entry.endPage ? "font-semibold" : ""
+                    }`}
+                    style={currentPage >= entry.startPage && currentPage <= entry.endPage ? { color: "var(--vr-accent)" } : undefined}
+                  >
+                    <span className='w-6 shrink-0 text-right text-xs opacity-70'>{entry.startPage}</span>
+                    <span className='min-w-0 flex-1'>{entry.title}</span>
+                  </button>
+                ))}
+                {!virtualChapters.length && (
+                  <p className='px-3 py-2 text-sm opacity-70'>No sections found.</p>
+                )}
+                {bibliography && (
+                  <button
+                    type='button'
+                    onClick={() => setReaderInfoOpen(true)}
+                    className='flex items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:opacity-70'
+                  >
+                    <ion-icon name='book-outline' className='text-lg' />
+                    <span className='min-w-0'>Bibliography</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {readerPanel === "notes" && (
+          <div className='virtual-reader-sheet virtual-reader-sheet-right' role='dialog' aria-label='Notes and highlights'>
+            <div className='virtual-reader-sheet-backdrop' onClick={() => setReaderPanel(null)} aria-hidden='true' />
+            <div className='virtual-reader-sheet-panel'>
+              <header className='flex items-center justify-between border-b px-4 py-3' style={{ borderColor: "var(--vr-border)" }}>
+                <span className='text-sm font-semibold'>Notes & Highlights</span>
+                <button type='button' onClick={() => setReaderPanel(null)} aria-label='Close notes' className='text-2xl' style={{ color: "var(--vr-text)" }}>×</button>
+              </header>
+              <div className='min-h-0 flex-1 overflow-y-auto px-3 pt-3'>
+                <NotesPanel key={`virtual-${topic}`} topic={topic} />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {readerPanel === "search" && (
+          <div className='virtual-reader-sheet virtual-reader-sheet-bottom' role='dialog' aria-label='Find in book'>
+            <div className='virtual-reader-sheet-backdrop' onClick={() => setReaderPanel(null)} aria-hidden='true' />
+            <div className='virtual-reader-sheet-panel'>
+              <header className='flex items-center gap-2 border-b px-4 py-3' style={{ borderColor: "var(--vr-border)" }}>
+                <ion-icon name='search-outline' className='text-lg' style={{ color: "var(--vr-muted)" }} />
+                <input
+                  autoFocus
+                  type='search'
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder='Find in book…'
+                  className='min-w-0 flex-1 bg-transparent text-sm outline-none'
+                  style={{ color: "var(--vr-text)" }}
+                />
+                <button type='button' onClick={() => setReaderPanel(null)} aria-label='Close search' className='text-2xl' style={{ color: "var(--vr-text)" }}>×</button>
+              </header>
+              <div className='max-h-[50vh] overflow-y-auto px-3 py-3'>
+                {!searchQuery.trim() ? (
+                  <p className='px-1 text-sm opacity-70'>Type to search this Virtual.</p>
+                ) : searchResults.length === 0 ? (
+                  <p className='px-1 text-sm opacity-70'>No matches.</p>
+                ) : (
+                  <div className='flex flex-col gap-1'>
+                    <p className='px-1 pb-1 text-xs opacity-70'>{searchResults.length} match{searchResults.length === 1 ? "" : "es"}</p>
+                    {searchResults.map((result, index) => (
+                      <button
+                        key={`${result.pageNumber}-${index}`}
+                        type='button'
+                        onClick={() => goToSearchResult(result)}
+                        className='rounded-lg px-2 py-2 text-left hover:opacity-70'
+                      >
+                        <span className='block text-xs font-semibold opacity-70'>
+                          {result.chapter} · page {result.pageNumber}
+                        </span>
+                        <span className='block truncate text-sm'>{result.snippet}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {readerPanel === "more" && (
+          <div className='virtual-reader-sheet virtual-reader-sheet-bottom' role='dialog' aria-label='More actions'>
+            <div className='virtual-reader-sheet-backdrop' onClick={() => setReaderPanel(null)} aria-hidden='true' />
+            <div className='virtual-reader-sheet-panel'>
+              <header className='flex items-center justify-between border-b px-4 py-3' style={{ borderColor: "var(--vr-border)" }}>
+                <span className='text-sm font-semibold'>More</span>
+                <button type='button' onClick={() => setReaderPanel(null)} aria-label='Close' className='text-2xl' style={{ color: "var(--vr-text)" }}>×</button>
+              </header>
+              <div className='flex flex-col gap-1 px-3 py-3'>
+                <button type='button' onClick={() => { setReaderPanel(null); setReaderInfoOpen(true); }} className='flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:opacity-70'>
+                  <ion-icon name='information-circle-outline' className='text-lg' /> About this Virtual
+                </button>
+                {currentCheckpoint && (
+                  <button type='button' onClick={() => { setReaderPanel(null); resumeCheckpoint(); }} className='flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:opacity-70'>
+                    <ion-icon name='bookmark-outline' className='text-lg' /> Resume reading
+                  </button>
+                )}
+                <button type='button' onClick={() => { setReaderPanel(null); downloadPDF(); }} className='flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:opacity-70'>
+                  <ion-icon name='download-outline' className='text-lg' /> Download PDF
+                </button>
+                {role === "owner" && !isVicarious && (
+                  <button type='button' onClick={() => { setReaderPanel(null); shareToken ? unshareCourse() : shareCourse(); }} className='flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:opacity-70'>
+                    <ion-icon name={shareToken ? "eye-off-outline" : "share-social-outline"} className='text-lg' /> {shareToken ? "Unshare" : "Share Virtual"}
+                  </button>
+                )}
+                {role === "owner" && !isVicarious && (
+                  <button type='button' onClick={() => { setReaderPanel(null); setShowCollaborateModal(true); }} className='flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:opacity-70'>
+                    <ion-icon name='people-outline' className='text-lg' /> Collaborate{collaboratorCount > 0 ? ` (${collaboratorCount})` : ""}
+                  </button>
+                )}
+                {isVirtual && role === "owner" && !isVicarious && (
+                  <button
+                    type='button'
+                    onClick={cleanUpVirtual}
+                    disabled={cleanupRunning || narrationRunning}
+                    className='flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:opacity-70 disabled:opacity-50'
+                  >
+                    <ion-icon name='brush-outline' className='text-lg' />
+                    <span className='min-w-0 flex-1'>
+                      {cleanupRunning ? "Cleaning up…" : cleanupJob?.textCleaned ? "Clean again" : "Clean up text"}
+                      {cleanupRunning && <span className='block text-xs opacity-70'>{cleanupDescription}</span>}
+                    </span>
+                  </button>
+                )}
+                {isVirtual && role === "owner" && !isVicarious && (
+                  <button
+                    type='button'
+                    onClick={() => {
+                      if (!narrationSubmitting.current && observedNarration.current?.status !== "running") {
+                        if (cleanupJob?.textCleaned !== true) {
+                          showToast({ type: "danger", message: "Clean up this Virtual first before narrating." });
+                        } else {
+                          setReaderPanel(null);
+                          setShowNarrationSettings(true);
+                        }
+                      }
+                    }}
+                    disabled={!narrationStatusLoaded || typeof cleanupJob?.textCleaned !== "boolean" || narrationRunning || cleanupRunning}
+                    className='flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:opacity-70 disabled:opacity-50'
+                  >
+                    <ion-icon name='volume-high-outline' className='text-lg' />
+                    <span className='min-w-0 flex-1'>
+                      {narrationRunning ? "Narrating…" : narrationAudioUrl ? "Narrate again" : "Narrate"}
+                      {narrationRunning && <span className='block text-xs opacity-70'>{narrationDescription}</span>}
+                    </span>
+                  </button>
+                )}
+                {role === "owner" && !isVicarious && (
+                  <button type='button' onClick={() => { setReaderPanel(null); openEditModal(); }} className='flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:opacity-70'>
+                    <ion-icon name='create-outline' className='text-lg' /> Edit Virtual
+                  </button>
+                )}
+                {role === "owner" && !isVicarious && (
+                  <button type='button' onClick={() => { setReaderPanel(null); setShowDeleteModal(true); }} className='flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm' style={{ color: "var(--vr-accent)" }}>
+                    <ion-icon name='trash-outline' className='text-lg' /> Delete Virtual
+                  </button>
+                )}
+              </div>
+              <div className='border-t px-4 py-3' style={{ borderColor: "var(--vr-border)" }}>
+                <p className='mb-2 text-xs font-semibold uppercase tracking-wide opacity-60'>Reading status</p>
+                <div className='flex flex-col gap-3'>
+                  <ContentRating contentType='virtual' contentId={routeTopic} byTitle label={`Your rating for ${topic}`} />
+                  <CompletionButton kind='virtual' id={routeTopic} byTitle action showLabel onStatusChange={setAssetCompleted} />
+                </div>
+              </div>
+              {role === "owner" && !isVicarious && (
+                <div className='border-t px-4 py-3' style={{ borderColor: "var(--vr-border)" }}>
+                  <p className='mb-2 text-xs font-semibold uppercase tracking-wide opacity-60'>Assets</p>
+                  <LessonAssets topic={topic} canManage />
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {readerPanel === "aa" && (
+          <ReaderSettings settings={readerPrefs} onChange={setReaderPref} onClose={() => setReaderPanel(null)} />
+        )}
+        <Modal open={readerInfoOpen} onClose={() => setReaderInfoOpen(false)} title={topic}>
+          <div className='flex flex-col gap-4'>
+            {coverImagePath ? (
+              <Thumbnail src={coverImagePath} alt={topic} className='h-48 w-full rounded-2xl' />
+            ) : (
+              <div className='flex h-40 w-full items-center justify-center rounded-2xl' style={{ background: "var(--vr-bg)" }}>
+                <ion-icon name='image-outline' className='text-4xl opacity-50' />
+              </div>
+            )}
+            {author && <p className='text-center text-sm opacity-70'>{author}</p>}
+            <ContentRating contentType='virtual' contentId={routeTopic} byTitle label={`Your rating for ${topic}`} />
+            <CompletionButton kind='virtual' id={routeTopic} byTitle action showLabel onStatusChange={setAssetCompleted} />
+            {role === "owner" && !isVicarious && courseDatabaseId && <GardenBacklinks type='lesson' nativeId={courseDatabaseId} />}
+            {bibliography && (
+              <section>
+                <h3 className='mb-2 text-sm font-semibold'>Bibliography</h3>
+                <ReadingMarkdown html={marked.parse(bibliography)} />
+              </section>
+            )}
+            <div className='flex justify-end gap-2'>
+              {currentCheckpoint && (
+                <Button secondary onClick={() => { setReaderInfoOpen(false); resumeCheckpoint(); }}>
+                  <ion-icon name='bookmark-outline' className='mr-2' /> Resume
+                </Button>
+              )}
+              <Button primary onClick={() => { setReaderInfoOpen(false); goToPage(1); }}>
+                Start reading
+              </Button>
+            </div>
+          </div>
+        </Modal>
+
+        <TouchHighlighter
+          readerRef={readingRef}
+          active={!!touchHighlightActive && !!touchHighlightId && !loading}
+          color={userHighlights.find((item) => item.id === touchHighlightId)?.color || "#ffeb3b"}
+          saving={false}
+          onCancel={() => setTouchHighlightActive?.(false)}
+          onSave={(text, chapterIndex, note, isPrivate, pageNumber) => {
+            if (!touchHighlightId) return false;
+            const chapter = isVirtual && pageNumber != null
+              ? chapterTitleForPage(pageNumber)
+              : chapterIndex == null
+                ? ""
+                : chapters[Number(chapterIndex)]?.title || "";
+            const item = {
+              text,
+              chapter,
+              highlightId: touchHighlightId,
+              note,
+              isPrivate: !!isPrivate,
+            };
+            return saveHighlights(
+              (items) => [...items, item],
+              note ? "Highlight and note saved" : "Highlight saved",
+            );
+          }}
+        />
+
+        {showHighlightPopup && (
+          <div className='fixed inset-0 flex items-center justify-center' style={{ zIndex: getLayerZIndex("modal") }}>
+            <div className='absolute inset-0 bg-dr-accent/40' onClick={cancelPendingHighlight} />
+            <div className='relative z-10 w-[90vw] max-w-[60rem] max-h-[90vh] overflow-y-auto rounded-2xl bg-dr-surface p-6 shadow-lg'>
+              <div className='relative z-20 mb-6 flex items-center justify-between px-4'>
+                <h4 className='flex items-center gap-2 text-xl font-bold'>
+                  {editingHighlight ? "Edit highlight" : "Highlight"}
+                  <Tooltip label='How to use ellipses in highlights'>
+                    Use ... between excerpts to avoid highlighting the entire text
+                  </Tooltip>
+                </h4>
+                <button type='button' onClick={cancelPendingHighlight} className='border-none bg-transparent text-2xl text-dr-text' aria-label='Close'>×</button>
+              </div>
+              <div className='flex w-full flex-col gap-3'>
+                {userHighlights.length === 0 ? (
+                  <p className='text-xs text-dr-text-muted'>No highlights yet. Create them in the Highlights page.</p>
+                ) : (
+                  <>
+                    <TextArea
+                      value={pendingHighlight?.text || ""}
+                      onChange={(e) => setPendingHighlight((prev) => ({ ...prev, text: e.target.value }))}
+                      placeholder='Highlighted text...'
+                      aria-label='Highlighted text'
+                      aria-invalid={highlightValidationAttempted && !pendingHighlight?.text?.trim()}
+                      aria-describedby={highlightValidationAttempted && !pendingHighlight?.text?.trim() ? "highlight-text-error" : undefined}
+                      minHeight={56}
+                      maxHeight={160}
+                      className='w-full text-sm'
+                    />
+                    {highlightValidationAttempted && !pendingHighlight?.text?.trim() && (
+                      <p id='highlight-text-error' role='alert' className='text-sm text-dr-danger'>Highlighted text is required.</p>
+                    )}
+                    <div role='group' aria-label='Highlight color' className='flex flex-wrap items-center gap-2'>
+                      {userHighlights.map((highlight) => {
+                        const selected = pendingHighlight?.highlightId === highlight.id;
+                        return (
+                          <button
+                            key={highlight.id}
+                            type='button'
+                            onClick={() => setPendingHighlight((prev) => ({ ...prev, highlightId: highlight.id }))}
+                            className={`flex h-8 w-8 items-center justify-center rounded-full border-2 transition-all ${selected ? "border-dr-text" : "border-transparent"}`}
+                            style={{ backgroundColor: highlight.color }}
+                            title={highlight.label}
+                            aria-label={highlight.label}
+                            aria-pressed={selected}
+                          >
+                            {selected && <span className='text-xs text-white'>✓</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className='flex items-center justify-end'>
+                      <NotePhotoButton onText={setHighlightNote} label='Add from photo' queueKey='highlight-note-photo' />
+                    </div>
+                    <GardenNoteInput
+                      value={highlightNote}
+                      onChange={setHighlightNote}
+                      placeholder='Add a note (optional)...'
+                      minHeight={150}
+                      maxHeight={400}
+                      autoFocus={!editingHighlight}
+                      className='w-full resize-y rounded-xl border border-dr-border bg-dr-surface p-3 text-dr-text overscroll-contain text-sm'
+                    />
+                  </>
+                )}
+                {highlightValidationAttempted && !pendingHighlight?.highlightId && (
+                  <p id='highlight-color-error' role='alert' className='text-sm text-dr-danger'>
+                    {userHighlights.length === 0 ? "Create a highlight color in the Highlights page before saving." : "Please select a highlight color."}
+                  </p>
+                )}
+                <div className='flex flex-wrap items-center justify-end gap-2'>
+                  <button type='button' onClick={() => setPendingHighlight((prev) => ({ ...prev, isPrivate: !prev?.isPrivate }))} aria-label={pendingHighlight?.isPrivate ? "Make highlight public" : "Make highlight private"} aria-pressed={!!pendingHighlight?.isPrivate} title={pendingHighlight?.isPrivate ? "Private" : "Public"} className='mr-auto flex h-8 w-8 items-center justify-center rounded-lg border border-dr-border text-dr-accent'>
+                    <ion-icon name={pendingHighlight?.isPrivate ? "lock-closed-outline" : "lock-open-outline"} className='text-lg' />
+                  </button>
+                  {selectedCheckpoint && (
+                    <Button type='button' secondary disabled={savingCheckpoint} onClick={saveCheckpoint}>
+                      <ion-icon name='bookmark-outline' className='mr-2' /> Set reading checkpoint
+                    </Button>
+                  )}
+                  <Button secondary className='px-3 py-1.5 text-xs' onClick={cancelPendingHighlight}>Cancel</Button>
+                  <Button primary className='px-3 py-1.5 text-xs' onClick={() => savePendingHighlight(!!highlightNote.trim())}>Save</Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <NarrationSettingsModal
+          open={showNarrationSettings}
+          onClose={() => { if (!narrationSubmitting.current) setShowNarrationSettings(false); }}
+          onStart={narrateVirtual}
+          busy={startingNarration}
+          disabled={narrationRunning || cleanupRunning || typeof cleanupJob?.textCleaned !== "boolean"}
+          initialSettings={narrationJob?.settings}
+          textCleaned={cleanupJob?.textCleaned === true}
+        />
+
+        <ConfirmationModal
+          open={showDeleteModal}
+          onClose={() => setShowDeleteModal(false)}
+          onConfirm={handleDeleteCourse}
+          title='Delete Virtual'
+          message={`Are you sure you want to delete "${topic}"? This action cannot be undone.`}
+          confirmText='Delete'
+          cancelText='Cancel'
+          confirmVariant='danger'
+          isLoading={isDeleting}
+        />
+
+        <Modal open={viewingNote != null} onClose={() => setViewingNote(null)} title={viewingNote?.label ? `Note: ${viewingNote.label}` : "Note"}>
+          <div className='flex flex-col gap-4'>
+            {viewingNote?.chapter && (
+              <p className='text-xs font-medium text-dr-text-muted'>{viewingNote.chapter}</p>
+            )}
+            {viewingNote?.text && (
+              <div className='rounded-xl border-l-4 border-dr-accent bg-dr-surface-light p-3'>
+                <p className='text-sm italic text-dr-text'>&quot;{viewingNote.text}&quot;</p>
+              </div>
+            )}
+            <div className='rounded-xl bg-dr-surface-light p-3'>
+              <p className='text-sm text-dr-text'>{viewingNote?.note ? <GardenText text={viewingNote.note} owner /> : "No note"}</p>
+            </div>
+            <div className='flex justify-end'>
+              <Button secondary onClick={() => setViewingNote(null)}>Close</Button>
+            </div>
+          </div>
+        </Modal>
+
+        {editingCourse && (
+          <CourseEditModal course={editingCourse} subjects={subjects} onClose={() => setEditingCourse(null)} onSaved={handleCourseSaved} />
+        )}
+
+        {role === "owner" && !isVicarious && (
+          <CollaborateModal open={showCollaborateModal} onClose={() => setShowCollaborateModal(false)} topic={topic} />
+        )}
+
+        {!isVicarious && <ChatWidget topic={topic} />}
+      </div>
+    );
+  }
 
   return (
     <div className='flex h-full min-w-0 overflow-x-hidden'>
@@ -1982,7 +2813,7 @@ export const LearnView = () => {
               <div className='mb-6 flex items-center justify-between gap-3 rounded-xl border border-dr-border bg-dr-surface px-4 py-3'>
                 <button
                   type='button'
-                  onClick={() => scrollToPage(Math.max(1, currentPage - 1))}
+                  onClick={() => goToPage(Math.max(1, currentPage - 1))}
                   disabled={currentPage <= 1}
                   className='flex items-center gap-1 rounded-lg border border-dr-border px-3 py-1.5 text-sm font-semibold text-dr-text disabled:opacity-40'
                 >
@@ -1998,7 +2829,7 @@ export const LearnView = () => {
                 <button
                   type='button'
                   onClick={() =>
-                    scrollToPage(Math.min(virtualPageCount, currentPage + 1))
+                    goToPage(Math.min(virtualPageCount, currentPage + 1))
                   }
                   disabled={currentPage >= virtualPageCount}
                   className='flex items-center gap-1 rounded-lg border border-dr-border px-3 py-1.5 text-sm font-semibold text-dr-text disabled:opacity-40'
@@ -2344,7 +3175,7 @@ export const LearnView = () => {
             isPageReader
               ? (index) => {
                   const entry = virtualChapters[index];
-                  if (entry) scrollToPage(entry.startPage);
+                  if (entry) goToPage(entry.startPage);
                 }
               : scrollToChapter
           }

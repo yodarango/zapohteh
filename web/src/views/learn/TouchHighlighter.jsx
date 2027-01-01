@@ -81,8 +81,15 @@ export function TouchHighlighter({ readerRef, active, color, saving, onSave, onC
       if (word < 0) return;
       event.preventDefault();
       window.getSelection()?.removeAllRanges();
-      const section = root.closest("section[data-chapter-index]");
-      setSelection({ root, start: word, end: word, chapterIndex: section?.dataset.chapterIndex ?? null });
+      const chapterSection = root.closest("section[data-chapter-index]");
+      const pageSection = root.closest("section[data-page-number]");
+      setSelection({
+        root,
+        start: word,
+        end: word,
+        chapterIndex: chapterSection?.dataset.chapterIndex ?? null,
+        pageNumber: pageSection ? Number(pageSection.dataset.pageNumber) : null,
+      });
       setMessage("");
     };
     reader.addEventListener("pointerdown", down);
@@ -130,7 +137,7 @@ export function TouchHighlighter({ readerRef, active, color, saving, onSave, onC
     }
     text = text.trim();
     if (!text) { setMessage("Please select text to highlight."); return; }
-    if (await onSave(text, selection.chapterIndex, note.trim(), isPrivate)) { setSelection(null); setGeometry(null); setMessage(""); setNoteOpen(false); setNote(""); setIsPrivate(false); }
+    if (await onSave(text, selection.chapterIndex, note.trim(), isPrivate, selection.pageNumber)) { setSelection(null); setGeometry(null); setMessage(""); setNoteOpen(false); setNote(""); setIsPrivate(false); }
     else setMessage("Could not save the highlight. Please try again.");
   };
 

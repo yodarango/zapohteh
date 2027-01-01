@@ -241,3 +241,149 @@ body {
 .research-content strong {
   font-weight: 600;
 }
+
+/* ---------------------------------------------------------------------------
+ * Virtual reader (Kindle / Apple Books style). Everything is scoped under
+ * .virtual-reader so the theme, typography and page surface never leak onto
+ * other pages.
+ * ------------------------------------------------------------------------- */
+.virtual-reader {
+  background: var(--vr-bg);
+  color: var(--vr-text);
+}
+
+.virtual-reader-topbar {
+  transition: transform 220ms ease, opacity 220ms ease;
+}
+.virtual-reader-topbar-hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-100%);
+}
+
+.virtual-reader-scroller {
+  scroll-behavior: smooth;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.virtual-reader-scroller::-webkit-scrollbar {
+  display: none;
+}
+
+.virtual-reader-page {
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  min-width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+  padding: var(--vr-pad) var(--vr-pad) 4.5rem;
+  background: var(--vr-surface);
+  color: var(--vr-text);
+  box-shadow: -1px 0 0 var(--vr-border);
+}
+.virtual-reader-page:not(:first-child) {
+  box-shadow: -1px 0 0 var(--vr-border), 18px 0 40px -18px var(--vr-shadow);
+}
+
+.virtual-reader-page-inner {
+  max-width: 44rem;
+  margin: 0 auto;
+}
+
+.virtual-reader-chapter-heading {
+  font-size: 1.6rem;
+  font-weight: 700;
+  margin: 0 0 1.4rem;
+}
+
+.virtual-reader-page-footer {
+  margin-top: 2rem;
+  text-align: center;
+  font-size: 0.8rem;
+  letter-spacing: 0.05em;
+}
+
+.virtual-reader .research-content {
+  font-family: var(--vr-font);
+  font-size: var(--vr-size);
+  line-height: var(--vr-line);
+  color: var(--vr-text);
+}
+.virtual-reader .research-content h1,
+.virtual-reader .research-content h2,
+.virtual-reader .research-content h3,
+.virtual-reader .research-content h4 {
+  color: var(--vr-text);
+}
+.virtual-reader .research-content a {
+  color: var(--vr-accent);
+}
+.virtual-reader .research-content blockquote {
+  border-color: var(--vr-border);
+  opacity: 0.85;
+}
+.virtual-reader .research-content code {
+  background: color-mix(in srgb, var(--vr-text) 8%, transparent);
+}
+.virtual-reader .research-content pre {
+  background: color-mix(in srgb, var(--vr-text) 8%, transparent);
+}
+.virtual-reader .research-content th,
+.virtual-reader .research-content td {
+  border-color: var(--vr-border);
+}
+.virtual-reader .research-content th {
+  background: color-mix(in srgb, var(--vr-text) 5%, transparent);
+}
+.virtual-reader .research-content hr {
+  border-color: var(--vr-border);
+}
+.virtual-reader .research-content mark.highlight {
+  color: inherit;
+}
+
+.virtual-reader mark.reader-search-hit {
+  background: rgba(255, 193, 7, 0.55);
+  color: inherit;
+  border-radius: 0.2rem;
+}
+
+.virtual-reader-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-drawer);
+}
+.virtual-reader-sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(10, 14, 20, 0.42);
+  backdrop-filter: blur(2px);
+}
+.virtual-reader-sheet-panel {
+  position: absolute;
+  background: var(--vr-surface);
+  color: var(--vr-text);
+  box-shadow: 0 24px 60px var(--vr-shadow);
+  overflow-y: auto;
+  max-height: 100%;
+}
+.virtual-reader-sheet-left .virtual-reader-sheet-panel {
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: min(85vw, 22rem);
+}
+.virtual-reader-sheet-right .virtual-reader-sheet-panel {
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: min(85vw, 24rem);
+}
+.virtual-reader-sheet-bottom .virtual-reader-sheet-panel {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 85vh;
+  border-radius: 1.25rem 1.25rem 0 0;
+}
