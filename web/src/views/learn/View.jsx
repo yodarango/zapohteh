@@ -10,9 +10,6 @@ import { marked } from "marked";
 import {
   ContentRating,
   CompletionButton,
-  CategoryTree,
-  ContentLinks,
-  AuthorInput,
 } from "@components/shared";
 import {
   Button,
@@ -21,8 +18,6 @@ import {
   Thumbnail,
   ConfirmationModal,
   Modal,
-  Input,
-  Select,
   TextArea,
   Tooltip,
 } from "@ds";
@@ -36,9 +31,6 @@ import {
   API_GET_SUBJECTS,
   API_GET_COURSE_SUBJECTS,
   API_DELETE_COURSE,
-  API_PUT_COURSE,
-  API_GET_COURSE_IMAGES,
-  API_PUT_COURSE_COVER,
   API_GET_COURSE_HIGHLIGHTS,
   API_PUT_COURSE_HIGHLIGHTS,
   API_GET_HIGHLIGHTS,
@@ -47,10 +39,8 @@ import {
   ROUTE_VIRTUAL_READER,
   ROUTE_COURSES,
   ROUTE_VIRTUALS,
-  ROUTE_CREATE,
   ROUTE_CREATE_QUEUE,
   isVirtualSource,
-  VIRTUAL_MATERIAL_TYPES,
   lessonPath,
   getLayerZIndex,
   // Narrate feature disabled for now — unused
@@ -68,6 +58,7 @@ import { findHighlightById, removeHighlightById, replaceHighlightById } from "./
 import { ChatWidget } from "./ChatWidget";
 import { CollaborateModal } from "./CollaborateModal";
 import { NarrationSettingsModal } from "./NarrationSettingsModal";
+import { CourseEditModal } from "../courses/CourseEditModal";
 import { LessonAssets } from "./LessonAssets";
 import { TouchHighlighter } from "./TouchHighlighter";
 import { authHeaders } from "@utils";
@@ -343,15 +334,7 @@ export const LearnView = () => {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [isChaptersOpen, setIsChaptersOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [showEditModal, setShowEditModal] = useState(false);
-  const [isSavingEdit, setIsSavingEdit] = useState(false);
-  const [editTitle, setEditTitle] = useState("");
-  const [editLanguage, setEditLanguage] = useState("");
-  const [editMaterialType, setEditMaterialType] = useState("");
-  const [editAuthor, setEditAuthor] = useState("");
-  const [editSubjectIds, setEditSubjectIds] = useState(new Set());
-  const [courseImages, setCourseImages] = useState([]);
-  const [selectedCoverImage, setSelectedCoverImage] = useState("");
+  const [editingCourse, setEditingCourse] = useState(null);
   const [highlights, setHighlights] = useState([]);
   const highlightSession = useRef({
     topic: null,
@@ -1191,27 +1174,29 @@ export const LearnView = () => {
     return () => controller.abort();
   }, [routeTopic, showToast, isAuthenticated]);
 
-  const openEditModal = useCallback(async () => {
-    setEditTitle(topic);
-    setEditLanguage(courseLanguage);
-    setEditMaterialType(materialType);
-    setEditAuthor(author);
-    setEditSubjectIds(new Set(courseSubjectIds));
-    setSelectedCoverImage(coverImagePath);
-    setShowEditModal(true);
-    try {
-      const res = await fetch(
-        `${API_GET_COURSE_IMAGES}?topic=${encodeURIComponent(topic)}`,
-        { headers: authHeaders() },
-      );
-      const result = await res.json();
-      if (res.ok && result.data?.images) {
-        setCourseImages(result.data.images);
-      }
-    } catch {
-      // ignore image loading errors
+  const openEditModal = useCallback(() => {
+    setEditingCourse({
+      id: topic,
+      name: topic,
+      source,
+      language: courseLanguage,
+      materialType,
+      author,
+      coverImagePath,
+      subjects: subjects.filter((subject) => courseSubjectIds.has(subject.id)),
+    });
+  }, [topic, source, courseLanguage, materialType, author, coverImagePath, subjects, courseSubjectIds]);
+
+  const handleCourseSaved = useCallback((saved) => {
+    setCourseLanguage(saved.language || courseLanguage);
+    if (saved.materialType != null) setMaterialType(saved.materialType);
+    if (saved.author != null) setAuthor(saved.author);
+    if (saved.subjectIds) setCourseSubjectIds(new Set(saved.subjectIds));
+    if (saved.id && saved.id !== saved.previousId) {
+      setEditingCourse(null);
+      navigate(lessonPath(saved.id, source), { replace: true });
     }
-  }, [topic, courseLanguage, materialType, author, courseSubjectIds, coverImagePath]);
+  }, [courseLanguage, source, navigate]);
 
   useEffect(() => {
     if (loading || lessonError || loadedTopic.current !== routeTopic || role !== "owner" || !locationState?.openEdit || openedEditLocation.current === locationKey) return;
@@ -1758,76 +1743,6 @@ export const LearnView = () => {
     } finally {
       setIsDeleting(false);
       setShowDeleteModal(false);
-    }
-  };
-
-  const handleSaveEdit = async () => {
-    const title = editTitle.trim();
-    if (!title) {
-      showToast({ type: "danger", message: "Title is required" });
-      return;
-    }
-    if (isVirtual && !VIRTUAL_MATERIAL_TYPES.includes(editMaterialType)) {
-      showToast({ type: "danger", message: "Choose a Virtual material type" });
-      return;
-    }
-    setIsSavingEdit(true);
-    try {
-      const response = await fetch(
-        `${API_PUT_COURSE}/${encodeURIComponent(topic)}`,
-        {
-          method: "PUT",
-          headers: authHeaders(),
-          body: JSON.stringify({
-            title,
-            language: editLanguage,
-            ...(isVirtual ? { materialType: editMaterialType, author: editAuthor.trim() } : {}),
-            subjectIds: Array.from(editSubjectIds),
-          }),
-        },
-      );
-      const result = await response.json();
-      if (!response.ok || result.error) {
-        throw new Error(result.error || "Failed to update course");
-      }
-
-      if (selectedCoverImage && selectedCoverImage !== coverImagePath) {
-        const coverRes = await fetch(API_PUT_COURSE_COVER, {
-          method: "PUT",
-          headers: authHeaders(),
-          body: JSON.stringify({
-            topic,
-            coverImagePath: selectedCoverImage,
-          }),
-        });
-        const coverResult = await coverRes.json();
-        if (!coverRes.ok || coverResult.error) {
-          throw new Error(coverResult.error || "Failed to update cover image");
-        }
-      }
-
-      showToast({
-        type: "success",
-        message: isVirtual ? "Virtual updated" : "Course updated",
-      });
-      setShowEditModal(false);
-      // Navigate to the new course URL if the title changed.
-      const newId = result.data?.id;
-      if (newId && newId !== topic) {
-        navigate(lessonPath(newId, source), {
-          replace: true,
-        });
-      } else {
-        // Refresh the current page so the updated subjects/language/cover are reflected.
-        window.location.reload();
-      }
-    } catch (err) {
-      showToast({
-        type: "danger",
-        message: err.message || "Failed to update course",
-      });
-    } finally {
-      setIsSavingEdit(false);
     }
   };
 
@@ -2443,132 +2358,14 @@ export const LearnView = () => {
           </div>
         </Modal>
 
-        <Modal
-          open={showEditModal}
-          onClose={() => setShowEditModal(false)}
-          title={isVirtual ? "Edit Virtual" : "Edit course"}
-        >
-          <div className='flex flex-col gap-4'>
-            <div>
-              <label className='mb-1 block text-sm font-medium text-dr-text'>
-                Title
-              </label>
-              <Input
-                value={editTitle}
-                onChange={(e) => setEditTitle(e.target.value)}
-                placeholder='Course title'
-              />
-            </div>
-            {isVirtual && (
-              <label className='block space-y-1'><span className='text-sm font-medium text-dr-text'>Author</span><AuthorInput maxLength={500} value={editAuthor} onChange={(event) => setEditAuthor(event.target.value)} placeholder='Required to complete review' /><span className='text-xs text-dr-text-muted'>Without an author, this Virtual remains marked to review.</span></label>
-            )}
-            {isVirtual && (
-              <Select
-                label='Material type'
-                value={editMaterialType}
-                onChange={setEditMaterialType}
-                placeholder='Choose a material type'
-                options={VIRTUAL_MATERIAL_TYPES.map((type) => ({
-                  value: type,
-                  label: type.charAt(0).toUpperCase() + type.slice(1),
-                }))}
-              />
-            )}
-            {showEditModal && (
-              <ContentLinks
-                kind={isVirtual ? "virtual" : "course"}
-                id={routeTopic}
-                byTitle
-              />
-            )}
-            <div>
-              <label className='mb-1 block text-sm font-medium text-dr-text'>
-                Language
-              </label>
-              <Select
-                value={editLanguage}
-                onChange={(val) => setEditLanguage(val)}
-                options={[
-                  { value: "", label: "Select language" },
-                  { value: "english", label: "English" },
-                  { value: "spanish", label: "Spanish" },
-                  { value: "italian", label: "Italian" },
-                  { value: "german", label: "German" },
-                  { value: "koine greek", label: "Koine Greek" },
-                ]}
-              />
-            </div>
-            <div>
-              <label className='mb-1 block text-sm font-medium text-dr-text'>
-                Subjects
-              </label>
-              <CategoryTree
-                categories={subjects}
-                selectedIds={editSubjectIds}
-                onToggle={(id) =>
-                  setEditSubjectIds((current) => {
-                    const next = new Set(current);
-                    if (next.has(id)) next.delete(id);
-                    else next.add(id);
-                    return next;
-                  })
-                }
-              />
-            </div>
-            {courseImages.length > 0 && (
-              <div>
-                <label className='mb-1 block text-sm font-medium text-dr-text'>
-                  Thumbnail
-                </label>
-                <div className='grid grid-cols-3 gap-2'>
-                  {courseImages.map((image) => {
-                    const selected = selectedCoverImage === image;
-                    return (
-                      <button
-                        key={image}
-                        type='button'
-                        onClick={() => setSelectedCoverImage(image)}
-                        className={`relative overflow-hidden rounded-xl border-2 transition-all ${
-                          selected
-                            ? "border-dr-accent"
-                            : "border-transparent hover:border-dr-border"
-                        }`}
-                      >
-                        <img
-                          src={image}
-                          alt='Course thumbnail option'
-                          className='aspect-square w-full object-cover'
-                        />
-                        {selected && (
-                          <div className='absolute right-1 top-1 rounded-full bg-dr-accent p-1 text-white'>
-                            <ion-icon name='checkmark-outline' />
-                          </div>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-            <div className='flex justify-end gap-2'>
-              <Button
-                secondary
-                onClick={() => setShowEditModal(false)}
-                disabled={isSavingEdit}
-              >
-                Cancel
-              </Button>
-              <Button
-                primary
-                onClick={handleSaveEdit}
-                isLoading={isSavingEdit}
-                disabled={isSavingEdit}
-              >
-                Save
-              </Button>
-            </div>
-          </div>
-        </Modal>
+        {editingCourse && (
+          <CourseEditModal
+            course={editingCourse}
+            subjects={subjects}
+            onClose={() => setEditingCourse(null)}
+            onSaved={handleCourseSaved}
+          />
+        )}
       </div>
 
       {!isVicarious && <ChatWidget topic={topic} />}

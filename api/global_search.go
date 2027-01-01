@@ -7,6 +7,7 @@ import (
 
 	"zapohteh/internal/garden"
 	"zapohteh/internal/models"
+	"zapohteh/internal/utils"
 )
 
 type globalSearchResult struct {
@@ -16,6 +17,15 @@ type globalSearchResult struct {
 	BookID  int64  `json:"bookId,omitempty"`
 	Chapter string `json:"chapter,omitempty"`
 	Snippet string `json:"snippet"`
+}
+
+type titleSearchResult struct {
+	ID     int64  `json:"id"`
+	Type   string `json:"type"`
+	Title  string `json:"title"`
+	Ref    string `json:"ref,omitempty"`
+	Source string `json:"source"`
+	Author string `json:"author"`
 }
 
 // GlobalSearchHandler only returns the caller's content in currently accessible materials.
@@ -61,6 +71,107 @@ func GlobalSearchHandler(w http.ResponseWriter, r *http.Request) {
 			FROM book_excerpts e JOIN books b ON b.id=e.book_id AND b.user_id=e.user_id
 			WHERE e.user_id=? AND LOCATE(LOWER(?), LOWER(e.content)) > 0` + privateExcerpt + ` ORDER BY e.updated_at DESC, e.id DESC LIMIT 6`
 		args = []any{term, user, term}
+	case "titles":
+		results := []titleSearchResult{}
+		needle := strings.ToLower(term)
+
+		// Courses and Virtuals — titles and authors only, never body content.
+		courseRows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT title, source, COALESCE(author,'') FROM courses WHERE user_id=? AND review_required=0`, user)
+		if err != nil {
+			sendJobResponse(w, http.StatusInternalServerError, nil, "Could not search your content")
+			return
+		}
+		for courseRows.Next() {
+			var title, source, author string
+			if err := courseRows.Scan(&title, &source, &author); err != nil {
+				courseRows.Close()
+				sendJobResponse(w, http.StatusInternalServerError, nil, "Could not read search results")
+				return
+			}
+			if !strings.Contains(strings.ToLower(title), needle) && !strings.Contains(strings.ToLower(author), needle) {
+				continue
+			}
+			kind := "course"
+			display := title
+			if models.IsVirtualSource(source) {
+				kind = "virtual"
+				display = utils.ImportedTitleCase(title)
+			} else {
+				display = utils.ToTitleCase(title)
+			}
+			results = append(results, titleSearchResult{Type: kind, Title: display, Ref: title, Source: source, Author: author})
+		}
+		if err := courseRows.Err(); err != nil {
+			courseRows.Close()
+			sendJobResponse(w, http.StatusInternalServerError, nil, "Could not read search results")
+			return
+		}
+		courseRows.Close()
+
+		// Books — titles and authors only.
+		bookRows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT id, title, COALESCE(author,'') FROM books WHERE user_id=? AND review_required=0`, user)
+		if err != nil {
+			sendJobResponse(w, http.StatusInternalServerError, nil, "Could not search your content")
+			return
+		}
+		for bookRows.Next() {
+			var id int64
+			var title, author string
+			if err := bookRows.Scan(&id, &title, &author); err != nil {
+				bookRows.Close()
+				sendJobResponse(w, http.StatusInternalServerError, nil, "Could not read search results")
+				return
+			}
+			if !strings.Contains(strings.ToLower(title), needle) && !strings.Contains(strings.ToLower(author), needle) {
+				continue
+			}
+			results = append(results, titleSearchResult{ID: id, Type: "book", Title: title, Author: author})
+		}
+		if err := bookRows.Err(); err != nil {
+			bookRows.Close()
+			sendJobResponse(w, http.StatusInternalServerError, nil, "Could not read search results")
+			return
+		}
+		bookRows.Close()
+
+		// Audibles — titles and authors only.
+		audibleRows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT id, title, COALESCE(author,'') FROM audibles WHERE user_id=?`, user)
+		if err != nil {
+			sendJobResponse(w, http.StatusInternalServerError, nil, "Could not search your content")
+			return
+		}
+		for audibleRows.Next() {
+			var id int64
+			var title, author string
+			if err := audibleRows.Scan(&id, &title, &author); err != nil {
+				audibleRows.Close()
+				sendJobResponse(w, http.StatusInternalServerError, nil, "Could not read search results")
+				return
+			}
+			if !strings.Contains(strings.ToLower(title), needle) && !strings.Contains(strings.ToLower(author), needle) {
+				continue
+			}
+			results = append(results, titleSearchResult{ID: id, Type: "audible", Title: title, Author: author})
+		}
+		if err := audibleRows.Err(); err != nil {
+			audibleRows.Close()
+			sendJobResponse(w, http.StatusInternalServerError, nil, "Could not read search results")
+			return
+		}
+		audibleRows.Close()
+
+		// Garden tags created by this app are searchable by name; tags owned by
+		// other apps remain unavailable here for now.
+		for _, tag := range garden.Tags() {
+			if tag.Group != "library" {
+				continue
+			}
+			if strings.Contains(strings.ToLower(tag.Name), needle) || strings.Contains(strings.ToLower(tag.Description), needle) || strings.Contains(strings.ToLower(tag.Syntax), needle) {
+				results = append(results, titleSearchResult{Type: "garden", Title: tag.Name, Source: tag.Group})
+			}
+		}
+		sendJobResponse(w, http.StatusOK, results, "")
+		return
 	default:
 		sendJobResponse(w, http.StatusBadRequest, nil, "Unknown search type")
 		return

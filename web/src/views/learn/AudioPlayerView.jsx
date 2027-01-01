@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { API_BASE, ROUTE_AUDIBLES, getLayerZIndex } from "@constants";
-import { authHeaders } from "@utils";
+import { authHeaders, getAuthToken } from "@utils";
+import { PopupMenu, PopupMenuItem, PopupMenuDivider } from "@ds";
 import { notifyLinkedCompletion } from "@components/shared/linkedStatus";
 import { NotesPanel } from "./NotesPanel";
 
@@ -47,9 +48,8 @@ export const AudioPlayerView = () => {
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const notesDialog = useRef(null);
-  const [privateAudio, setPrivateAudio] = useState(null);
-  const [audioLoading, setAudioLoading] = useState(false);
   const [deletingAudible, setDeletingAudible] = useState(false);
+  const [bookmarkClip, setBookmarkClip] = useState(null);
   const topicQuery = `audibleId=${encodeURIComponent(id)}`;
 
   useEffect(() => {
@@ -90,23 +90,22 @@ export const AudioPlayerView = () => {
     return () => controller.abort();
   }, [topicQuery]);
 
-  useEffect(() => {
-    if (!player?.audioUrl || !player.audioKey) return undefined;
-    const controller = new AbortController();
-    let url;
-    setPrivateAudio(null);
-    setAudioLoading(true);
-    fetch(`${API_BASE}${player.audioUrl}?v=${encodeURIComponent(player.audioKey)}`, { headers: authHeaders(null), signal: controller.signal })
-      .then((response) => {
-        if (response.status === 409) throw new Error("The recording changed. Reload the player.");
-        if (!response.ok) throw new Error("Could not load audio.");
-        return response.blob();
-      })
-      .then((blob) => { if (!controller.signal.aborted) { url = URL.createObjectURL(blob); setPrivateAudio({ id, key: player.audioKey, url }); } })
-      .catch((err) => { if (err.name !== "AbortError") setError(err.message); })
-      .finally(() => { if (!controller.signal.aborted) setAudioLoading(false); });
-    return () => { controller.abort(); if (url) URL.revokeObjectURL(url); };
-  }, [id, player?.audioUrl, player?.audioKey]);
+  // Stream the private recording straight into the native audio element so the
+  // browser issues HTTP range requests and playback can start immediately instead
+  // of waiting for the whole file to download. Audibles are private and carry the
+  // bearer token in the URL; Virtual narration uses the public /data/ route.
+  const audioSrc = (() => {
+    if (!player?.audioUrl || !player?.audioKey) return "";
+    const base = player.audioUrl.startsWith("/data/")
+      ? assetUrl(player.audioUrl)
+      : `${API_BASE}${player.audioUrl}`;
+    const params = new URLSearchParams({ v: player.audioKey });
+    if (player.audioUrl.startsWith("/audibles/")) {
+      const token = getAuthToken();
+      if (token) params.set("token", token);
+    }
+    return `${base}?${params.toString()}`;
+  })();
 
   const saveProgress = useCallback((seconds, keepalive = false) => {
     if (!player?.audioKey || !Number.isFinite(seconds)) return;
@@ -186,7 +185,17 @@ export const AudioPlayerView = () => {
     finally { setDeleting(null); }
   };
 
-  const audioSrc = privateAudio?.id === id && privateAudio?.key === player?.audioKey ? privateAudio.url : "";
+  const playBookmark = (bookmark) => {
+    if (!audio.current || !duration) return;
+    const start = Math.max(0, bookmark.position - 10);
+    const end = Math.min(duration, bookmark.position + 20);
+    setBookmarkClip({ id: bookmark.id, start, end });
+    seek(start);
+    if (audio.current.paused) {
+      audio.current.play().catch(() => setNotice("Playback could not start. Please try again."));
+    }
+  };
+
   const deleteAudible = async () => {
     if (deletingAudible || !window.confirm(`Delete “${player.title}”?`)) return;
     setDeletingAudible(true);
@@ -212,12 +221,22 @@ export const AudioPlayerView = () => {
       <div className='mx-auto flex min-h-[100dvh] w-full max-w-2xl flex-col px-5 pb-8 sm:px-10'>
         <header className='flex items-center justify-between py-4'>
           <Link to={ROUTE_AUDIBLES} aria-label='Back to audibles' className={iconButton}><ion-icon name='chevron-down-outline' /></Link>
-          <div className='text-center'><p className='text-[10px] font-bold uppercase tracking-[0.22em] text-dr-text-muted'>Your listening space</p><p className='mt-1 text-sm font-semibold'>Now playing</p></div>
-          <span className={`${iconButton} invisible`} aria-hidden='true'><ion-icon name='create-outline' /></span>
+          <div className='text-center'><p className='text-sm font-semibold'>Now playing</p></div>
+          <PopupMenu
+            trigger={
+              <button type='button' aria-label='More options' title='More options' className={iconButton}>
+                <ion-icon name='ellipsis-vertical-outline' />
+              </button>
+            }
+          >
+            {player?.hasText && <PopupMenuItem icon={<ion-icon name='download-outline' aria-hidden='true' />} onClick={downloadText}>Download narration text</PopupMenuItem>}
+            <PopupMenuDivider />
+            <PopupMenuItem danger icon={<ion-icon name='trash-outline' aria-hidden='true' />} onClick={deleteAudible}>Delete audible</PopupMenuItem>
+          </PopupMenu>
         </header>
         {error ? (
           <div className='my-auto rounded-3xl bg-dr-surface p-8 text-center'><h1 className='text-xl font-bold'>Unable to open player</h1><p className='mt-3 text-dr-text-muted'>{error}</p><Link className='mt-6 inline-block font-semibold text-dr-accent' to={ROUTE_AUDIBLES}>Back to audibles</Link></div>
-        ) : loading || (player?.audioUrl && (audioLoading || !audioSrc)) ? <p className='my-auto py-20 text-center text-dr-text-muted' role='status'>Loading your audio…</p>
+        ) : loading || (player?.audioUrl && !audioSrc) ? <p className='my-auto py-20 text-center text-dr-text-muted' role='status'>Loading your audio…</p>
         : !audioSrc ? (
           <div className='my-auto rounded-3xl bg-dr-surface p-8 text-center'><ion-icon name='headset-outline' className='text-5xl text-dr-accent' /><h1 className='mt-4 text-xl font-bold'>No audio available</h1><p className='mt-3 text-dr-text-muted'>This audible does not have a saved recording.</p><Link className='mt-6 inline-block font-semibold text-dr-accent' to={ROUTE_AUDIBLES}>Back to audibles</Link></div>
         ) : (
@@ -236,6 +255,10 @@ export const AudioPlayerView = () => {
               onTimeUpdate={(event) => {
                 const current = event.currentTarget.currentTime;
                 setPosition(current);
+                if (bookmarkClip && current >= bookmarkClip.end) {
+                  event.currentTarget.pause();
+                  setBookmarkClip(null);
+                }
                 if (Date.now() - savedAt.current > 10000 && !event.currentTarget.paused) { savedAt.current = Date.now(); saveProgress(current); }
               }}
               onPlay={() => setPlaying(true)} onPlaying={() => setBuffering(false)} onWaiting={() => setBuffering(true)}
@@ -246,8 +269,7 @@ export const AudioPlayerView = () => {
               <div className='relative w-full max-w-[150px] sm:max-w-[min(72vw,330px)] overflow-hidden rounded-[2rem] bg-gradient-to-br from-dr-accent-light via-white to-[#cbd8ff] shadow-[0_20px_60px_rgba(47,107,255,0.18)] aspect-square'>
                 {player.coverImagePath ? <img src={assetUrl(player.coverImagePath)} alt='' className='h-full w-full object-cover' /> : <div className='flex h-full items-center justify-center text-8xl text-dr-accent/60'><ion-icon name='headset-outline' /></div>}
               </div>
-              <div className='mt-8 w-full text-center'><p className='text-xs font-bold uppercase tracking-[0.2em] text-dr-accent'>Full narration</p><h1 className='mt-2 break-words text-2xl font-bold leading-tight sm:text-3xl'>{player.title}</h1><p className='mt-2 text-sm text-dr-text-muted'>Your audible, ready to listen</p><button type='button' disabled={deletingAudible} onClick={deleteAudible} className='mt-3 text-sm text-dr-danger disabled:opacity-50'>Delete audible</button></div>
-              {player.hasText && <button type='button' onClick={downloadText} className='mt-3 text-sm font-semibold text-dr-accent underline'>Download narration text</button>}
+              <div className='mt-8 w-full text-center'><h1 className='break-words text-2xl font-bold leading-tight sm:text-3xl'>{player.title}</h1><p className='mt-2 text-sm text-dr-text-muted'>{player.author || "\u00A0"}</p></div>
               <div className='mt-8 w-full'>
                 <input type='range' min='0' max={duration || 0} step='0.1' value={Math.min(position, duration || 0)} disabled={!duration} onChange={(event) => seek(Number(event.target.value))} aria-label='Playback position' aria-valuetext={`${formatTime(position)} of ${formatTime(duration)}`} className='h-2 w-full cursor-pointer accent-dr-accent disabled:cursor-not-allowed' />
                 <div className='mt-2 flex justify-between text-xs font-medium tabular-nums text-dr-text-muted'><span>{formatTime(position)}</span><span>−{formatTime(Math.ceil(Math.max(0, duration - position)))}</span></div>
@@ -272,7 +294,7 @@ export const AudioPlayerView = () => {
                 <div className='flex items-start justify-between gap-3'><div><h2 id='audio-bookmarks-title' className='text-lg font-bold'>Bookmarks</h2><p className='mt-1 text-xs text-dr-text-muted'>Save a moment to come back to it later.</p></div><button type='button' onClick={() => setBookmarksOpen(false)} aria-label='Close bookmarks' className={iconButton}><ion-icon name='close-outline' /></button></div>
                 <form onSubmit={addBookmark} className='mt-4 flex flex-col gap-2 sm:flex-row'><label className='sr-only' htmlFor='bookmark-label'>Bookmark label (optional)</label><input id='bookmark-label' maxLength={100} value={label} onChange={(event) => setLabel(event.target.value)} placeholder='Add a note (optional)' className='min-w-0 flex-1 rounded-xl border border-dr-border bg-dr-surface-light px-4 py-3 text-sm outline-none focus:border-dr-accent' /><button type='submit' disabled={saving || !duration} className='min-h-12 rounded-xl bg-dr-accent px-4 text-sm font-semibold text-white disabled:opacity-50'>{saving ? "Saving…" : `Save at ${formatTime(position)}`}</button></form>
                 {notice && <p role='status' className='mt-4 rounded-xl bg-dr-accent-light p-3 text-sm text-dr-text'>{notice}</p>}
-                {player.bookmarks.length === 0 ? <p className='py-7 text-center text-sm text-dr-text-muted'>No bookmarks yet. Save your first moment above.</p> : <ul className='mt-4 divide-y divide-dr-border'>{player.bookmarks.map((bookmark) => <li key={bookmark.id} className='flex items-center gap-2 py-2'><button type='button' onClick={() => seek(bookmark.position)} className='flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl px-2 text-left hover:bg-dr-surface-light'><span className='rounded-lg bg-dr-accent-light px-2 py-1 text-xs font-bold tabular-nums text-dr-accent'>{formatTime(bookmark.position)}</span><span className='truncate text-sm font-medium'>{bookmark.label || "Bookmark"}</span></button><button type='button' disabled={deleting !== null} onClick={() => deleteBookmark(bookmark.id)} aria-label={`Delete bookmark at ${formatTime(bookmark.position)}`} className={`${iconButton} text-dr-text-muted hover:text-dr-danger`}><ion-icon name='trash-outline' /></button></li>)}</ul>}
+                {player.bookmarks.length === 0 ? <p className='py-7 text-center text-sm text-dr-text-muted'>No bookmarks yet. Save your first moment above.</p> : <ul className='mt-4 divide-y divide-dr-border'>{player.bookmarks.map((bookmark) => { const clipStart = Math.max(0, bookmark.position - 10); const clipEnd = duration ? Math.min(duration, bookmark.position + 20) : bookmark.position + 20; const clipValue = Math.min(clipEnd, Math.max(clipStart, position)); const clipActive = bookmarkClip?.id === bookmark.id; return (<li key={bookmark.id} className='flex items-center gap-2 py-2'><button type='button' onClick={() => { if (clipActive) { audio.current?.pause(); setBookmarkClip(null); } else { playBookmark(bookmark); } }} aria-label={`Play 10 seconds before ${formatTime(bookmark.position)}`} title={`Play from ${formatTime(clipStart)} to ${formatTime(clipEnd)}`} className='flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-dr-accent text-white transition hover:opacity-90'><ion-icon name={clipActive ? "pause" : "play"} className='text-lg' aria-hidden='true' /></button><div className='flex min-w-0 flex-1 flex-col gap-1'><div className='flex min-w-0 items-center gap-2'><span className='shrink-0 rounded-lg bg-dr-accent-light px-2 py-1 text-xs font-bold tabular-nums text-dr-accent'>{formatTime(bookmark.position)}</span><span className='min-w-0 truncate text-sm font-medium'>{bookmark.label || "Bookmark"}</span></div><input type='range' min={clipStart} max={clipEnd} step='0.1' value={clipValue} disabled={!duration} onChange={(event) => seek(Number(event.target.value))} aria-label={`Scrub around bookmark at ${formatTime(bookmark.position)}`} className='h-1.5 w-full cursor-pointer accent-dr-accent disabled:cursor-not-allowed' /></div><button type='button' disabled={deleting !== null} onClick={() => deleteBookmark(bookmark.id)} aria-label={`Delete bookmark at ${formatTime(bookmark.position)}`} className={`${iconButton} text-dr-danger`}><ion-icon name='trash-outline' /></button></li>); })}</ul>}
               </dialog>
               <dialog ref={notesDialog} id='audio-notes' aria-labelledby='audio-notes-title' onCancel={(event) => { event.preventDefault(); setNotesOpen(false); }} onClick={(event) => { const bounds = event.currentTarget.getBoundingClientRect(); if (event.target === event.currentTarget && (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)) setNotesOpen(false); }} style={{ zIndex: getLayerZIndex("modal") }} className='fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-3xl border border-dr-border bg-dr-surface p-5 text-dr-text shadow-xl backdrop:bg-dr-text/50 sm:p-6'>
                 <div className='flex items-start justify-between gap-3'><div><h2 id='audio-notes-title' className='text-lg font-bold'>Notes</h2><p className='mt-1 text-xs text-dr-text-muted'>Capture your thoughts while you listen.</p></div><button type='button' onClick={() => setNotesOpen(false)} aria-label='Close notes' className={iconButton}><ion-icon name='close-outline' /></button></div>

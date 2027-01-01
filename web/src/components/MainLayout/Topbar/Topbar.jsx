@@ -2,11 +2,14 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
-  API_GET_COURSES,
   API_BASE,
   bookPath,
+  ROUTE_AUDIBLES,
+  ROUTE_COURSES,
   ROUTE_LEARN,
+  ROUTE_LIBRARY_BOOKS,
   ROUTE_USERS_ME,
+  ROUTE_VIRTUALS,
   lessonPath,
   getLayerZIndex,
 } from "@constants";
@@ -80,7 +83,7 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, cont
   const [searchActive, setSearchActive] = useState(false);
   const trimmedQuery = query.trim();
   const prefix = /^@(hl|n|q)(?:\s|$)/i.exec(trimmedQuery);
-  const mode = prefix ? { n: "notes", hl: "highlights", q: "quotes" }[prefix[1].toLowerCase()] : "courses";
+  const mode = prefix ? { n: "notes", hl: "highlights", q: "quotes" }[prefix[1].toLowerCase()] : "titles";
   const searchTerm = prefix ? trimmedQuery.slice(prefix[0].length).trim() : trimmedQuery;
 
   // Collapse the content-page search and clear the query when navigating away.
@@ -116,7 +119,7 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, cont
     const timeout = setTimeout(async () => {
       try {
         const res = await fetch(
-          mode === "courses" ? `${API_GET_COURSES}?search=${encodeURIComponent(searchTerm)}` : `${API_BASE}/global-search?${new URLSearchParams({ kind: mode, q: searchTerm })}`,
+          `${API_BASE}/global-search?${new URLSearchParams({ kind: mode, q: searchTerm })}`,
           { headers: authHeaders(), signal: controller.signal },
         );
         const json = await res.json();
@@ -154,6 +157,28 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, cont
     if (mode === "notes") navigate(item.bookId ? bookPath({ id: item.bookId, title: item.title }) : lessonPath(item.title, item.source), { state: { searchNoteId: item.id } });
     else if (mode === "highlights") navigate(lessonPath(item.title, item.source), { state: { searchHighlightId: item.id } });
     else if (mode === "quotes") navigate(bookPath({ id: item.bookId, title: item.title }), { state: { searchExcerptId: item.id } });
+    else if (mode === "titles") {
+      switch (item.type) {
+        case "course":
+        case "virtual":
+          navigate(lessonPath(item.ref || item.title, item.source));
+          break;
+        case "book":
+          navigate(bookPath({ id: item.id, title: item.title }));
+          break;
+        case "audible":
+          navigate(`${ROUTE_AUDIBLES}/${item.id}/audioplayer`);
+          break;
+        case "garden":
+          if (item.title === "@course") navigate(ROUTE_COURSES);
+          else if (item.title === "@virtuals") navigate(ROUTE_VIRTUALS);
+          else if (item.title === "@audibles") navigate(ROUTE_AUDIBLES);
+          else if (item.title === "@book") navigate(ROUTE_LIBRARY_BOOKS);
+          break;
+        default:
+          break;
+      }
+    }
     else navigate(lessonPath(item.id, item.source));
   };
 
@@ -190,17 +215,6 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, cont
     <div className='ml-2 flex min-w-0 flex-1 items-center gap-2'>
       {contentHeader.onEdit ? (
         <>
-          {contentHeader.editable && (
-            <button
-              type='button'
-              onClick={contentHeader.onEdit}
-              aria-label={`Edit ${contentHeader.title}`}
-              title='Edit'
-              className='flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-dr-text-muted transition-colors hover:bg-dr-surface-light hover:text-dr-accent'
-            >
-              <ion-icon name='pencil-outline' className='text-base' aria-hidden='true' />
-            </button>
-          )}
           <span className='min-w-0 truncate text-sm font-semibold text-dr-text' title={contentHeader.title}>{contentHeader.title}</span>
           {contentHeader.author ? <span className='min-w-0 truncate text-xs text-dr-text-muted' title={contentHeader.author}>{contentHeader.author}</span> : null}
         </>
@@ -229,9 +243,9 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, cont
       <input
         type='search'
         autoFocus={isContentPage && searchActive}
-        aria-label='Search courses, virtuals, notes, highlights and quotes'
+        aria-label='Search books, audibles, courses, virtuals, notes, highlights and quotes'
         title='Use @n for notes, @hl for highlights, or @q for book quotes'
-        placeholder='Search courses, virtuals · @n @hl @q'
+        placeholder='Search books, audibles, courses, virtuals · @n @hl @q'
         aria-describedby='global-search-help'
         value={query}
         onChange={(e) => { setDismissed(false); setQuery(e.target.value); }}
@@ -248,12 +262,12 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, cont
           <ion-icon name='close-outline' className='text-lg' aria-hidden='true' />
         </button>
       )}
-      <span id='global-search-help' className='sr-only'>Search notes with at n, highlights with at h l, or book quotes with at q.</span>
+      <span id='global-search-help' className='sr-only'>Search books, audibles, courses, and virtuals by title; use at n for notes, at h l for highlights, or at q for book quotes.</span>
       {showResults && !dismissed && (
         <div className='absolute left-0 right-0 top-full mt-2 overflow-hidden rounded-xl border border-dr-border bg-dr-surface shadow-lg' style={{ zIndex: getLayerZIndex("overlay") }}>
           {searching ? (
             <div className='px-3 py-2 text-sm text-dr-text-muted'>Searching...</div>
-          ) : mode !== "courses" && !searchTerm ? (
+          ) : mode !== "titles" && !searchTerm ? (
             <div className='px-3 py-2 text-sm text-dr-text-muted'>Type words to search your {mode}.</div>
           ) : searchError ? (
             <div role='alert' className='px-3 py-2 text-sm text-dr-danger'>{searchError}</div>
@@ -262,20 +276,25 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, cont
               No results
             </div>
           ) : (
-            results.map((item) => (
-              <button
-                key={`${item.bookId || 'course'}-${item.id}`}
-                type='button'
-                onClick={() => handleSelect(item)}
-                className='flex w-full items-start gap-2 px-3 py-2 text-left text-sm text-dr-text hover:bg-dr-surface-light'
-              >
-                <ion-icon
-                  name={mode === "notes" ? "document-text-outline" : mode === "highlights" ? "color-palette-outline" : mode === "quotes" ? "chatbox-ellipses-outline" : "book-outline"}
-                  className='mt-0.5 shrink-0 text-dr-text-muted'
-                ></ion-icon>
-                <span className='min-w-0'><span className='block truncate font-medium'>{mode === "courses" ? item.name : item.title}</span>{mode !== "courses" && <span className='block truncate text-xs text-dr-text-muted'>{item.chapter ? `${item.chapter} · ` : ""}{item.snippet}</span>}</span>
-              </button>
-            ))
+            results.map((item) => {
+              const titleIcon = mode === "titles"
+                ? item.type === "book" ? "book-outline" : item.type === "audible" ? "headset-outline" : item.type === "virtual" ? "newspaper-outline" : item.type === "garden" ? "pricetag-outline" : "book-outline"
+                : mode === "notes" ? "document-text-outline" : mode === "highlights" ? "color-palette-outline" : "chatbox-ellipses-outline";
+              const subtitle = mode === "titles"
+                ? item.type === "garden" ? item.source : (item.author ? `${item.type} · ${item.author}` : item.type)
+                : `${item.chapter ? `${item.chapter} · ` : ""}${item.snippet}`;
+              return (
+                <button
+                  key={`${item.type || item.bookId || 'course'}-${item.id || item.title}`}
+                  type='button'
+                  onClick={() => handleSelect(item)}
+                  className='flex w-full items-start gap-2 px-3 py-2 text-left text-sm text-dr-text hover:bg-dr-surface-light'
+                >
+                  <ion-icon name={titleIcon} className='mt-0.5 shrink-0 text-dr-text-muted'></ion-icon>
+                  <span className='min-w-0'><span className='block truncate font-medium'>{item.title}</span>{subtitle && <span className='block truncate text-xs text-dr-text-muted'>{subtitle}</span>}</span>
+                </button>
+              );
+            })
           )}
         </div>
       )}
@@ -286,7 +305,7 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, cont
     <button
       type='button'
       onClick={() => setSearchActive(true)}
-      aria-label='Search courses, virtuals, notes, highlights and quotes'
+      aria-label='Search books, audibles, courses, virtuals, notes, highlights and quotes'
       title='Search'
       className='flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-dr-text-muted transition-colors hover:bg-dr-surface-light hover:text-dr-text'
     >

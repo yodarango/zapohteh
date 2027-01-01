@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types */
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { API_BASE, API_HOME_CONTINUE, ROUTE_AUDIBLES, bookPath, lessonPath } from "@constants";
 import { useGet } from "@utils";
@@ -93,6 +93,32 @@ function HomeCard({ item }) {
 export const HomeView = () => {
   const { data, loading, error } = useGet({ url: API_HOME_CONTINUE });
   const items = useMemo(() => (Array.isArray(data) ? data : []), [data]);
+  const scrollRef = useRef(null);
+  const firstSetRef = useRef(null);
+  const [looping, setLooping] = useState(false);
+
+  // Enable infinite looping only when a single run of items is at least twice
+  // as wide as the visible container. Otherwise the row simply scrolls left and
+  // right normally without repeating.
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    const firstSet = firstSetRef.current;
+    if (!scroller || !firstSet || !items.length) return;
+    setLooping(firstSet.scrollWidth >= scroller.clientWidth * 2);
+  }, [items]);
+
+  const handleScroll = () => {
+    const scroller = scrollRef.current;
+    if (!scroller || !looping) return;
+    // The row is rendered as two identical sets, so half the scroll width is one
+    // full pass. Jumping by that amount at either boundary is visually seamless.
+    const setWidth = scroller.scrollWidth / 2;
+    if (scroller.scrollLeft >= setWidth) {
+      scroller.scrollLeft -= setWidth;
+    } else if (scroller.scrollLeft <= 0) {
+      scroller.scrollLeft += setWidth;
+    }
+  };
 
   if (loading) {
     return <p role='status' className='py-12 text-center text-dr-text-muted'>Loading your reading list…</p>;
@@ -112,10 +138,25 @@ export const HomeView = () => {
           Nothing in progress yet. Start a book, course, Virtual, or Audible and it will show up here.
         </p>
       ) : (
-        <div className='grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6'>
-          {items.map((item) => (
-            <HomeCard key={`${item.kind}-${item.id}`} item={item} />
-          ))}
+        <div ref={scrollRef} onScroll={handleScroll} className='overflow-x-auto pb-2 [scrollbar-width:thin]'>
+          <div className='flex w-max'>
+            <div ref={firstSetRef} className='flex gap-4 pr-4'>
+              {items.map((item) => (
+                <div key={`a-${item.kind}-${item.id}`} className='w-40 shrink-0 sm:w-44'>
+                  <HomeCard item={item} />
+                </div>
+              ))}
+            </div>
+            {looping && (
+              <div className='flex gap-4 pr-4' aria-hidden='true'>
+                {items.map((item) => (
+                  <div key={`b-${item.kind}-${item.id}`} className='w-40 shrink-0 sm:w-44'>
+                    <HomeCard item={item} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </section>

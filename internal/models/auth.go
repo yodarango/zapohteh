@@ -213,6 +213,13 @@ func claimUint(value any) (uint, bool) {
 func Authenticate(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		tokenString := bearerToken(r.Header.Get("Authorization"))
+		if tokenString == "" {
+			// The audio player streams through a native <audio> element, which
+			// cannot attach an Authorization header. Accept the bearer token as
+			// a query parameter for the same endpoints that already allow range
+			// streaming (mirrors AuthenticateAPIKey's apiKey query fallback).
+			tokenString = strings.TrimSpace(r.URL.Query().Get("token"))
+		}
 		user, verificationErr := VerifyToken(tokenString)
 		if tokenString == "" || verificationErr != nil {
 			writeAuthError(w, http.StatusUnauthorized, "You need to authenticate before accessing this resource")
