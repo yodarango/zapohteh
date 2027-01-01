@@ -123,13 +123,13 @@ export function AudiblesView() {
         </div>
         <Tooltip align='auto' className='mt-2 w-full min-w-0 font-semibold text-dr-text' hoverTrigger={<span tabIndex={0} className='block w-full truncate'>{item.title}</span>}>{item.title}</Tooltip>
         {item.authorReviewRequired ? <button type='button' onClick={(e) => { e.preventDefault(); e.stopPropagation(); openAudibleEdit(item); }} className='mt-1 self-start rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900'>To review: add author</button> : <p className='truncate text-sm text-dr-text-muted'>{item.author}</p>}
-        <AudibleProgress id={item.id} positionSeconds={item.positionSeconds || 0} completed={!!item.isRead} />
+        <AudibleProgress durationSeconds={item.durationSeconds} positionSeconds={item.positionSeconds || 0} completed={!!item.isRead} />
         <SubjectTagMarquee subjects={(item.subjectIds || []).map((id) => subjects.find((entry) => entry.id === id)).filter(Boolean)} className='mt-2 text-sm' />
         <ContentRating contentType='audible' contentId={item.id} label={`Your rating for ${item.title}`} initialRating={item.rating} />
         <div className='mt-auto flex items-center justify-start gap-1 pt-2'>
           <ContentCardLinks kind='audible' id={item.id} title={item.title} links={item.links} />
           <button type='button' className='flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-dr-danger shadow-none focus-visible:outline-2 focus-visible:outline-dr-danger' onClick={() => setDeleting(item)} aria-label={`Delete ${item.title}`} title={`Delete ${item.title}`}><ion-icon name='trash-outline' className='text-lg' aria-hidden='true' /></button>
-          <AudibleDuration id={item.id} />
+          <AudibleDuration durationSeconds={item.durationSeconds} />
         </div>
       </article>)}
     </div>}

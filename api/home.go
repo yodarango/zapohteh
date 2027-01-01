@@ -13,8 +13,7 @@ import (
 // homeContinueItem is one row of the home screen's "continue" list. It carries
 // just enough to render a thumbnail, title, author, and progress, and to link
 // back to the owning content page. Progress is computed server-side for books,
-// courses and Virtuals; Audibles ship their raw position because their duration
-// is only known once the audio file is probed.
+// courses and Virtuals; Audibles ship their raw position and probed duration.
 type homeContinueItem struct {
 	Kind            string     `json:"kind"`
 	ID              string     `json:"id"`
@@ -25,7 +24,10 @@ type homeContinueItem struct {
 	CoverImagePath  string     `json:"coverImagePath,omitempty"`
 	Progress        int        `json:"progress"`
 	PositionSeconds float64    `json:"positionSeconds,omitempty"`
+	DurationSeconds *float64   `json:"durationSeconds,omitempty"`
 	LastAccessedAt  *time.Time `json:"lastAccessedAt"`
+
+	storageKey string
 }
 
 // HomeContinueHandler returns everything the current user has marked as in
@@ -86,7 +88,7 @@ func HomeContinueHandler(w http.ResponseWriter, r *http.Request) {
 		                  WHERE p.user_id=a.user_id AND p.audible_id=a.id AND p.audio_key=a.storage_key
 		                  ORDER BY p.updated_at DESC LIMIT 1), 0),
 		        COALESCE((SELECT MAX(p.updated_at) FROM audible_progress p
-		                  WHERE p.user_id=a.user_id AND p.audible_id=a.id), a.created_at)
+		                  WHERE p.user_id=a.user_id AND p.audible_id=a.id), a.created_at), a.storage_key
 		 FROM audibles a
 		 LEFT JOIN asset_read_status ars ON ars.user_id=a.user_id AND ars.audible_id=a.id
 		 WHERE a.user_id=? AND ars.completed_at IS NULL
@@ -102,7 +104,7 @@ func HomeContinueHandler(w http.ResponseWriter, r *http.Request) {
 		var it homeContinueItem
 		var id int64
 		var accessed time.Time
-		if err := audibleRows.Scan(&id, &it.Title, &it.Author, &it.CoverImagePath, &it.PositionSeconds, &accessed); err != nil {
+		if err := audibleRows.Scan(&id, &it.Title, &it.Author, &it.CoverImagePath, &it.PositionSeconds, &accessed, &it.storageKey); err != nil {
 			audibleRows.Close()
 			sendJobResponse(w, 500, nil, "Could not load audibles in progress")
 			return
@@ -209,6 +211,25 @@ func HomeContinueHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		return a.After(*b)
 	})
+
+	if dir, dirErr := audibleDir(user); dirErr == nil {
+		keys := make([]string, 0, len(items))
+		for i := range items {
+			if items[i].Kind == "audible" && items[i].storageKey != "" {
+				keys = append(keys, items[i].storageKey)
+			}
+		}
+		durations := audibleDurationsForKeys(r.Context(), dir, keys)
+		for i := range items {
+			if items[i].Kind != "audible" {
+				continue
+			}
+			if seconds, ok := durations[items[i].storageKey]; ok {
+				value := seconds
+				items[i].DurationSeconds = &value
+			}
+		}
+	}
 
 	sendJobResponse(w, 200, items, "")
 }

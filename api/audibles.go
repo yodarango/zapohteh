@@ -41,6 +41,9 @@ type audible struct {
 	PositionSeconds      float64             `json:"positionSeconds"`
 	Rating               *float64            `json:"rating"`
 	Links                []contentLinkOption `json:"links"`
+	DurationSeconds      *float64            `json:"durationSeconds,omitempty"`
+
+	storageKey string
 }
 
 var errAudibleSubjects = errors.New("invalid or unavailable subjects")
@@ -111,7 +114,7 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 	user := libraryUser(r)
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodGet {
-		rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT a.id,a.title,a.author,COALESCE(a.material_type,''),COALESCE(a.subject_id,0),COALESCE(a.cover_image_path,c.cover_image_path,''),a.created_at,(SELECT MIN(p.started_at) FROM audible_progress p WHERE p.user_id=a.user_id AND p.audible_id=a.id),(SELECT s.completed_at FROM asset_read_status s WHERE s.user_id=a.user_id AND s.audible_id=a.id),EXISTS(SELECT 1 FROM asset_read_status s WHERE s.user_id=a.user_id AND s.audible_id=a.id),EXISTS(SELECT 1 FROM audible_progress p WHERE p.user_id=a.user_id AND p.audible_id=a.id AND (p.position_seconds>0 OR p.started_at IS NOT NULL)),COALESCE((SELECT p.position_seconds FROM audible_progress p WHERE p.user_id=a.user_id AND p.audible_id=a.id AND p.audio_key=a.storage_key ORDER BY p.updated_at DESC LIMIT 1),0),(SELECT cr.rating FROM content_reviews cr WHERE cr.user_id=a.user_id AND cr.audible_id=a.id) FROM audibles a LEFT JOIN courses c ON c.id=a.source_virtual_id WHERE a.user_id=? ORDER BY a.created_at DESC,a.id DESC`, user)
+		rows, err := RouterConfig.DB.Conn.QueryContext(r.Context(), `SELECT a.id,a.title,a.author,COALESCE(a.material_type,''),COALESCE(a.subject_id,0),COALESCE(a.cover_image_path,c.cover_image_path,''),a.created_at,(SELECT MIN(p.started_at) FROM audible_progress p WHERE p.user_id=a.user_id AND p.audible_id=a.id),(SELECT s.completed_at FROM asset_read_status s WHERE s.user_id=a.user_id AND s.audible_id=a.id),EXISTS(SELECT 1 FROM asset_read_status s WHERE s.user_id=a.user_id AND s.audible_id=a.id),EXISTS(SELECT 1 FROM audible_progress p WHERE p.user_id=a.user_id AND p.audible_id=a.id AND (p.position_seconds>0 OR p.started_at IS NOT NULL)),COALESCE((SELECT p.position_seconds FROM audible_progress p WHERE p.user_id=a.user_id AND p.audible_id=a.id AND p.audio_key=a.storage_key ORDER BY p.updated_at DESC LIMIT 1),0),(SELECT cr.rating FROM content_reviews cr WHERE cr.user_id=a.user_id AND cr.audible_id=a.id),a.storage_key FROM audibles a LEFT JOIN courses c ON c.id=a.source_virtual_id WHERE a.user_id=? ORDER BY a.created_at DESC,a.id DESC`, user)
 		if err != nil {
 			sendJobResponse(w, 500, nil, "Could not load audibles")
 			return
@@ -120,7 +123,7 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 		for rows.Next() {
 			var a audible
 			var rating sql.NullFloat64
-			if err = rows.Scan(&a.ID, &a.Title, &a.Author, &a.MaterialType, &a.SubjectID, &a.CoverImagePath, &a.CreatedAt, &a.StartedAt, &a.FinishedAt, &a.IsRead, &a.ListeningStarted, &a.PositionSeconds, &rating); err != nil {
+			if err = rows.Scan(&a.ID, &a.Title, &a.Author, &a.MaterialType, &a.SubjectID, &a.CoverImagePath, &a.CreatedAt, &a.StartedAt, &a.FinishedAt, &a.IsRead, &a.ListeningStarted, &a.PositionSeconds, &rating, &a.storageKey); err != nil {
 				break
 			}
 			if rating.Valid {
@@ -178,6 +181,19 @@ func AudiblesHandler(w http.ResponseWriter, r *http.Request) {
 				items[i].Links = group
 			} else {
 				items[i].Links = []contentLinkOption{}
+			}
+		}
+		if dir, dirErr := audibleDir(user); dirErr == nil {
+			keys := make([]string, 0, len(items))
+			for i := range items {
+				keys = append(keys, items[i].storageKey)
+			}
+			durations := audibleDurationsForKeys(r.Context(), dir, keys)
+			for i := range items {
+				if seconds, ok := durations[items[i].storageKey]; ok {
+					value := seconds
+					items[i].DurationSeconds = &value
+				}
 			}
 		}
 		sendJobResponse(w, 200, items, "")

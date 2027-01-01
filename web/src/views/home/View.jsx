@@ -2,7 +2,6 @@
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { API_BASE, API_HOME_CONTINUE, ROUTE_AUDIBLES, bookPath, lessonPath } from "@constants";
-import { useAudibleDuration } from "@components/shared";
 import { useGet } from "@utils";
 import { LibraryImage } from "../library/LibraryImage";
 
@@ -26,7 +25,7 @@ const homeItemPath = (item) => {
 function HomeThumb({ item }) {
   if (item.kind === "book") {
     return (
-      <div className='aspect-square w-full overflow-hidden rounded-xl bg-dr-accent-light'>
+      <div className='aspect-square w-full overflow-hidden rounded-xl'>
         <LibraryImage id={item.coverImageId} alt={item.title} className='h-full w-full' />
       </div>
     );
@@ -37,7 +36,7 @@ function HomeThumb({ item }) {
       <img
         src={src}
         alt={item.title}
-        className='aspect-square w-full rounded-xl bg-dr-surface object-cover'
+        className='aspect-square w-full rounded-xl object-cover'
       />
     );
   }
@@ -49,10 +48,10 @@ function HomeThumb({ item }) {
 }
 
 function HomeCard({ item }) {
-  const audibleSeconds = useAudibleDuration(item.kind === "audible" ? item.id : null);
+  const audibleSeconds = item.kind === "audible" ? item.durationSeconds : null;
   const percent =
     item.kind === "audible"
-      ? audibleSeconds > 0
+      ? Number.isFinite(audibleSeconds) && audibleSeconds > 0
         ? Math.max(0, Math.min(100, Math.round(((item.positionSeconds || 0) * 100) / audibleSeconds)))
         : 0
       : item.progress;

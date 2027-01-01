@@ -167,7 +167,7 @@ export function BookProgressEditor({ currentPage, totalPages, onChange }) {
                 onClick={startEdit}
                 aria-label={`Reading progress ${current} of ${total ?? "unknown"} pages. Click to edit`}
                 title='Edit current page'
-                className='w-full text-center tabular-nums text-dr-text outline-none transition-colors hover:text-dr-accent focus-visible:underline focus-visible:underline-offset-4 focus-visible:text-dr-accent'
+                className='w-full text-center tabular-nums text-dr-text opacity-60 outline-none transition-colors hover:text-dr-accent hover:opacity-100 focus-visible:underline focus-visible:underline-offset-4 focus-visible:text-dr-accent focus-visible:opacity-100'
               >
                 {label}
               </button>
