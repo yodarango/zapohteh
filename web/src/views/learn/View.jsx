@@ -99,6 +99,7 @@ const CourseNavigation = ({
   actions,
   isOpen,
   onToggle,
+  showToggle = true,
   virtual = false,
   assets,
   completion,
@@ -110,19 +111,21 @@ const CourseNavigation = ({
     <div
       className={`course-nav flex min-h-0 flex-1 flex-col gap-3 ${isOpen ? "w-full" : "w-12 shrink-0"}`}
     >
-      <button
-        type='button'
-        onClick={onToggle}
-        aria-label={isOpen ? "Collapse course panel" : "Expand course panel"}
-        aria-expanded={isOpen}
-        title={isOpen ? "Collapse course panel" : "Expand course panel"}
-        className={`flex h-10 shrink-0 items-center rounded-lg text-dr-text-muted hover:bg-dr-surface-light ${isOpen ? "justify-end px-3" : "justify-center"}`}
-      >
-        <ion-icon
-          name={isOpen ? "chevron-forward-outline" : "chevron-back-outline"}
-          className='text-xl'
-        />
-      </button>
+      {showToggle && (
+        <button
+          type='button'
+          onClick={onToggle}
+          aria-label={isOpen ? "Collapse course panel" : "Expand course panel"}
+          aria-expanded={isOpen}
+          title={isOpen ? "Collapse course panel" : "Expand course panel"}
+          className={`flex h-10 shrink-0 items-center rounded-lg text-dr-text-muted hover:bg-dr-surface-light ${isOpen ? "justify-end px-3" : "justify-center"}`}
+        >
+          <ion-icon
+            name={isOpen ? "chevron-forward-outline" : "chevron-back-outline"}
+            className='text-xl'
+          />
+        </button>
+      )}
       <div
         aria-label='Course panel sections'
         className={`flex shrink-0 gap-1 ${isOpen ? "flex-row" : "flex-col"}`}
@@ -2321,11 +2324,10 @@ export const LearnView = () => {
             <button
               type='button'
               onClick={closeLearnMenu}
-              className='flex items-center gap-2 rounded-xl border border-dr-border bg-dr-surface px-3 py-2 text-sm font-semibold text-dr-text shadow-sm transition-colors hover:bg-dr-surface-light'
+              className='flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-dr-text transition-colors hover:bg-dr-surface-light'
               aria-label='Close menu'
             >
-              <ion-icon name='close-outline'></ion-icon>
-              <span>Close</span>
+              <ion-icon name='close-outline' className='text-2xl'></ion-icon>
             </button>
           </div>
         )}
@@ -2346,8 +2348,9 @@ export const LearnView = () => {
                 }
               : scrollToChapter
           }
-          isOpen={isChaptersOpen}
+          isOpen={state.isLearnMenuOpen ? true : isChaptersOpen}
           onToggle={() => setIsChaptersOpen((open) => !open)}
+          showToggle={!state.isLearnMenuOpen}
           completion={isVirtual ? routeTopic : undefined}
           onCompletionChange={setAssetCompleted}
           assets={<LessonAssets topic={topic} canManage={role === "owner" && !isVicarious} />}

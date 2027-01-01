@@ -334,22 +334,21 @@ export const Topbar = ({ onMenuToggle, isMenuOpen = false, readingProgress, cont
             className='flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-dr-text transition-colors hover:bg-dr-surface-light'
             aria-label='Open course menu'
           >
-            <ion-icon name='pencil-outline' className='text-2xl'></ion-icon>
+            <ion-icon name='ellipsis-vertical-outline' className='text-2xl'></ion-icon>
           </button>
         )}
         {mobileContentTitle}
       </div>
 
-      {/* Desktop: notifications + search + content title */}
+      {/* Desktop: search + content title */}
       <div className='hidden flex-1 items-center gap-1.5 nav:flex'>
-        {notificationsButton}
         {searchArea}
         {contentTitle}
       </div>
 
-      {/* Far right: notification bell (mobile) + account avatar */}
+      {/* Far right: notification bell + account avatar */}
       <div className='flex shrink-0 items-center gap-1'>
-        <div className='nav:hidden'>{notificationsButton}</div>
+        {notificationsButton}
         {accountMenu}
       </div>
       {readingProgress && (

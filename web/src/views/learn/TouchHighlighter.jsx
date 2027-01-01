@@ -135,7 +135,7 @@ export function TouchHighlighter({ readerRef, active, color, saving, onSave, onC
   };
 
   return <>
-    {!selection && <div className='fixed bottom-4 left-1/2 z-[var(--layer-drawer)] -translate-x-1/2 rounded-xl border border-dr-border bg-dr-surface px-4 py-2 text-center text-sm shadow-lg'>Tap the first word to highlight. <button type='button' onClick={onCancel} className='ml-2 font-semibold text-dr-danger'>Exit</button></div>}
+    {!selection && <button type='button' onClick={onCancel} className='fixed bottom-4 left-1/2 z-[var(--layer-drawer)] -translate-x-1/2 text-sm font-semibold text-dr-danger'>Exit highlighter</button>}
     {geometry && <div className='pointer-events-none fixed inset-0 z-[var(--layer-drawer)]' aria-label='Highlight selection'>
       {geometry.rects.map((rect, index) => <div key={index} className='absolute opacity-45' style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height, backgroundColor: color }} />)}
       {[["start", geometry.start], ["end", geometry.end]].map(([end, point]) => <button key={end} type='button' aria-label={`Drag highlight ${end}`} disabled={saving} onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); drag.current = end; }} onPointerMove={move} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} className='pointer-events-auto absolute flex h-10 w-10 touch-none items-center justify-center -translate-x-1/2 -translate-y-1/2' style={{ left: point.x, top: point.y }}><span className='h-4 w-4 rounded-full border-2 border-white bg-dr-accent shadow-md' /></button>)}
