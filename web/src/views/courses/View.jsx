@@ -356,18 +356,24 @@ export const CoursesView = ({ virtuals = false }) => {
 
   const parsed = parseContentFilters(query);
   const sortClauses = parseContentSorts(parsed);
-  const filterCourses = (list) => {
-    return list.filter((course) => {
-      const override = readOverrides[`id:${course.databaseId}`] ?? readOverrides[`topic:${course.id}`];
-      const isRead = override?.completed ?? course.isRead;
-      const finishedAt = override ? (isRead ? (course.finishedAt || override.finishedAt) : null) : course.finishedAt;
-      return (!virtuals || !materialTab || course.materialType === materialTab) && matchesContentFilters({ ...course, title: course.name, isRead, finishedAt, started: course.readingStarted, subjectIds: (course.subjects || []).map((subject) => subject.id) }, parsed, subjects, { allowSort: true });
-    });
+  const matchesCourseFilters = (course) => {
+    const override = readOverrides[`id:${course.databaseId}`] ?? readOverrides[`topic:${course.id}`];
+    const isRead = override?.completed ?? course.isRead;
+    const finishedAt = override ? (isRead ? (course.finishedAt || override.finishedAt) : null) : course.finishedAt;
+    return matchesContentFilters({ ...course, title: course.name, isRead, finishedAt, started: course.readingStarted, subjectIds: (course.subjects || []).map((subject) => subject.id) }, parsed, subjects, { allowSort: true });
   };
+  const filterCourses = (list) => list.filter((course) => matchesCourseFilters(course) && (!virtuals || !materialTab || course.materialType === materialTab));
   const defaultSort = [{ field: virtuals ? "createdAt" : "lastReadOrCreatedAt", direction: "desc" }];
   const sorts = sortClauses.some((sort) => sort.field) ? sortClauses : filters.sortBy === "title" ? [{ field: "name", direction: "asc" }] : filters.sortBy === "created" ? [{ field: "createdAt", direction: "desc" }] : defaultSort;
   const sortedCourses = sortContentItems(filterCourses(courses), sorts);
   const filteredShared = sortContentItems(filterCourses(sharedCourses), sorts);
+  const matchingOwn = courses.filter(matchesCourseFilters);
+  const matchingShared = sharedCourses.filter(matchesCourseFilters);
+  const tabCounts = {
+    all: matchingOwn.length,
+    shared: matchingShared.length,
+    ...(virtuals ? Object.fromEntries(VIRTUAL_MATERIAL_TYPES.map((type) => [type, matchingOwn.filter((course) => course.materialType === type).length])) : {}),
+  };
 
   // Applies a bulk action optimistically to the local course lists and read overrides,
   // returning a function that reverts just this item if its request fails.
@@ -476,7 +482,7 @@ export const CoursesView = ({ virtuals = false }) => {
           </div>
         </div>
 
-        <div className='mb-6'><ContentTabs label={virtuals ? "Virtual categories" : "Course visibility"} value={activeTab} onChange={setActiveTab} options={[{ value: "all", label: "All", icon: "grid-outline" }, ...(virtuals ? VIRTUAL_MATERIAL_TYPES.map((type) => ({ value: type, label: type[0].toUpperCase() + type.slice(1), icon: VIRTUAL_TAB_ICONS[type] })) : []), { value: "shared", label: "Shared", icon: "people-outline" }]} /></div>
+        <div className='mb-6'><ContentTabs label={virtuals ? "Virtual categories" : "Course visibility"} value={activeTab} onChange={setActiveTab} options={[{ value: "all", label: `All (${tabCounts.all})`, icon: "grid-outline" }, ...(virtuals ? VIRTUAL_MATERIAL_TYPES.map((type) => ({ value: type, label: `${type[0].toUpperCase() + type.slice(1)} (${tabCounts[type] ?? 0})`, icon: VIRTUAL_TAB_ICONS[type] })) : []), { value: "shared", label: `Shared (${tabCounts.shared})`, icon: "people-outline" }]} /></div>
         <div className='mb-4'><ContentFilters label={virtuals ? "Filter virtuals" : "Filter courses"} value={query} onChange={(value) => updateFilter("query", value)} allowSort subjects={subjects} subjectsLoading={subjectsLoading} onNeedSubjects={ensureSubjects} selectionPhase={selection.phase} onCycleSelecting={() => selection.cycleSelecting((activeTab === "shared" ? filteredShared : sortedCourses).map((course) => course.databaseId || course.id))} /></div>
       </div>
       <FilterSyncStatus error={filterError} retry={retryFilters} />
