@@ -124,3 +124,35 @@ func SanitizeFilename(s string) string {
 	}
 	return cleaned
 }
+
+const (
+	// SampleContentLimit is the maximum number of characters sent verbatim.
+	SampleContentLimit = 100000
+	// SampleContentParts is how many contiguous sections longer text is split into.
+	SampleContentParts = 10
+)
+
+// SampleContent returns the full text when it fits within SampleContentLimit
+// characters. Longer text is split into SampleContentParts contiguous sections,
+// and a random window of SampleContentLimit/SampleContentParts characters is
+// taken from each so the sample spans the whole document instead of only its
+// beginning.
+func SampleContent(content string) string {
+	runes := []rune(content)
+	if len(runes) <= SampleContentLimit {
+		return content
+	}
+	perPart := SampleContentLimit / SampleContentParts
+	var b strings.Builder
+	b.Grow(SampleContentLimit)
+	for i := 0; i < SampleContentParts; i++ {
+		start := i * len(runes) / SampleContentParts
+		end := (i + 1) * len(runes) / SampleContentParts
+		offset := start
+		if end-start > perPart {
+			offset = start + rand.Intn(end-start-perPart+1)
+		}
+		b.WriteString(string(runes[offset : offset+perPart]))
+	}
+	return b.String()
+}

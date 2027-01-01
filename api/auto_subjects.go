@@ -12,6 +12,7 @@ import (
 
 	"zapohteh/internal/lib"
 	"zapohteh/internal/models"
+	"zapohteh/internal/utils"
 )
 
 const maxAutoSubjects = 5
@@ -155,9 +156,6 @@ func lessonClassificationDetails(research models.Research, input courseJobInput)
 	if input.Source != "ai" {
 		contextText = research.SourceContent
 	}
-	runes := []rune(contextText)
-	if len(runes) > 6000 {
-		contextText = string(runes[:6000])
-	}
+	contextText = utils.SampleContent(contextText)
 	return fmt.Sprintf("Type: %s\nTitle: %s\nContext: %s\nChapters: %s", input.Source, research.Title, contextText, strings.Join(research.Chapters, ", "))
 }
