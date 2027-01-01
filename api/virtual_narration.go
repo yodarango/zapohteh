@@ -220,6 +220,15 @@ func VirtualNarrationHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 400, nil, "Choose a supported voice and translation language")
 		return
 	}
+	cleaned, err := models.VirtualTextCleaned(courseID)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not check Virtual cleanup status")
+		return
+	}
+	if !cleaned {
+		sendJobResponse(w, 409, nil, "Clean up this Virtual first before narrating.")
+		return
+	}
 	content, err := research.ReadContent()
 	if err != nil || strings.TrimSpace(content) == "" {
 		sendJobResponse(w, 400, nil, "Could not read Virtual content")

@@ -12,40 +12,24 @@
  * so it can sit next to the action button.
  * *************************************************************************************************
  */
-export function splitChapters(markdown, chapterTitles) {
-  // An explicitly empty list means one whole cleaned document, with no inferred chapters.
-  if (Array.isArray(chapterTitles) && chapterTitles.length === 0) {
-    return { intro: (markdown || "").trim(), chapters: [] };
-  }
+/* *************************************************************************************************
+ * Splits AI course markdown into an intro section (everything before the first
+ * level-two heading) and a list of chapters. Every "## Chapter title" heading
+ * starts a new chapter; the heading itself is dropped from the body because the
+ * view renders the title separately next to the chapter action button.
+ * *************************************************************************************************
+ */
+export function splitChapters(markdown) {
   const lines = (markdown || "").split("\n");
-  const titles =
-    Array.isArray(chapterTitles) && chapterTitles.length > 0
-      ? chapterTitles
-      : null;
   const intro = [];
   const chapters = [];
   let current = null;
-  let nextTitle = 0;
 
   for (const line of lines) {
-    const heading = /^#{1,6}\s+(.*)$/.exec(line);
-    let chapterTitle = null;
-    if (titles) {
-      if (
-        heading &&
-        nextTitle < titles.length &&
-        heading[1].trim() === titles[nextTitle]
-      ) {
-        chapterTitle = titles[nextTitle];
-        nextTitle++;
-      }
-    } else if (heading && /^##\s/.test(line)) {
-      chapterTitle = heading[1].trim();
-    }
-
-    if (chapterTitle != null) {
+    const heading = /^##\s+(.*)$/.exec(line);
+    if (heading) {
       if (current) chapters.push(current);
-      current = { title: chapterTitle, body: "" };
+      current = { title: heading[1].trim(), body: "" };
       continue;
     }
 

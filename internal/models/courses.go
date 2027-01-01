@@ -85,6 +85,11 @@ func CreateJobCourse(userId uint, title, language, source, materialType string, 
 	if _, err := garden.EnsureNumeric(context.Background(), tx, int64(userId), "zapohteh", "lesson", id); err != nil {
 		return err
 	}
+	if IsVirtualSource(source) {
+		if err := EnsureVirtualRow(tx, int(id)); err != nil {
+			return err
+		}
+	}
 
 	// Older rows can have titles that map to the same sanitized folder name.
 	rows, err := tx.Query("SELECT title FROM courses WHERE user_id = ? AND title <> ?", userId, title)

@@ -184,6 +184,9 @@ func (r *Research) runImport() error {
 	if strings.TrimSpace(r.SourceContent) == "" {
 		return fmt.Errorf("no content could be extracted from the source")
 	}
+	// Web imports reference images via [IMAGE_N] markers; swap them for real
+	// markdown references before splitting so the stored pages carry the images.
+	r.SourceContent = r.replaceImageTokens(r.SourceContent)
 
 	// Keep everything before the first heading as an introductory chapter. If
 	// there are no chapter headings, keep the source together as one chapter.
@@ -234,53 +237,18 @@ func (r *Research) runImport() error {
 	for i, section := range sections {
 		r.Chapters[i] = section.Heading
 	}
-	_, _, _, exists, err := r.storedDocument()
-	if err != nil {
-		return err
-	}
-	if !exists {
-		if err := r.WriteChaptersFile(); err != nil {
-			return err
-		}
-	}
-
 	if r.OnChapters != nil {
 		r.OnChapters(r.Chapters)
-	}
-
-	for i, section := range sections {
-		// Chapter files carry the chapter's own heading at its original level,
-		// preceded by any structural headings that come before it in the source,
-		// so the assembled document preserves the source structure and order.
-		var b strings.Builder
-		writeSection := func(s sourceSection) {
-			level := s.Level
-			if level < 1 || level > 6 {
-				level = 2
-			}
-			b.WriteString(strings.Repeat("#", level) + " " + s.Heading + "\n\n")
-			if s.Text != "" {
-				b.WriteString(s.Text + "\n\n")
-			}
-		}
-		for _, pre := range section.Prefix {
-			writeSection(pre)
-		}
-		writeSection(section)
-
-		content := strings.TrimSpace(b.String())
-		for _, img := range r.SourceImages {
-			alt := strings.ReplaceAll(img.Alt, "]", "")
-			content = strings.ReplaceAll(content, img.Token, fmt.Sprintf("![%s](%s)", alt, img.WebPath))
-		}
-		if err := r.saveChapter(i+1, content, nil, true); err != nil {
-			return fmt.Errorf("failed to save chapter: %w", err)
-		}
 	}
 	if r.OnChapterDone != nil {
 		for _, section := range sections {
 			r.OnChapterDone(section.Heading)
 		}
+	}
+
+	// Persist the page/chapter model for the e-book reader.
+	if err := r.writeVirtualPages(sections); err != nil {
+		return fmt.Errorf("failed to save virtual pages: %w", err)
 	}
 
 	// final step: create a cover image for the imported lesson, mirroring the
@@ -300,6 +268,115 @@ func (r *Research) runImport() error {
 		r.OnCoverImage("done", "")
 	}
 
+	return nil
+}
+
+// renderSourceSectionMarkdown renders one imported section (plus its structural
+// prefix) the same way runImport writes chapter content, so synthetic pages keep
+// the source's heading structure.
+func renderSourceSectionMarkdown(s sourceSection) string {
+	var b strings.Builder
+	write := func(sec sourceSection) {
+		level := sec.Level
+		if level < 1 || level > 6 {
+			level = 2
+		}
+		b.WriteString(strings.Repeat("#", level) + " " + sec.Heading + "\n\n")
+		if sec.Text != "" {
+			b.WriteString(sec.Text + "\n\n")
+		}
+	}
+	for _, pre := range s.Prefix {
+		write(pre)
+	}
+	write(s)
+	return strings.TrimSpace(b.String())
+}
+
+// pageContainsHeading reports whether a page's Markdown starts a section whose
+// title matches the given chapter title.
+func pageContainsHeading(content, title string) bool {
+	title = strings.TrimSpace(title)
+	for _, line := range strings.Split(content, "\n") {
+		if match := importedChapterHeadingPattern.FindStringSubmatch(line); match != nil && strings.TrimSpace(match[2]) == title {
+			return true
+		}
+	}
+	return false
+}
+
+// buildVirtualChapters maps the imported chapter list to page ranges by locating
+// each chapter heading in the stored pages, with a deterministic fallback when a
+// heading cannot be found.
+func (r *Research) buildVirtualChapters(pages []VirtualPage) []VirtualChapter {
+	if len(pages) == 0 || len(r.Chapters) == 0 {
+		return nil
+	}
+	starts := make([]int, len(r.Chapters))
+	for i, title := range r.Chapters {
+		starts[i] = 1
+		for _, p := range pages {
+			if pageContainsHeading(p.Content, title) {
+				starts[i] = p.PageNumber
+				break
+			}
+		}
+	}
+	for i := 1; i < len(starts); i++ {
+		if starts[i] <= starts[i-1] {
+			starts[i] = starts[i-1] + 1
+		}
+	}
+	last := pages[len(pages)-1].PageNumber
+	chapters := make([]VirtualChapter, 0, len(r.Chapters))
+	for i, title := range r.Chapters {
+		start := starts[i]
+		if start > last {
+			start = last
+		}
+		end := last
+		if i+1 < len(starts) {
+			end = starts[i+1] - 1
+		}
+		if end < start {
+			end = start
+		}
+		if end > last {
+			end = last
+		}
+		chapters = append(chapters, VirtualChapter{ChapterIndex: i + 1, Title: title, StartPage: start, EndPage: end})
+	}
+	return chapters
+}
+
+// writeVirtualPages stores the e-book page/chapter model for a newly imported
+// Virtual. PDF imports preserve their true page boundaries; web imports and
+// translated content fall back to one page per imported section.
+func (r *Research) writeVirtualPages(sections []sourceSection) error {
+	id, err := r.storageCourseID()
+	if err != nil {
+		return err
+	}
+	var pages []VirtualPage
+	var pdfCount *int
+	if r.SourceType == CourseSourceDoc && len(r.SourcePages) > 0 {
+		for i, content := range r.SourcePages {
+			pages = append(pages, VirtualPage{PageNumber: i + 1, Content: content})
+		}
+		n := len(r.SourcePages)
+		if r.SourcePDFPageCount > 0 {
+			n = r.SourcePDFPageCount
+		}
+		pdfCount = &n
+	} else {
+		for i, s := range sections {
+			pages = append(pages, VirtualPage{PageNumber: i + 1, Content: renderSourceSectionMarkdown(s)})
+		}
+	}
+	chapters := r.buildVirtualChapters(pages)
+	if err := SaveVirtualPages(id, pages, chapters, pdfCount, ContentRevision(AssembleVirtualContent(pages), "")); err != nil && !isMissingTableError(err) {
+		return err
+	}
 	return nil
 }
 

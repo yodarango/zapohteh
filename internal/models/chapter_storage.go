@@ -123,7 +123,7 @@ func (r *Research) saveChapter(index int, content string, sources []string, impo
 	return nil
 }
 
-// MigrateLegacyCourse copies a legacy file-based document without deleting its files.
+// MigrateLegacyCourse copies a legacy file-based course without deleting its files.
 // It refuses to overwrite an existing database document and runs as one transaction.
 func MigrateLegacyCourse(userID uint, title string, apply bool) (bool, error) {
 	r := Research{UserID: userID, Title: title}
@@ -136,15 +136,11 @@ func MigrateLegacyCourse(userID uint, title string, apply bool) (bool, error) {
 	}
 	folder := r.folderPath()
 	indexData, indexErr := os.ReadFile(filepath.Join(folder, chaptersFileName))
-	cleaned, cleanErr := os.ReadFile(filepath.Join(folder, cleanedVirtualContentFile))
-	if cleanErr != nil && !os.IsNotExist(cleanErr) {
-		return false, cleanErr
-	}
-	if indexErr != nil && !os.IsNotExist(indexErr) {
+	if indexErr != nil {
+		if os.IsNotExist(indexErr) {
+			return false, nil
+		}
 		return false, indexErr
-	}
-	if os.IsNotExist(indexErr) && os.IsNotExist(cleanErr) {
-		return false, nil
 	}
 	bib, bibErr := os.ReadFile(filepath.Join(folder, bibliographyFileName))
 	if bibErr != nil && !os.IsNotExist(bibErr) {
@@ -186,20 +182,12 @@ func MigrateLegacyCourse(userID uint, title string, apply bool) (bool, error) {
 		return false, err
 	}
 	defer tx.Rollback()
-	var bibliography, clean interface{}
+	var bibliography interface{}
 	if bibErr == nil {
 		bibliography = string(bib)
 	}
-	if cleanErr == nil {
-		clean = string(cleaned)
-	}
-	if _, err = tx.Exec("INSERT INTO course_documents (course_id,bibliography,cleaned_content) VALUES (?,?,?)", id, bibliography, clean); err != nil {
+	if _, err = tx.Exec("INSERT INTO course_documents (course_id,bibliography,cleaned_content) VALUES (?,?,NULL)", id, bibliography); err != nil {
 		return false, err
-	}
-	if cleanErr == nil {
-		if _, err = tx.Exec("UPDATE courses SET text_cleaned=TRUE WHERE id=?", id); err != nil {
-			return false, err
-		}
 	}
 	for _, c := range chapters {
 		if _, err = tx.Exec("INSERT INTO course_chapters (course_id,chapter_index,title,content,sources,imported) VALUES (?,?,?,?,?,?)", id, c.Index, c.Title, c.Content, c.Sources, c.Imported); err != nil {

@@ -160,8 +160,9 @@ func TestRunImportPreservesSourceHeadingStructure(t *testing.T) {
 	t.Cleanup(func() { conn.Close() })
 	for _, statement := range []string{
 		"CREATE TABLE courses (id INTEGER PRIMARY KEY, user_id INTEGER, title TEXT, cover_image_path TEXT)",
-		"CREATE TABLE course_documents (course_id INTEGER PRIMARY KEY, bibliography TEXT, cleaned_content TEXT)",
-		"CREATE TABLE course_chapters (course_id INTEGER, chapter_index INTEGER, title TEXT, content TEXT, sources TEXT, imported BOOLEAN DEFAULT FALSE, PRIMARY KEY(course_id,chapter_index))",
+		"CREATE TABLE virtuals (course_id INTEGER PRIMARY KEY, source TEXT, material_type TEXT, author TEXT, text_cleaned BOOLEAN DEFAULT FALSE, pdf_page_count INTEGER, page_count INTEGER DEFAULT 0, revision TEXT DEFAULT '')",
+		"CREATE TABLE virtual_pages (course_id INTEGER, page_number INTEGER, content TEXT, word_count INTEGER DEFAULT 0, char_count INTEGER DEFAULT 0, PRIMARY KEY(course_id,page_number))",
+		"CREATE TABLE virtual_chapters (course_id INTEGER, chapter_index INTEGER, title TEXT, start_page INTEGER, end_page INTEGER, PRIMARY KEY(course_id,chapter_index))",
 		"INSERT INTO courses (id,user_id,title) VALUES (1,9,'Sample Lesson')",
 	} {
 		if _, err := conn.Exec(statement); err != nil {
@@ -226,7 +227,6 @@ func TestRunImportPreservesSourceHeadingStructure(t *testing.T) {
 	// structural headings stay in the source order at their original levels,
 	// ahead of the chapter they introduce
 	landmarks := []string{
-		"# Sample Lesson",
 		"# Thinking, Meaning, and Truth",
 		"Some opening text.",
 		"## Page-by-page summary",

@@ -1,22 +1,14 @@
 package api
 
 import (
-	"bytes"
 	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
-	"net/url"
-	"os"
 	"strings"
 	"sync"
-	"time"
 
 	"zapohteh/constants"
 	"zapohteh/internal/models"
@@ -24,8 +16,8 @@ import (
 
 var virtualCleanupMu sync.Mutex
 
-func cleanupHash(token string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(token))) }
-
+// cleanupProgress is retained so the route payload shape stays stable; local
+// cleanup reports progress directly against the virtual_cleanups row.
 type cleanupProgress struct {
 	Phase            string `json:"phase"`
 	CompletedChunks  int    `json:"completedChunks"`
@@ -53,8 +45,8 @@ func VirtualCleanupHandler(w http.ResponseWriter, r *http.Request) {
 	virtualCleanupMu.Lock()
 	defer virtualCleanupMu.Unlock()
 	conn := models.ModelsRepo.DB.Conn
-	var textCleaned bool
-	if err := conn.QueryRow(`SELECT text_cleaned FROM courses WHERE id = ?`, courseID).Scan(&textCleaned); err != nil {
+	textCleaned, err := models.VirtualTextCleaned(courseID)
+	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not check cleanup status")
 		return
 	}
@@ -79,21 +71,14 @@ func VirtualCleanupHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 200, map[string]interface{}{"id": id, "status": status, "error": message, "progress": progress, "phase": phase, "remainingSeconds": remainingSeconds, "textCleaned": textCleaned}, "")
 		return
 	}
-	key := strings.TrimSpace(os.Getenv("TANJREEN_API_KEY"))
-	base := strings.TrimRight(strings.TrimSpace(os.Getenv("BASE_URL")), "/")
-	endpoint := strings.TrimRight(strings.TrimSpace(os.Getenv("TANJREEN_API_URL")), "/")
-	if endpoint == "" {
-		endpoint = "https://tanjreen.shrood.app"
-	}
-	callback, parseErr := url.Parse(base)
-	if key == "" || parseErr != nil || callback.Host == "" || (callback.Scheme != "https" && callback.Scheme != "http") {
-		sendJobResponse(w, 503, nil, "Configure TANJREEN_API_KEY and BASE_URL before cleaning up Virtuals")
-		return
-	}
 	research := models.Research{Title: topic, UserID: owner}
 	content, err := research.ReadContent()
 	if err != nil {
 		sendJobResponse(w, 500, nil, "Could not read Virtual content")
+		return
+	}
+	if strings.TrimSpace(content) == "" {
+		sendJobResponse(w, 400, nil, "This Virtual has no text to clean up")
 		return
 	}
 	bibliography, err := research.ReadBibliography()
@@ -101,143 +86,96 @@ func VirtualCleanupHandler(w http.ResponseWriter, r *http.Request) {
 		sendJobResponse(w, 500, nil, "Could not read Virtual bibliography")
 		return
 	}
-	random := make([]byte, 48)
+	revision := models.ContentRevision(content, bibliography)
+	pages, err := models.LoadVirtualPages(courseID)
+	if err != nil {
+		sendJobResponse(w, 500, nil, "Could not read Virtual pages")
+		return
+	}
+	if len(pages) == 0 {
+		// Legacy Virtuals predate the page model; clean their whole document as
+		// one page so they still benefit from local cleanup.
+		pages = []models.VirtualPage{{PageNumber: 1, Content: content}}
+	}
+	random := make([]byte, 16)
 	if _, err := rand.Read(random); err != nil {
 		sendJobResponse(w, 500, nil, "Could not initialize cleanup")
 		return
 	}
-	id, token := hex.EncodeToString(random[:16]), hex.EncodeToString(random[16:])
-	payload, err := json.Marshal(map[string]interface{}{"jobId": id, "bookTitle": topic, "content": content, "callbackUrl": base + "/api/virtual-cleanup/callback", "callbackToken": token})
-	if err != nil || len(payload) > 8<<20 {
-		sendJobResponse(w, 413, nil, "Virtual is too large to clean up")
-		return
-	}
-	if _, err := conn.Exec(`INSERT INTO virtual_cleanups (id, course_id, revision, token_hash) VALUES (?, ?, ?, ?)`, id, courseID, models.ContentRevision(content, bibliography), cleanupHash(token)); err != nil {
+	id = hex.EncodeToString(random)
+	if _, err := conn.Exec(`INSERT INTO virtual_cleanups (id, course_id, revision, token_hash, status, phase) VALUES (?, ?, ?, '', 'running', 'queued')`, id, courseID, revision); err != nil {
 		sendJobResponse(w, 409, nil, "Could not start cleanup; another cleanup may be running")
 		return
 	}
-	// Dispatch outside the HTTP request lifetime. Tangereen persists the accepted job.
-	go func() {
-		failure := "Could not reach Tangereen. Check TANJREEN_API_URL and that its local server is running."
-		req, err := http.NewRequest(http.MethodPost, endpoint+"/api/cleanup", bytes.NewReader(payload))
-		if err == nil {
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("X-API-Key", key)
-			client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
-			var response *http.Response
-			response, err = client.Do(req)
-			if err == nil {
-				body, readErr := io.ReadAll(io.LimitReader(response.Body, 4096))
-				response.Body.Close()
-				if response.StatusCode != http.StatusAccepted {
-					failure = fmt.Sprintf("Tangereen rejected cleanup (HTTP %d).", response.StatusCode)
-					// Only forward known configuration/validation errors, never arbitrary upstream content.
-					var upstream struct {
-						Error string `json:"error"`
-					}
-					if json.Unmarshal(body, &upstream) == nil {
-						switch upstream.Error {
-						case "ZAPOHTEH_BASE_URL is not configured", "Invalid ZAPOHTEH_BASE_URL", "Callback URL is not allowed", "Invalid cleanup request", "Could not save cleanup job", "Invalid API key.", "API key authentication is not configured on the server.":
-							failure += " " + upstream.Error
-						}
-					}
-					err = fmt.Errorf("%s", failure)
-				} else if readErr != nil {
-					log.Printf("Virtual cleanup %s accepted; could not read acknowledgment: %v", id, readErr)
-				}
-			}
-		}
-		if err != nil {
-			log.Printf("Virtual cleanup %s dispatch: %v", id, err)
-			if _, updateErr := conn.Exec(`UPDATE virtual_cleanups SET status = 'failed', error = ? WHERE id = ? AND status = 'running'`, failure, id); updateErr != nil {
-				log.Printf("Virtual cleanup %s could not record dispatch failure: %v", id, updateErr)
-			}
-		}
-	}()
+	go runLocalVirtualCleanup(id, courseID, pages)
 	sendJobResponse(w, http.StatusAccepted, map[string]interface{}{"id": id, "status": "running", "progress": 0, "phase": "queued", "remainingSeconds": nil, "textCleaned": textCleaned}, "")
 }
 
-func VirtualCleanupCallback(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		JobID    string           `json:"jobId"`
-		Content  string           `json:"content"`
-		Error    string           `json:"error"`
-		Progress *cleanupProgress `json:"progress"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<20)).Decode(&input); err != nil {
-		sendJobResponse(w, 400, nil, "Invalid cleanup payload")
-		return
-	}
-	if handleCourseJobCleanupCallback(w, r, input.JobID, input.Content, input.Error, input.Progress) {
-		return
-	}
-	virtualCleanupMu.Lock()
-	defer virtualCleanupMu.Unlock()
+// runLocalVirtualCleanup cleans each page locally and replaces the stored pages
+// without ever contacting Tangereen.
+func runLocalVirtualCleanup(id string, courseID int, pages []models.VirtualPage) {
 	conn := models.ModelsRepo.DB.Conn
-	var hash, revision, status, title, source string
-	var owner uint
-	var courseID int
-	err := conn.QueryRow(`SELECT j.token_hash, j.revision, j.status, c.title, c.user_id, c.id, c.source FROM virtual_cleanups j JOIN courses c ON c.id = j.course_id WHERE j.id = ?`, input.JobID).
-		Scan(&hash, &revision, &status, &title, &owner, &courseID, &source)
-	provided := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if err != nil || subtle.ConstantTimeCompare([]byte(hash), []byte(cleanupHash(provided))) != 1 {
-		sendJobResponse(w, 401, nil, "Invalid cleanup callback credentials")
-		return
+	fail := func(err error) {
+		log.Printf("Virtual cleanup %s failed: %v", id, err)
+		if _, updateErr := conn.Exec(`UPDATE virtual_cleanups SET status='failed', phase='failed', error=?, remaining_seconds=NULL WHERE id=? AND status='running'`, err.Error(), id); updateErr != nil {
+			log.Printf("Virtual cleanup %s could not record failure: %v", id, updateErr)
+		}
 	}
-	if status != "running" {
-		sendJobResponse(w, 200, nil, "")
-		return
-	}
-	if p := input.Progress; p != nil {
-		if p.Phase != "cleaning" || p.CompletedChunks < 0 || p.TotalChunks < 0 || p.CompletedChunks > p.TotalChunks || p.TotalChunks > 1000000 ||
-			(p.RemainingSeconds != nil && (*p.RemainingSeconds < 0 || *p.RemainingSeconds > 31536000)) {
-			sendJobResponse(w, 400, nil, "Invalid cleanup progress")
+
+	var pdfCount *int
+	if err := conn.QueryRow(`SELECT pdf_page_count FROM virtuals WHERE course_id=?`, courseID).Scan(&pdfCount); err != nil {
+		if err != sql.ErrNoRows {
+			fail(err)
 			return
 		}
-		progress, phase := 0, "cleaning"
-		if p.TotalChunks > 0 {
-			progress = p.CompletedChunks * 95 / p.TotalChunks
+	}
+	chapters, err := models.LoadVirtualChapters(courseID)
+	if err != nil {
+		fail(err)
+		return
+	}
+	cleaned, err := models.CleanVirtualPages(pages, func(done, total int) {
+		progress := 0
+		if total > 0 {
+			progress = done * 95 / total
 		}
-		if p.CompletedChunks == p.TotalChunks {
+		phase := "cleaning"
+		if done == total {
 			progress, phase = 95, "finalizing"
 		}
-		if _, err := conn.Exec(`UPDATE virtual_cleanups SET phase = CASE WHEN progress > ? THEN phase ELSE ? END, remaining_seconds = CASE WHEN progress > ? THEN remaining_seconds ELSE ? END, progress = GREATEST(progress, ?) WHERE id = ? AND status = 'running'`, progress, phase, progress, p.RemainingSeconds, progress, input.JobID); err != nil {
-			sendJobResponse(w, 500, nil, "Could not save cleanup progress")
-			return
+		if _, err := conn.Exec(`UPDATE virtual_cleanups SET progress=GREATEST(progress, ?), phase=? WHERE id=? AND status='running'`, progress, phase, id); err != nil {
+			log.Printf("Virtual cleanup %s could not save progress: %v", id, err)
 		}
-		sendJobResponse(w, 200, nil, "")
+	})
+	if err != nil {
+		fail(err)
 		return
 	}
-	research := models.Research{Title: title, UserID: owner}
-	content, contentErr := research.ReadContent()
-	bibliography, bibErr := research.ReadBibliography()
-	failure := ""
-	switch {
-	case input.Error != "":
-		failure = "Tangereen could not clean up this Virtual. Please try again."
-	case !models.IsVirtualSource(source):
-		failure = "This item is no longer a Virtual."
-	case contentErr != nil || bibErr != nil:
-		failure = "Could not read current Virtual content."
-	case models.ContentRevision(content, bibliography) != revision:
-		failure = "This Virtual changed during cleanup. Your newer content was preserved."
-	default:
-		if err := research.ReplaceVirtualContent(input.JobID, input.Content); err != nil {
-			log.Printf("Virtual cleanup %s replacement: %v", input.JobID, err)
-			failure = "Could not safely replace Virtual content. The original was retained or backed up."
-		}
-	}
-	status = "completed"
-	if failure != "" {
-		status = "failed"
-	}
-	// Revisions invalidate old checkpoints automatically; remove them as well.
-	if status == "completed" {
-		conn.Exec(`DELETE FROM virtual_checkpoints WHERE course_id = ?`, courseID)
-	}
-	if _, err := conn.Exec(`UPDATE virtual_cleanups SET status = ?, error = ?, phase = ?, progress = CASE WHEN ? = 'completed' THEN 100 ELSE progress END, remaining_seconds = NULL WHERE id = ?`, status, failure, status, status, input.JobID); err != nil {
-		sendJobResponse(w, 500, nil, "Could not record cleanup result")
+	newContent := models.AssembleVirtualContent(cleaned)
+	if strings.TrimSpace(newContent) == "" {
+		fail(fmt.Errorf("cleanup returned empty content"))
 		return
 	}
-	sendJobResponse(w, 200, map[string]string{"status": status}, "")
+	if err := models.SaveVirtualPages(courseID, cleaned, chapters, pdfCount, models.ContentRevision(newContent, "")); err != nil {
+		fail(err)
+		return
+	}
+	if err := models.MarkVirtualCleaned(courseID, true); err != nil {
+		fail(err)
+		return
+	}
+	// Cleaned content invalidates any previous word-index checkpoint.
+	if _, err := conn.Exec(`DELETE FROM virtual_checkpoints WHERE course_id=?`, courseID); err != nil {
+		log.Printf("Virtual cleanup %s could not reset checkpoints: %v", id, err)
+	}
+	if _, err := conn.Exec(`UPDATE virtual_cleanups SET status='completed', phase='completed', progress=100, error='', remaining_seconds=NULL WHERE id=? AND status='running'`, id); err != nil {
+		log.Printf("Virtual cleanup %s could not record completion: %v", id, err)
+	}
+}
+
+// VirtualCleanupCallback acknowledges any lingering external cleanup callback.
+// Cleanup is now performed locally by runLocalVirtualCleanup, so no content is
+// accepted from this endpoint.
+func VirtualCleanupCallback(w http.ResponseWriter, r *http.Request) {
+	sendJobResponse(w, 200, nil, "")
 }

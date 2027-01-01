@@ -171,18 +171,17 @@ func (r *Research) ExtractPDFSource(data []byte, progress func(phase, detail str
 
 	addPageHeadings := headingCount < 2 && numPages > 1
 	var out strings.Builder
+	pageContents := make([]string, 0, numPages)
 	for pageIndex, page := range pages {
-		if len(page.Lines) == 0 {
-			continue
-		}
+		var pageOut strings.Builder
 		if addPageHeadings {
-			out.WriteString(fmt.Sprintf("## PDF page %d\n\n", pageIndex+1))
+			pageOut.WriteString(fmt.Sprintf("## PDF page %d\n\n", pageIndex+1))
 		}
 		var paragraph strings.Builder
 		flush := func() {
 			if paragraph.Len() > 0 {
-				out.WriteString(strings.TrimSpace(paragraph.String()))
-				out.WriteString("\n\n")
+				pageOut.WriteString(strings.TrimSpace(paragraph.String()))
+				pageOut.WriteString("\n\n")
 				paragraph.Reset()
 			}
 		}
@@ -196,7 +195,7 @@ func (r *Research) ExtractPDFSource(data []byte, progress func(phase, detail str
 				flush()
 				headingText := pdfMarkdownHeading.ReplaceAllString(text, "")
 				// Do not create duplicate Markdown headings if the source already has one.
-				out.WriteString(strings.Repeat("#", level) + " " + headingText + "\n\n")
+				pageOut.WriteString(strings.Repeat("#", level) + " " + headingText + "\n\n")
 				previous = pdfImportLine{}
 				continue
 			}
@@ -217,8 +216,18 @@ func (r *Research) ExtractPDFSource(data []byte, progress func(phase, detail str
 			previous = line
 		}
 		flush()
+		pageContent := strings.TrimSpace(pageOut.String())
+		pageContents = append(pageContents, pageContent)
+		if pageContent != "" {
+			if out.Len() > 0 {
+				out.WriteString("\n\n")
+			}
+			out.WriteString(pageContent)
+		}
 	}
 	content := strings.TrimSpace(out.String())
+	r.SourcePages = pageContents
+	r.SourcePDFPageCount = numPages
 	if content == "" {
 		return fmt.Errorf("no readable text could be assembled from the PDF")
 	}

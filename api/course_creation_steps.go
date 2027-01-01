@@ -21,16 +21,19 @@ type creationStep struct {
 }
 
 type courseCreationCheckpoint struct {
-	Steps             map[string]creationStep     `json:"steps"`
-	Title             string                      `json:"title,omitempty"`
-	SourceContent     string                      `json:"sourceContent,omitempty"`
-	SourceAuthor      string                      `json:"sourceAuthor,omitempty"`
-	CleanContent      string                      `json:"cleanContent,omitempty"`
-	TranslatedContent string                      `json:"translatedContent,omitempty"`
-	WebImages         []models.WebImageCheckpoint `json:"webImages,omitempty"`
-	SourceImages      []models.SourceImage        `json:"sourceImages,omitempty"`
-	Chapters          []string                    `json:"chapters,omitempty"`
-	NeedsReview       bool                        `json:"needsReview,omitempty"`
+	Steps              map[string]creationStep     `json:"steps"`
+	Title              string                      `json:"title,omitempty"`
+	SourceContent      string                      `json:"sourceContent,omitempty"`
+	SourceAuthor       string                      `json:"sourceAuthor,omitempty"`
+	SourcePages        []string                    `json:"sourcePages,omitempty"`
+	SourcePDFPageCount int                         `json:"sourcePDFPageCount,omitempty"`
+	CleanContent       string                      `json:"cleanContent,omitempty"`
+	CleanPages         []string                    `json:"cleanPages,omitempty"`
+	TranslatedContent  string                      `json:"translatedContent,omitempty"`
+	WebImages          []models.WebImageCheckpoint `json:"webImages,omitempty"`
+	SourceImages       []models.SourceImage        `json:"sourceImages,omitempty"`
+	Chapters           []string                    `json:"chapters,omitempty"`
+	NeedsReview        bool                        `json:"needsReview,omitempty"`
 }
 
 func CourseCreationReviewHandler(w http.ResponseWriter, r *http.Request) {
@@ -186,6 +189,7 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 			research.Title = "Imported Lesson"
 		}
 		cp.Title, cp.SourceContent, cp.SourceAuthor, cp.WebImages = research.Title, research.SourceContent, research.SourceAuthor, research.WebImageCheckpoint()
+		cp.SourcePages, cp.SourcePDFPageCount = research.SourcePages, research.SourcePDFPageCount
 		return nil
 	})
 	if input.Source == "ai" && cp.Title == "" {
@@ -261,17 +265,43 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 		})
 	}
 	research.SourceContent, research.SourceImages = cp.SourceContent, cp.SourceImages
+	research.SourcePages, research.SourcePDFPageCount = cp.SourcePages, cp.SourcePDFPageCount
 	imagesReady := input.Source != "web" || cp.Steps["source_images"].Status == "succeeded"
 	clean := !input.CleanText || step("clean", "Cleaning extracted text", extracted && imagesReady, func() error {
-		text, err := cleanCourseJobText(research.Title, cp.SourceContent, progress)
-		if err != nil {
-			return err
+		// PDFs clean page by page so the true page boundaries and per-page text
+		// volume are preserved for the e-book reader.
+		if input.Source == "doc" && len(cp.SourcePages) > 0 {
+			pages := make([]models.VirtualPage, 0, len(cp.SourcePages))
+			for i, content := range cp.SourcePages {
+				pages = append(pages, models.VirtualPage{PageNumber: i + 1, Content: content})
+			}
+			cleaned, err := models.CleanVirtualPages(pages, func(done, total int) {
+				progress("clean", fmt.Sprintf("Cleaning extracted text (%d of %d pages)", done, total))
+			})
+			if err != nil {
+				return err
+			}
+			cp.CleanPages = make([]string, len(cleaned))
+			for i, page := range cleaned {
+				cp.CleanPages[i] = page.Content
+			}
+			cp.CleanContent = strings.Join(cp.CleanPages, "\n\n")
+		} else {
+			text, err := models.CleanVirtualText(cp.SourceContent)
+			if err != nil {
+				return err
+			}
+			cp.CleanContent = text
 		}
-		cp.CleanContent = text
 		return nil
 	})
 	if input.CleanText && clean {
 		research.SourceContent = cp.CleanContent
+		if len(cp.CleanPages) > 0 {
+			research.SourcePages = cp.CleanPages
+		} else {
+			research.SourcePages = nil
+		}
 	}
 	translated := input.TranslateTo == "" || step("translate", "Translating source", extracted && imagesReady && clean, func() error {
 		if err := research.TranslateSource(input.TranslateTo, func(i, n int) { progress("translate", fmt.Sprintf("Translating (%d of %d)", i, n)) }); err != nil {
@@ -282,6 +312,9 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 	})
 	if input.TranslateTo != "" && translated {
 		research.SourceContent, research.Language = cp.TranslatedContent, input.TranslateTo
+		// Translation reflows the text, so it no longer maps to PDF page
+		// boundaries; the e-book reader falls back to section-derived pages.
+		research.SourcePages, research.SourcePDFPageCount = nil, 0
 		step("language", "Saving translation language", reserved, func() error {
 			_, err := db.Exec(`UPDATE courses SET language=? WHERE creation_job_id=?`, input.TranslateTo, id)
 			return err
@@ -325,6 +358,9 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 			if !exists {
 				return fmt.Errorf("could not find the imported Virtual to record cleanup")
 			}
+		}
+		if _, err := db.Exec(`UPDATE virtuals v JOIN courses c ON c.id=v.course_id SET v.text_cleaned=TRUE WHERE c.creation_job_id=? AND c.user_id=?`, id, userID); err != nil {
+			return err
 		}
 		return nil
 	}

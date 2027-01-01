@@ -27,6 +27,7 @@ import {
   API_POST_CHAPTER_IMAGE,
   API_GET_READING_PROGRESS,
   API_VIRTUAL_CHECKPOINT,
+  API_VIRTUAL_PAGES,
   API_POST_READING_PROGRESS,
   API_GET_SUBJECTS,
   API_GET_COURSE_SUBJECTS,
@@ -290,10 +291,6 @@ export const LearnView = () => {
   const [courseLanguage, setCourseLanguage] = useState("");
   const [materialType, setMaterialType] = useState("");
   const [author, setAuthor] = useState("");
-  // declared chapter titles and whether the lesson was imported from a source;
-  // imported lessons use the titles to split chapters (see splitChapters)
-  const [chapterTitles, setChapterTitles] = useState(null);
-  const [isImportedLesson, setIsImportedLesson] = useState(false);
   const [source, setSource] = useState("");
   const [revision, setRevision] = useState("");
   const [checkpoint, setCheckpoint] = useState(null);
@@ -353,10 +350,26 @@ export const LearnView = () => {
   const [editingHighlight, setEditingHighlight] = useState(null);
   const [viewingNote, setViewingNote] = useState(null);
   const chapterRefs = useRef([]);
+  // Page-based e-book state for Virtuals.
+  const [virtualPages, setVirtualPages] = useState([]);
+  const [virtualChapters, setVirtualChapters] = useState([]);
+  const [virtualPageCount, setVirtualPageCount] = useState(0);
+  const [virtualPDFPageCount, setVirtualPDFPageCount] = useState(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageRefs = useRef([]);
 
   const topic = routeTopic || "";
   const isAuthenticated = state.isAuthenticated;
-  const isVirtual = isVirtualSource(source) || (!source && isImportedLesson);
+  const isVirtual = isVirtualSource(source);
+
+  // Returns the table-of-contents title that owns a stored page number.
+  const chapterTitleForPage = (pageNumber) => {
+    const chapter = virtualChapters.find(
+      (entry) => pageNumber >= entry.startPage && pageNumber <= entry.endPage,
+    );
+    return chapter ? chapter.title : `Page ${pageNumber}`;
+  };
+  const isPageReader = isVirtual && virtualPages.length > 0;
 
   useEffect(() => {
     setTouchHighlightId(null);
@@ -424,7 +437,7 @@ export const LearnView = () => {
   const cleanupDescription = startingCleanup
     ? "Starting…"
     : cleanupJob?.phase === "queued"
-      ? "Waiting for Tangereen…"
+      ? "Preparing cleanup…"
       : cleanupJob?.phase === "finalizing"
         ? "Saving cleaned content…"
         : `${cleanupProgress}% complete · ${cleanupTimeLeft}`;
@@ -473,9 +486,24 @@ export const LearnView = () => {
             setContent(updated.data.content || "");
             setBibliography(updated.data.bibliography || "");
             setRevision(updated.data.revision || "");
-            setChapterTitles(updated.data.chapters || null);
             setCheckpoint(null);
             setSelectedCheckpoint(null);
+            try {
+              const pagesResponse = await fetch(
+                `${API_VIRTUAL_PAGES}?topic=${encodeURIComponent(topic)}`,
+                { headers: authHeaders(), signal: controller.signal },
+              );
+              const pagesData = await pagesResponse.json();
+              if (pagesResponse.ok && pagesData.success && pagesData.data) {
+                setVirtualPages(pagesData.data.pages || []);
+                setVirtualChapters(pagesData.data.chapters || []);
+                setVirtualPageCount(pagesData.data.pageCount || 0);
+                setVirtualPDFPageCount(pagesData.data.pdfPageCount ?? null);
+                setCurrentPage(1);
+              }
+            } catch {
+              // A transient pages refresh must not hide the success toast.
+            }
             showToast({
               type: "success",
               message: "Virtual cleaned up. Your reading checkpoint was reset.",
@@ -528,7 +556,7 @@ export const LearnView = () => {
       showToast({
         type: "success",
         message:
-          "Cleanup started in Tangereen. You can leave this page while it runs.",
+          "Cleanup started. You can leave this page while it runs.",
       });
     } catch (error) {
       showToast({ type: "danger", message: error.message });
@@ -821,10 +849,7 @@ export const LearnView = () => {
     [highlights, userHighlights],
   );
 
-  const { intro, chapters } = useMemo(
-    () => splitChapters(content, isImportedLesson ? chapterTitles : null),
-    [content, isImportedLesson, chapterTitles],
-  );
+  const { intro, chapters } = useMemo(() => splitChapters(content), [content]);
   const renderedIntro = useMemo(
     () => renderMarkdownWithHighlights(intro),
     [intro, renderMarkdownWithHighlights],
@@ -1042,9 +1067,14 @@ export const LearnView = () => {
       setBibliography("");
       setRevision("");
       setSource("");
-      setIsImportedLesson(false);
       setReadChapters(new Set());
       setHighlights([]);
+      setVirtualPages([]);
+      setVirtualChapters([]);
+      setVirtualPageCount(0);
+      setVirtualPDFPageCount(null);
+      setCurrentPage(1);
+      pageRefs.current = [];
       const session = {
         topic: routeTopic,
         confirmed: [],
@@ -1054,7 +1084,7 @@ export const LearnView = () => {
       };
       highlightSession.current = session;
       try {
-        const [topicRes, progressRes, subjectsRes, courseSubjectsRes] =
+        const [topicRes, progressRes, subjectsRes, courseSubjectsRes, pagesRes] =
           await Promise.all([
             fetch(`${API_GET_TOPIC}?name=${encodeURIComponent(routeTopic)}`, {
               signal: controller.signal,
@@ -1072,11 +1102,16 @@ export const LearnView = () => {
               `${API_GET_COURSE_SUBJECTS}?course=${encodeURIComponent(routeTopic)}`,
               { signal: controller.signal, headers: authHeaders() },
             ),
+            fetch(
+              `${API_VIRTUAL_PAGES}?topic=${encodeURIComponent(routeTopic)}`,
+              { signal: controller.signal, headers: authHeaders() },
+            ),
           ]);
         const topicResult = await topicRes.json();
         const progressResult = await progressRes.json();
         const subjectsResult = await subjectsRes.json();
         const courseSubjectsResult = await courseSubjectsRes.json();
+        const pagesResult = await pagesRes.json();
 
         if (!topicRes.ok || !topicResult.success || !topicResult.data) {
           throw new Error(
@@ -1096,10 +1131,15 @@ export const LearnView = () => {
           setAuthor(topicResult.data?.author || "");
           setShareToken(topicResult.data?.shareToken || "");
           setRole(topicResult.data?.role || "owner");
-          setChapterTitles(topicResult.data?.chapters || null);
-          setIsImportedLesson(!!topicResult.data?.imported);
           setSource(topicResult.data?.source || "");
           setRevision(topicResult.data?.revision || "");
+          if (pagesRes.ok && pagesResult.success && pagesResult.data) {
+            setVirtualPages(pagesResult.data.pages || []);
+            setVirtualChapters(pagesResult.data.chapters || []);
+            setVirtualPageCount(pagesResult.data.pageCount || 0);
+            setVirtualPDFPageCount(pagesResult.data.pdfPageCount ?? null);
+            setCurrentPage(1);
+          }
 		  if (topicResult.data?.reviewRequired) {
 		    setCreationReview({ id: topicResult.data.databaseId });
 		    loadedTopic.current = routeTopic;
@@ -1573,6 +1613,15 @@ export const LearnView = () => {
     closeLearnMenu();
   };
 
+  const scrollToPage = (pageNumber) => {
+    const element = pageRefs.current[pageNumber];
+    if (element) {
+      element.scrollIntoView({ behavior: "auto", block: "start" });
+      setCurrentPage(pageNumber);
+    }
+    closeLearnMenu();
+  };
+
   // Enables the public share link for this lesson and copies it to the
   // clipboard. Sharing an already shared lesson copies the existing link.
   const shareCourse = async () => {
@@ -1644,6 +1693,9 @@ export const LearnView = () => {
         `,
       )
       .join("");
+    const bodyHtml = isPageReader
+      ? virtualPages.map((page) => marked.parse(page.content)).join("")
+      : `${introHtml}${chaptersHtml}`;
     const html = `
       <html>
         <head>
@@ -1670,7 +1722,7 @@ export const LearnView = () => {
         <body>
           <h1>${topic}</h1>
           ${cover}
-          <div class="research-content">${introHtml}${chaptersHtml}${bibliography ? `<h2>Bibliography</h2>${marked.parse(bibliography)}` : ""}</div>
+          <div class="research-content">${bodyHtml}${bibliography ? `<h2>Bibliography</h2>${marked.parse(bibliography)}` : ""}</div>
         </body>
       </html>
     `.replace(/src="\/data\//g, `src="${backendOrigin}/data/`);
@@ -1759,6 +1811,11 @@ export const LearnView = () => {
     let node = range.commonAncestorContainer;
     if (node.nodeType === Node.TEXT_NODE) {
       node = node.parentElement;
+    }
+    const pageSection = node.closest("section[data-page-number]");
+    if (pageSection) {
+      const pageNumber = Number(pageSection.dataset.pageNumber);
+      return chapterTitleForPage(pageNumber);
     }
     const section = node.closest("section[data-chapter-index]");
     if (!section) return "";
@@ -1896,6 +1953,69 @@ export const LearnView = () => {
             />
           </div>
 
+          {isPageReader ? (
+            <>
+              <div className='mb-6 flex items-center justify-between gap-3 rounded-xl border border-dr-border bg-dr-surface px-4 py-3'>
+                <button
+                  type='button'
+                  onClick={() => scrollToPage(Math.max(1, currentPage - 1))}
+                  disabled={currentPage <= 1}
+                  className='flex items-center gap-1 rounded-lg border border-dr-border px-3 py-1.5 text-sm font-semibold text-dr-text disabled:opacity-40'
+                >
+                  <ion-icon name='arrow-back-outline' />
+                  <span>Prev</span>
+                </button>
+                <span className='text-sm font-semibold text-dr-text-muted'>
+                  Page {currentPage} of {virtualPageCount}
+                  {virtualPDFPageCount
+                    ? ` · ${virtualPDFPageCount} PDF pages`
+                    : ""}
+                </span>
+                <button
+                  type='button'
+                  onClick={() =>
+                    scrollToPage(Math.min(virtualPageCount, currentPage + 1))
+                  }
+                  disabled={currentPage >= virtualPageCount}
+                  className='flex items-center gap-1 rounded-lg border border-dr-border px-3 py-1.5 text-sm font-semibold text-dr-text disabled:opacity-40'
+                >
+                  <span>Next</span>
+                  <ion-icon name='arrow-forward-outline' />
+                </button>
+              </div>
+
+              {virtualPages.map((page) => {
+                const startsChapter = virtualChapters.some(
+                  (entry) => entry.startPage === page.pageNumber,
+                );
+                const pageHtml = renderMarkdownWithHighlights(
+                  page.content,
+                  chapterTitleForPage(page.pageNumber),
+                );
+                return (
+                  <section
+                    key={page.pageNumber}
+                    data-page-number={page.pageNumber}
+                    ref={(element) => {
+                      pageRefs.current[page.pageNumber] = element;
+                    }}
+                    className='mt-8 scroll-mt-6 border-t border-dr-border/60 pt-6'
+                  >
+                    {startsChapter && (
+                      <ReadingHeading
+                        title={chapterTitleForPage(page.pageNumber)}
+                      />
+                    )}
+                    <div className='mb-2 text-xs font-semibold uppercase tracking-wide text-dr-text-muted'>
+                      Page {page.pageNumber}
+                    </div>
+                    <ReadingMarkdown html={pageHtml} />
+                  </section>
+                );
+              })}
+            </>
+          ) : (
+            <>
           {intro && <ReadingMarkdown html={renderedIntro} />}
 
           {chapters.map((chapter, chapterIndex) => {
@@ -1958,6 +2078,8 @@ export const LearnView = () => {
               </section>
             );
           })}
+            </>
+          )}
           {role === "owner" && !isVicarious && courseDatabaseId && <GardenBacklinks type='lesson' nativeId={courseDatabaseId} />}
           {bibliography && (
             <section className='mt-8'>
@@ -2189,9 +2311,20 @@ export const LearnView = () => {
         <CourseNavigation
           key={routeTopic}
           virtual={isVirtual}
-          chapters={chapters}
+          chapters={
+            isPageReader
+              ? virtualChapters.map((entry) => ({ title: entry.title }))
+              : chapters
+          }
           readChapters={readChapters}
-          onChapterClick={scrollToChapter}
+          onChapterClick={
+            isPageReader
+              ? (index) => {
+                  const entry = virtualChapters[index];
+                  if (entry) scrollToPage(entry.startPage);
+                }
+              : scrollToChapter
+          }
           isOpen={isChaptersOpen}
           onToggle={() => setIsChaptersOpen((open) => !open)}
           completion={routeTopic}
@@ -2263,8 +2396,17 @@ export const LearnView = () => {
                       if (
                         !narrationSubmitting.current &&
                         observedNarration.current?.status !== "running"
-                      )
+                      ) {
+                        if (cleanupJob?.textCleaned !== true) {
+                          showToast({
+                            type: "danger",
+                            message:
+                              "Clean up this Virtual first before narrating.",
+                          });
+                          return;
+                        }
                         setShowNarrationSettings(true);
+                      }
                     },
                     disabled:
                       !narrationStatusLoaded ||
