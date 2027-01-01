@@ -8,8 +8,9 @@ const SAVE_DEBOUNCE_MS = 3000;
 
 // A string input keeps the custom ds/Input component in play while `inputMode`
 // brings up the numeric keypad on mobile instead of the full keyboard. The page
-// is shown as a read-only "a / b" label until it is clicked, then edited inline
-// and saved automatically after a short debounce.
+// is shown as a read-only plain-text "a / b" label until it is clicked, then
+// edited inline. Editing closes when the field loses focus or when the value is
+// saved automatically after a short debounce.
 export function BookProgressEditor({ currentPage, totalPages, onChange }) {
   const { showToast } = useAppContext();
   const total = Number(totalPages) > 0 ? Math.min(Number(totalPages), MAX_PAGE) : null;
@@ -94,6 +95,14 @@ export function BookProgressEditor({ currentPage, totalPages, onChange }) {
     timer.current = setTimeout(() => commitRef.current(next), SAVE_DEBOUNCE_MS);
   };
 
+  // Leaving the field closes it back to the read-only label, saving the value
+  // immediately instead of waiting out the debounce.
+  const handleBlur = () => {
+    if (saving) return;
+    clearTimeout(timer.current);
+    commitRef.current(value);
+  };
+
   const startEdit = () => {
     if (editing || saving) return;
     setEditing(true);
@@ -134,6 +143,7 @@ export function BookProgressEditor({ currentPage, totalPages, onChange }) {
                 maxLength={7}
                 value={value}
                 onChange={handleChange}
+                onBlur={handleBlur}
                 disabled={saving}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
@@ -157,7 +167,7 @@ export function BookProgressEditor({ currentPage, totalPages, onChange }) {
                 onClick={startEdit}
                 aria-label={`Reading progress ${current} of ${total ?? "unknown"} pages. Click to edit`}
                 title='Edit current page'
-                className='w-full rounded-xl border border-dr-border bg-dr-surface px-4 py-3 text-center tabular-nums text-dr-text outline-none transition-colors hover:border-dr-accent hover:text-dr-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dr-accent'
+                className='w-full text-center tabular-nums text-dr-text outline-none transition-colors hover:text-dr-accent focus-visible:underline focus-visible:underline-offset-4 focus-visible:text-dr-accent'
               >
                 {label}
               </button>
