@@ -67,6 +67,7 @@ const router = createBrowserRouter(
         <Route path={`${ROUTE_LEARN}/:topic/assets/:asset`} element={<LessonAssetView />} />
         <Route path={`${ROUTE_VIRTUAL_READER}/:topic/assets/:asset`} element={<LessonAssetView virtual />} />
         <Route path={`${ROUTE_LIBRARY}/:bookName/reading`} element={<BookReadingView />} />
+        <Route path={`${ROUTE_VIRTUAL_READER}/:topic`} element={<LearnView />} />
         <Route element={<MainLayout />} errorElement={<></>}>
           <Route path={ROUTE_HOME} element={<HomeView />} />
           <Route path={ROUTE_COURSES} element={<CoursesView key='courses' />} />
@@ -88,7 +89,6 @@ const router = createBrowserRouter(
           <Route path={ROUTE_USERS_ME} element={<MeView />} />
           <Route path={ROUTE_USERS} element={<UsersView />} />
           <Route path={`${ROUTE_LEARN}/:topic`} element={<LearnView />} />
-          <Route path={`${ROUTE_VIRTUAL_READER}/:topic`} element={<LearnView />} />
         </Route>
       </Route>
 

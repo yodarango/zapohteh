@@ -398,6 +398,9 @@ export const LearnView = () => {
   const topic = routeTopic || "";
   const isAuthenticated = state.isAuthenticated;
   const isVirtual = isVirtualSource(source);
+  // The Virtual reader lives outside the dashboard chrome (no sidebar/topbar), so
+  // detect it from the route rather than from the not-yet-loaded source field.
+  const isVirtualReaderPage = pathname.startsWith(`${ROUTE_VIRTUAL_READER}/`);
 
   // Returns the table-of-contents title that owns a stored page number.
   const chapterTitleForPage = (pageNumber) => {
@@ -1818,6 +1821,81 @@ export const LearnView = () => {
     progress,
     pathname,
   ]);
+
+  if (isVirtualReaderPage) {
+    const readerVars = readerThemeVars(readerPrefs);
+    const backToVirtuals = (
+      <button
+        type='button'
+        onClick={() => navigate(ROUTE_VIRTUALS)}
+        className='mt-1 rounded-lg px-4 py-2 text-sm font-semibold transition-opacity hover:opacity-80'
+        style={{ color: "var(--vr-accent)", border: "1px solid var(--vr-border)" }}
+      >
+        Back to Virtuals
+      </button>
+    );
+
+    if (loading) {
+      return (
+        <div
+          className='virtual-reader fixed inset-0 flex items-center justify-center'
+          style={readerVars}
+          role='status'
+          aria-live='polite'
+        >
+          <div className='flex flex-col items-center gap-4'>
+            <span
+              aria-hidden='true'
+              className='block h-10 w-10 animate-spin rounded-full border-2'
+              style={{ borderColor: "var(--vr-muted)", borderTopColor: "transparent" }}
+            />
+            <span className='text-sm font-medium' style={{ color: "var(--vr-muted)" }}>
+              Loading…
+            </span>
+          </div>
+        </div>
+      );
+    }
+
+    if (lessonError) {
+      return (
+        <div
+          className='virtual-reader fixed inset-0 flex items-center justify-center px-6'
+          style={readerVars}
+          role='alert'
+        >
+          <div className='flex max-w-md flex-col items-center gap-4 text-center'>
+            <h1 className='text-xl font-bold' style={{ color: "var(--vr-text)" }}>
+              Unable to load Virtual
+            </h1>
+            <p className='text-sm' style={{ color: "var(--vr-muted)" }}>
+              {lessonError}
+            </p>
+            {backToVirtuals}
+          </div>
+        </div>
+      );
+    }
+
+    if (isVirtual && !isPageReader) {
+      return (
+        <div
+          className='virtual-reader fixed inset-0 flex items-center justify-center px-6'
+          style={readerVars}
+        >
+          <div className='flex max-w-md flex-col items-center gap-4 text-center'>
+            <h1 className='text-xl font-bold' style={{ color: "var(--vr-text)" }}>
+              Content not available
+            </h1>
+            <p className='text-sm' style={{ color: "var(--vr-muted)" }}>
+              This Virtual uses an older format that the reader no longer supports.
+            </p>
+            {backToVirtuals}
+          </div>
+        </div>
+      );
+    }
+  }
 
   if (loading) {
     return (
