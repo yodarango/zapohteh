@@ -18,6 +18,8 @@ import (
 type creationStep struct {
 	Status string `json:"status"`
 	Error  string `json:"error,omitempty"`
+	Done   int    `json:"done,omitempty"`
+	Total  int    `json:"total,omitempty"`
 }
 
 type courseCreationCheckpoint struct {
@@ -277,6 +279,8 @@ func runCourseJob(id int64, userID uint, input courseJobInput, uploadPath string
 			}
 			cleaned, err := models.CleanVirtualPages(pages, func(done, total int) {
 				progress("clean", fmt.Sprintf("Cleaning extracted text (%d of %d pages)", done, total))
+				cp.Steps["clean"] = creationStep{Status: "running", Done: done, Total: total}
+				_ = save()
 			})
 			if err != nil {
 				return err

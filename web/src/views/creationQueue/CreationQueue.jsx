@@ -116,7 +116,10 @@ function StepRow({ name, step, index, busy, onRetry }) {
   return <li className='min-w-0'>
     <div className='flex min-w-0 items-start gap-2'>
       {circle}
-      <span className='min-w-0 flex-1 break-words text-base leading-6 text-dr-text'>{stepLabel(name)}</span>
+      <span className='min-w-0 flex-1 break-words text-base leading-6 text-dr-text'>
+        {stepLabel(name)}
+        {step.status === "running" && step.total > 0 && <span className='opacity-60'> ({step.done || 0}/{step.total})</span>}
+      </span>
       {failed && onRetry && <button type='button' disabled={busy} onClick={onRetry} aria-label='Retry step' title='Retry step' className='flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-dr-accent transition-colors hover:bg-dr-accent-light disabled:opacity-50'><ion-icon name='refresh-outline' className='text-base' aria-hidden='true' /></button>}
     </div>
     {failed && step.error && <p className='ml-4 mt-1 break-words text-base leading-6 text-dr-danger'>{step.error}</p>}
