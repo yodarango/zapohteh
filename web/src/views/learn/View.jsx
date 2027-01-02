@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types */
-import { memo, useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { memo, useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect } from "react";
 import {
   useParams,
   useNavigate,
@@ -27,6 +27,7 @@ import {
   API_GET_READING_PROGRESS,
   API_VIRTUAL_CHECKPOINT,
   API_VIRTUAL_PAGES,
+  API_VIRTUAL_READING_POSITION,
   API_POST_READING_PROGRESS,
   API_GET_SUBJECTS,
   API_GET_COURSE_SUBJECTS,
@@ -66,6 +67,9 @@ import { ReaderSettings } from "./reader/ReaderSettings";
 import { loadReaderSettings, readerThemeVars } from "./reader/readerPrefs";
 import { authHeaders } from "@utils";
 import { useAppContext } from "@views/context/appContextProvider";
+
+// Number of stored pages fetched at a time for the paged Virtual reader.
+const PAGE_SIZE = 50;
 
 // turns a chapter title into a DOM id that can be used as an anchor target
 const chapterSlug = (title) =>
@@ -372,6 +376,13 @@ export const LearnView = () => {
   const [virtualPDFPageCount, setVirtualPDFPageCount] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const pageRefs = useRef([]);
+  // Windowed loading state: only PAGE_SIZE pages are mounted at once and the
+  // window grows as the reader approaches either edge.
+  const windowStartRef = useRef(1);
+  const pendingScrollAdjustRef = useRef(0);
+  const pendingJumpRef = useRef(null);
+  const pageLoadBusyRef = useRef(false);
+  const pagesTopicRef = useRef(null);
 
   // Immersive reader preferences (persisted) and UI state for Virtuals.
   const [readerPrefs, setReaderPrefs] = useState(loadReaderSettings);
@@ -416,36 +427,160 @@ export const LearnView = () => {
     searchCleanupRef.current = null;
   }, [routeTopic]);
 
-  // Turn to a specific page in the horizontal paged reader.
-  const goToPage = useCallback(
-    (pageNumber) => {
-      const total = virtualPages.length || 1;
-      const target = Math.max(1, Math.min(total, pageNumber));
-      const scroller = readingRef.current;
-      const element = pageRefs.current[target];
-      if (element) element.scrollTop = 0;
-      if (scroller && element) {
-        scroller.scrollTo({ left: element.offsetLeft, behavior: "smooth" });
+  // Fetch one window of pages. mode "append" grows the end of the loaded window,
+  // "prepend" grows the beginning (adjusting scroll so the visible page stays
+  // put), and "replace" swaps the window (used for resume and jumps).
+  const fetchWindow = useCallback(
+    async (offset, { mode = "append", jumpToPage = null, signal = null } = {}) => {
+      if (pageLoadBusyRef.current) return;
+      pageLoadBusyRef.current = true;
+      try {
+        const response = await fetch(
+          `${API_VIRTUAL_PAGES}?topic=${encodeURIComponent(routeTopic)}&offset=${offset}&limit=${PAGE_SIZE}`,
+          { headers: authHeaders(), signal },
+        );
+        const result = await response.json();
+        if (pagesTopicRef.current !== routeTopic) return;
+        if (!response.ok || !result.success || !result.data) {
+          throw new Error(result.error || "Could not load pages");
+        }
+        const incoming = result.data.pages || [];
+        if (mode === "replace") {
+          if (incoming.length) windowStartRef.current = incoming[0].pageNumber;
+          setVirtualPages(incoming);
+          if (jumpToPage) pendingJumpRef.current = jumpToPage;
+        } else if (mode === "prepend") {
+          if (!incoming.length) return;
+          const scroller = readingRef.current;
+          const width = scroller?.clientWidth || 1;
+          pendingScrollAdjustRef.current += incoming.length * width;
+          windowStartRef.current = incoming[0].pageNumber;
+          setVirtualPages((current) => [...incoming, ...current]);
+        } else {
+          setVirtualPages((current) => {
+            const seen = new Set(current.map((page) => page.pageNumber));
+            return [
+              ...current,
+              ...incoming.filter((page) => !seen.has(page.pageNumber)),
+            ];
+          });
+        }
+      } catch (error) {
+        if (error.name !== "AbortError")
+          showToast({ type: "danger", message: error.message });
+      } finally {
+        pageLoadBusyRef.current = false;
       }
-      setCurrentPage(target);
-      closeLearnMenu();
-      setReaderPanel(null);
     },
-    [virtualPages.length, closeLearnMenu],
+    [routeTopic, showToast],
   );
 
-  // Keep the current page in sync as the reader scrolls between pages.
+  // Turn to a specific (absolute) page, loading its window first if necessary.
+  const goToPage = useCallback(
+    (pageNumber) => {
+      const total = virtualPageCount || 1;
+      const target = Math.max(1, Math.min(total, pageNumber));
+      closeLearnMenu();
+      setReaderPanel(null);
+
+      const index = target - windowStartRef.current;
+      const scroller = readingRef.current;
+      const element = pageRefs.current[target];
+      if (index >= 0 && index < virtualPages.length && scroller && element) {
+        element.scrollTop = 0;
+        scroller.scrollTo({ left: element.offsetLeft, behavior: "smooth" });
+        setCurrentPage(target);
+        return;
+      }
+      const offset = Math.max(
+        0,
+        Math.floor((target - 1) / PAGE_SIZE) * PAGE_SIZE,
+      );
+      fetchWindow(offset, { mode: "replace", jumpToPage: target });
+    },
+    [virtualPageCount, virtualPages.length, closeLearnMenu, fetchWindow],
+  );
+
+  // Keep the current page in sync as the reader scrolls between pages. The
+  // loaded window may start after page one, so map the visual index back to an
+  // absolute page number.
   const handleReaderScroll = useCallback(() => {
     const scroller = readingRef.current;
     if (!scroller) return;
     const width = scroller.clientWidth || 1;
-    const total = virtualPages.length || 1;
+    const index = Math.max(1, Math.round(scroller.scrollLeft / width) + 1);
     const page = Math.max(
       1,
-      Math.min(total, Math.round(scroller.scrollLeft / width) + 1),
+      Math.min(virtualPageCount || 1, windowStartRef.current + index - 1),
     );
     setCurrentPage(page);
-  }, [virtualPages.length]);
+  }, [virtualPageCount]);
+
+  // Adjust horizontal scroll after prepending pages so the visible page stays put.
+  useLayoutEffect(() => {
+    const scroller = readingRef.current;
+    const delta = pendingScrollAdjustRef.current;
+    if (scroller && delta) {
+      scroller.scrollLeft += delta;
+      pendingScrollAdjustRef.current = 0;
+    }
+  });
+
+  // After a window swap (resume or TOC/search jump), land on the requested page.
+  useLayoutEffect(() => {
+    const target = pendingJumpRef.current;
+    if (!target || loading) return;
+    const scroller = readingRef.current;
+    const element = pageRefs.current[target];
+    if (!scroller || !element) return;
+    pendingJumpRef.current = null;
+    element.scrollTop = 0;
+    scroller.scrollLeft = element.offsetLeft;
+    setCurrentPage(target);
+  }, [virtualPages, loading]);
+
+  // Extend the loaded window as the reader approaches either edge.
+  useEffect(() => {
+    if (!isPageReader || loading) return;
+    const windowStart = windowStartRef.current;
+    const windowEnd = windowStart + virtualPages.length;
+    // Only extend when the reader is actually inside the loaded range.
+    if (currentPage < windowStart || currentPage >= windowEnd) return;
+    const hasMore = virtualPageCount > 0 && windowEnd <= virtualPageCount;
+    const hasEarlier = windowStart > 1;
+    if (hasMore && currentPage >= windowEnd - 2) {
+      fetchWindow(windowEnd - 1);
+    } else if (hasEarlier && currentPage <= windowStart + 1) {
+      fetchWindow(Math.max(0, windowStart - 1 - PAGE_SIZE), {
+        mode: "prepend",
+      });
+    }
+  }, [
+    isPageReader,
+    loading,
+    virtualPages.length,
+    virtualPageCount,
+    currentPage,
+    fetchWindow,
+  ]);
+
+  // Remember the last-read page so a later visit resumes where the reader left off.
+  useEffect(() => {
+    if (!isPageReader || isVicarious || !currentPage) return;
+    const timer = setTimeout(() => {
+      fetch(
+        `${API_VIRTUAL_READING_POSITION}?topic=${encodeURIComponent(topic)}`,
+        {
+          method: "PUT",
+          headers: { ...authHeaders(), "Content-Type": "application/json" },
+          body: JSON.stringify({ pageNumber: currentPage }),
+        },
+      ).catch(() => {
+        // A transient save failure must not interrupt reading.
+      });
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [isPageReader, isVicarious, currentPage, topic]);
 
   useEffect(() => {
     setTouchHighlightId(null);
@@ -566,7 +701,7 @@ export const LearnView = () => {
             setSelectedCheckpoint(null);
             try {
               const pagesResponse = await fetch(
-                `${API_VIRTUAL_PAGES}?topic=${encodeURIComponent(topic)}`,
+                `${API_VIRTUAL_PAGES}?topic=${encodeURIComponent(topic)}&offset=0&limit=${PAGE_SIZE}`,
                 { headers: authHeaders(), signal: controller.signal },
               );
               const pagesData = await pagesResponse.json();
@@ -575,6 +710,8 @@ export const LearnView = () => {
                 setVirtualChapters(pagesData.data.chapters || []);
                 setVirtualPageCount(pagesData.data.pageCount || 0);
                 setVirtualPDFPageCount(pagesData.data.pdfPageCount ?? null);
+                windowStartRef.current = 1;
+                pendingJumpRef.current = 1;
                 setCurrentPage(1);
               }
             } catch {
@@ -1260,6 +1397,11 @@ export const LearnView = () => {
       setVirtualPDFPageCount(null);
       setCurrentPage(1);
       pageRefs.current = [];
+      windowStartRef.current = 1;
+      pendingScrollAdjustRef.current = 0;
+      pendingJumpRef.current = null;
+      pageLoadBusyRef.current = false;
+      pagesTopicRef.current = routeTopic;
       const session = {
         topic: routeTopic,
         confirmed: [],
@@ -1288,7 +1430,7 @@ export const LearnView = () => {
               { signal: controller.signal, headers: authHeaders() },
             ),
             fetch(
-              `${API_VIRTUAL_PAGES}?topic=${encodeURIComponent(routeTopic)}`,
+              `${API_VIRTUAL_PAGES}?topic=${encodeURIComponent(routeTopic)}&offset=0&limit=${PAGE_SIZE}`,
               { signal: controller.signal, headers: authHeaders() },
             ),
           ]);
@@ -1320,11 +1462,32 @@ export const LearnView = () => {
           setSource(topicResult.data?.source || "");
           setRevision(topicResult.data?.revision || "");
           if (pagesRes.ok && pagesResult.success && pagesResult.data) {
-            setVirtualPages(pagesResult.data.pages || []);
-            setVirtualChapters(pagesResult.data.chapters || []);
-            setVirtualPageCount(pagesResult.data.pageCount || 0);
-            setVirtualPDFPageCount(pagesResult.data.pdfPageCount ?? null);
-            setCurrentPage(1);
+            const pageData = pagesResult.data;
+            setVirtualPages(pageData.pages || []);
+            setVirtualChapters(pageData.chapters || []);
+            setVirtualPageCount(pageData.pageCount || 0);
+            setVirtualPDFPageCount(pageData.pdfPageCount ?? null);
+            windowStartRef.current = 1;
+            const totalPages = pageData.pageCount || 0;
+            const resumePage = Math.max(
+              1,
+              Math.min(totalPages || 1, pageData.lastPage || 1),
+            );
+            if (resumePage <= (pageData.pages || []).length) {
+              setCurrentPage(resumePage);
+              pendingJumpRef.current = resumePage;
+            } else if (totalPages > 0) {
+              await fetchWindow(
+                Math.max(0, Math.floor((resumePage - 1) / PAGE_SIZE) * PAGE_SIZE),
+                {
+                  mode: "replace",
+                  jumpToPage: resumePage,
+                  signal: controller.signal,
+                },
+              );
+            } else {
+              setCurrentPage(1);
+            }
           }
 		  if (topicResult.data?.reviewRequired) {
 		    setCreationReview({ id: topicResult.data.databaseId });
@@ -1398,7 +1561,7 @@ export const LearnView = () => {
       }
     })();
     return () => controller.abort();
-  }, [routeTopic, showToast, isAuthenticated]);
+  }, [routeTopic, showToast, isAuthenticated, fetchWindow]);
 
   // When a course is reopened, scroll the reading pane to the first chapter that
   // still needs reading so the reader resumes where they left off.
@@ -2112,7 +2275,7 @@ export const LearnView = () => {
     if (!text) return;
 
     let word = null;
-    if (canCheckpoint && readingRef.current) {
+    if (canCheckpoint && readingRef.current && virtualPages.length >= virtualPageCount) {
       const words = indexVirtualWords(readingRef.current);
       const wordIndex = words.selectedWord(selection);
       if (wordIndex >= 0)

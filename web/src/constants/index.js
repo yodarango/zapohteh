@@ -45,6 +45,7 @@ export const API_POST_LEARN_FROM_SOURCE = API_BASE + "/learn-from-source";
 export const API_COURSE_JOBS = API_BASE + "/course-jobs";
 export const API_VIRTUAL_CHECKPOINT = API_BASE + "/virtual-checkpoint";
 export const API_VIRTUAL_PAGES = API_BASE + "/virtual-pages";
+export const API_VIRTUAL_READING_POSITION = API_BASE + "/virtual-reading-position";
 export const API_NOTIFICATIONS = API_BASE + "/notifications";
 export const API_GET_TOPIC = API_BASE + "/topic";
 export const API_GET_COURSES = API_BASE + "/courses";

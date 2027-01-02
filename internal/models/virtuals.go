@@ -113,3 +113,25 @@ func SaveVirtualCheckpoint(userID uint, courseID int, checkpoint VirtualCheckpoi
 	}
 	return tx.Commit()
 }
+
+// GetVirtualReadingPosition returns the saved 1-based page number for a Virtual,
+// or 0 when the user has not saved a position yet.
+func GetVirtualReadingPosition(userID uint, courseID int) (int, error) {
+	var page int
+	err := ModelsRepo.DB.Conn.QueryRow(`SELECT page_number FROM virtual_reading_positions WHERE user_id = ? AND course_id = ?`, userID, courseID).Scan(&page)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	return page, err
+}
+
+// SaveVirtualReadingPosition records the user's last-read page for a Virtual.
+func SaveVirtualReadingPosition(userID uint, courseID int, pageNumber int) error {
+	if pageNumber <= 0 {
+		return nil
+	}
+	_, err := ModelsRepo.DB.Conn.Exec(`INSERT INTO virtual_reading_positions (user_id, course_id, page_number)
+		VALUES (?, ?, ?)
+		ON DUPLICATE KEY UPDATE page_number = VALUES(page_number), updated_at = CURRENT_TIMESTAMP`, userID, courseID, pageNumber)
+	return err
+}

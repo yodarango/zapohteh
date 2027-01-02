@@ -31,6 +31,7 @@ type VirtualPageInfo struct {
 	PDFPageCount *int             `json:"pdfPageCount"`
 	TextCleaned  bool             `json:"textCleaned"`
 	Revision     string           `json:"revision"`
+	LastPage     int              `json:"lastPage"`
 	Pages        []VirtualPage    `json:"pages"`
 	Chapters     []VirtualChapter `json:"chapters"`
 }
@@ -58,6 +59,28 @@ func LoadVirtualPages(courseID int) ([]VirtualPage, error) {
 		return nil, fmt.Errorf("database is not available")
 	}
 	rows, err := ModelsRepo.DB.Conn.Query(`SELECT page_number, content, word_count, char_count FROM virtual_pages WHERE course_id=? ORDER BY page_number`, courseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var pages []VirtualPage
+	for rows.Next() {
+		var p VirtualPage
+		if err := rows.Scan(&p.PageNumber, &p.Content, &p.WordCount, &p.CharCount); err != nil {
+			return nil, err
+		}
+		pages = append(pages, p)
+	}
+	return pages, rows.Err()
+}
+
+// LoadVirtualPagesRange returns one contiguous window of pages ordered by page
+// number, starting at offset (0-based) and containing at most limit pages.
+func LoadVirtualPagesRange(courseID, offset, limit int) ([]VirtualPage, error) {
+	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
+		return nil, fmt.Errorf("database is not available")
+	}
+	rows, err := ModelsRepo.DB.Conn.Query(`SELECT page_number, content, word_count, char_count FROM virtual_pages WHERE course_id=? ORDER BY page_number LIMIT ? OFFSET ?`, courseID, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -213,8 +236,9 @@ func AssembleVirtualContent(pages []VirtualPage) string {
 	return b.String()
 }
 
-// LoadVirtualPageInfo returns the full page/chapter payload for the reader API.
-func LoadVirtualPageInfo(courseID int) (*VirtualPageInfo, error) {
+// loadVirtualPageInfoHeader loads the reader metadata and table of contents
+// that accompany every page window.
+func loadVirtualPageInfoHeader(courseID int) (*VirtualPageInfo, error) {
 	if ModelsRepo == nil || ModelsRepo.DB == nil || ModelsRepo.DB.Conn == nil {
 		return nil, fmt.Errorf("database is not available")
 	}
@@ -232,15 +256,39 @@ func LoadVirtualPageInfo(courseID int) (*VirtualPageInfo, error) {
 		info.PDFPageCount = &n
 	}
 	info.Revision = revision
-	pages, err := LoadVirtualPages(courseID)
-	if err != nil {
-		return nil, err
-	}
-	info.Pages = pages
 	chapters, err := LoadVirtualChapters(courseID)
 	if err != nil {
 		return nil, err
 	}
 	info.Chapters = chapters
+	return info, nil
+}
+
+// LoadVirtualPageInfo returns the full page/chapter payload for the reader API.
+func LoadVirtualPageInfo(courseID int) (*VirtualPageInfo, error) {
+	info, err := loadVirtualPageInfoHeader(courseID)
+	if err != nil {
+		return nil, err
+	}
+	pages, err := LoadVirtualPages(courseID)
+	if err != nil {
+		return nil, err
+	}
+	info.Pages = pages
+	return info, nil
+}
+
+// LoadVirtualPageInfoRange returns the reader payload with only the requested
+// page window so large Virtuals can be loaded incrementally.
+func LoadVirtualPageInfoRange(courseID, offset, limit int) (*VirtualPageInfo, error) {
+	info, err := loadVirtualPageInfoHeader(courseID)
+	if err != nil {
+		return nil, err
+	}
+	pages, err := LoadVirtualPagesRange(courseID, offset, limit)
+	if err != nil {
+		return nil, err
+	}
+	info.Pages = pages
 	return info, nil
 }

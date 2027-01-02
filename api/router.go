@@ -125,6 +125,7 @@ func Router() http.Handler {
 	mux.HandleFunc("GET /api/virtual-checkpoint", models.Authenticate(VirtualCheckpointHandler))
 	mux.HandleFunc("PUT /api/virtual-checkpoint", models.Authenticate(VirtualCheckpointHandler))
 	mux.HandleFunc("GET /api/virtual-pages", models.Authenticate(VirtualPagesHandler))
+	mux.HandleFunc("PUT /api/virtual-reading-position", models.Authenticate(VirtualReadingPositionHandler))
 	mux.HandleFunc("GET /api/virtual-cleanup", models.Authenticate(VirtualCleanupHandler))
 	mux.HandleFunc("POST /api/virtual-cleanup", models.Authenticate(VirtualCleanupHandler))
 	mux.HandleFunc("POST /api/virtual-cleanup/callback", VirtualCleanupCallback)
