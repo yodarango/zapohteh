@@ -396,3 +396,19 @@ body {
   max-height: 85vh;
   border-radius: 1.25rem 1.25rem 0 0;
 }
+
+/* Above the nav breakpoint every reader header action (contents, settings,
+   search, notes and more) opens as a left drawer like the contents panel. */
+@media (min-width: 800px) {
+  .virtual-reader-sheet-left .virtual-reader-sheet-panel,
+  .virtual-reader-sheet-right .virtual-reader-sheet-panel,
+  .virtual-reader-sheet-bottom .virtual-reader-sheet-panel {
+    left: 0;
+    right: auto;
+    top: 0;
+    bottom: 0;
+    width: min(80vw, 600px);
+    max-height: 100%;
+    border-radius: 0;
+  }
+}

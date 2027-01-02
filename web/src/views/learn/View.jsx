@@ -85,6 +85,16 @@ const markdownPlainText = (markdown) => {
   return doc.body.textContent || "";
 };
 
+// The reader scroller uses `scroll-behavior: smooth`, but resume/prepend jumps
+// must land instantly so the reader never visibly slides from page one to the
+// saved page. Temporarily switch the scroller to auto for a single assignment.
+const setScrollLeftInstant = (scroller, left) => {
+  if (!scroller) return;
+  scroller.style.scrollBehavior = "auto";
+  scroller.scrollLeft = left;
+  scroller.style.scrollBehavior = "";
+};
+
 // Keep the reading DOM in place when unrelated state (such as a toast) changes.
 const ReadingMarkdown = memo(function ReadingMarkdown({ html }) {
   return (
@@ -524,7 +534,7 @@ export const LearnView = () => {
     const scroller = readingRef.current;
     const delta = pendingScrollAdjustRef.current;
     if (scroller && delta) {
-      scroller.scrollLeft += delta;
+      setScrollLeftInstant(scroller, scroller.scrollLeft + delta);
       pendingScrollAdjustRef.current = 0;
     }
   });
@@ -538,7 +548,7 @@ export const LearnView = () => {
     if (!scroller || !element) return;
     pendingJumpRef.current = null;
     element.scrollTop = 0;
-    scroller.scrollLeft = element.offsetLeft;
+    setScrollLeftInstant(scroller, element.offsetLeft);
     setCurrentPage(target);
   }, [virtualPages, loading]);
 
