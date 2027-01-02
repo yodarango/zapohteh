@@ -310,10 +310,19 @@ body {
   line-height: var(--vr-line);
   color: var(--vr-text);
 }
+/* Imported heading detection is unreliable, so flatten content headings to
+   paragraph styling until structure detection improves. This keeps every block
+   of body text at the reader's single text size instead of mixed heading sizes. */
 .virtual-reader .research-content h1,
 .virtual-reader .research-content h2,
 .virtual-reader .research-content h3,
-.virtual-reader .research-content h4 {
+.virtual-reader .research-content h4,
+.virtual-reader .research-content h5,
+.virtual-reader .research-content h6 {
+  margin: 0.5rem 0;
+  font-size: inherit;
+  font-weight: normal;
+  line-height: 1.7;
   color: var(--vr-text);
 }
 .virtual-reader .research-content a {
